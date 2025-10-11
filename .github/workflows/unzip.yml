@@ -1,0 +1,31 @@
+name: Unzip Uploaded File
+
+on:
+  push:
+    paths:
+      - '**.zip'   # يعمل فقط عند رفع ملف zip
+  workflow_dispatch: # يمكنك تشغيله يدويًا أيضًا
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 🛎️ Checkout repository
+        uses: actions/checkout@v4
+
+      - name: 📦 Find and unzip all zip files
+        run: |
+          echo "🔍 البحث عن ملفات zip..."
+          for f in $(find . -name "*.zip"); do
+            echo "📂 فك الضغط عن: $f"
+            unzip -o "$f" -d ./unzipped/
+          done
+
+      - name: 🧾 Commit extracted files
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add .
+          git commit -m "🔓 Unzipped uploaded files automatically" || echo "No changes to commit"
+          git push
