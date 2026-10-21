@@ -149,7 +149,7 @@ class BackupRepository(
             ).apply { mkdirs() }
             File(dir, fileName).writeText(json, Charsets.UTF_8)
         }
-        return "Downloads/StorePOS/$fileName"
+        "Downloads/StorePOS/$fileName"
     }
 
     /** Reads a backup JSON from [uri] and rebuilds the whole database from it. */
