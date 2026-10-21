@@ -1,33 +1,50 @@
 package com.louay.storepos.ui.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Calculate
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -39,6 +56,7 @@ import androidx.navigation.navArgument
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
+import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
 import com.louay.storepos.ui.dashboard.DashboardScreen
@@ -46,16 +64,20 @@ import com.louay.storepos.ui.inventory.InventoryScreen
 import com.louay.storepos.ui.invoice.InvoiceScreen
 import com.louay.storepos.ui.pos.PosScreen
 import com.louay.storepos.ui.product.ProductEditScreen
-import com.louay.storepos.ui.components.GradientFab
+import com.louay.storepos.ui.sales.SalesScreen
+import com.louay.storepos.ui.settings.SettingsScreen
+import kotlinx.coroutines.launch
 
 object Routes {
+    const val POS = "pos"
     const val DASHBOARD = "dashboard"
-    const val PRODUCT_EDIT = "product_edit/{productId}"
     const val INVENTORY = "inventory"
     const val CUSTOMERS = "customers"
-    const val POS = "pos"
-    const val CUSTOMER_DETAIL = "customer/{customerId}"
+    const val SALES = "sales"
     const val CALCULATOR = "calculator"
+    const val SETTINGS = "settings"
+    const val PRODUCT_EDIT = "product_edit/{productId}"
+    const val CUSTOMER_DETAIL = "customer/{customerId}"
     const val INVOICE = "invoice/{invoiceId}"
 
     fun productEdit(productId: Long = -1L) = "product_edit/$productId"
@@ -63,19 +85,20 @@ object Routes {
     fun invoice(invoiceId: Long) = "invoice/$invoiceId"
 }
 
-private data class Tab(val route: String, val pattern: String, val label: String, val icon: ImageVector)
+/** The 6 main sections living behind the drawer (POS is home). */
+private data class Section(val route: String, val label: String, val icon: ImageVector)
 
-private val TABS = listOf(
-    Tab(Routes.DASHBOARD, Routes.DASHBOARD, "الرئيسية", Icons.Filled.Home),
-    Tab(Routes.productEdit(), Routes.PRODUCT_EDIT, "إضافة منتج", Icons.Filled.AddCircle),
-    Tab(Routes.INVENTORY, Routes.INVENTORY, "المخزون", Icons.Filled.Inventory),
-    Tab(Routes.CUSTOMERS, Routes.CUSTOMERS, "الزبائن", Icons.Filled.People),
-    Tab(Routes.POS, Routes.POS, "عملية بيع", Icons.Filled.PointOfSale)
+private val SECTIONS = listOf(
+    Section(Routes.POS, "نقطة البيع", Icons.Filled.PointOfSale),
+    Section(Routes.DASHBOARD, "لوحة المتابعة", Icons.Filled.Dashboard),
+    Section(Routes.INVENTORY, "المخزون", Icons.Filled.Inventory),
+    Section(Routes.CUSTOMERS, "الزبائن", Icons.Filled.People),
+    Section(Routes.SALES, "المبيعات", Icons.Filled.ReceiptLong),
+    Section(Routes.CALCULATOR, "الآلة الحاسبة", Icons.Filled.Calculate),
+    Section(Routes.SETTINGS, "الإعدادات", Icons.Filled.Settings)
 )
 
-private val TAB_ROUTES = setOf(
-    Routes.DASHBOARD, Routes.PRODUCT_EDIT, Routes.INVENTORY, Routes.CUSTOMERS, Routes.POS
-)
+private val SECTION_ROUTES = SECTIONS.map { it.route }.toSet()
 
 /** Session gate: loading → fake auth → main app. Session lives in DataStore. */
 @Composable
@@ -88,52 +111,120 @@ fun AppRoot(container: AppContainer) {
             CircularProgressIndicator()
         }
         session?.loggedIn != true -> AuthScreen(container.sessionRepository)
-        else -> MainScaffold(container)
+        else -> MainShell(container)
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScaffold(container: AppContainer) {
+private fun MainShell(container: AppContainer) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val onTabRoute = currentRoute in TAB_ROUTES
+    val onSection = currentRoute in SECTION_ROUTES
+    val section = SECTIONS.firstOrNull { it.route == currentRoute }
 
-    Scaffold(
-        bottomBar = {
-            if (onTabRoute) {
-                NavigationBar {
-                    TABS.forEach { tab ->
-                        val selected = backStack?.destination?.hierarchy
-                            ?.any { it.route == tab.pattern } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val session by container.sessionRepository.session
+        .collectAsStateWithLifecycle(initialValue = null)
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = onSection,
+        drawerContent = {
+            ModalDrawerSheet {
+                // Identity header: gradient band, store name + owner phone
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(primaryGradient())
+                ) {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+                        Text(
+                            session?.storeName?.ifBlank { "متجري" } ?: "متجري",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
+                        if (!session?.ownerPhone.isNullOrBlank()) {
+                            Text(
+                                session?.ownerPhone ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
                     }
                 }
-            }
-        },
-        floatingActionButton = {
-            if (onTabRoute) {
-                GradientFab(Icons.Filled.Calculate, "الآلة الحاسبة") {
-                    navController.navigate(Routes.CALCULATOR)
+                Spacer(Modifier.height(12.dp))
+                SECTIONS.forEach { item ->
+                    NavigationDrawerItem(
+                        icon = { Icon(item.icon, contentDescription = null) },
+                        label = { Text(item.label) },
+                        selected = currentRoute == item.route,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            navController.navigateToSection(item.route)
+                        },
+                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text(
+                        "متجري POS — الإصدار 1.1",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "طُوِّر بواسطة لؤي خالد",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
-    ) { padding ->
-        AppNavHost(container, navController, Modifier.padding(padding))
+    ) {
+        Scaffold(
+            topBar = {
+                if (onSection && section != null) {
+                    TopAppBar(
+                        title = { Text(section.label) },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Filled.Menu, contentDescription = "القائمة")
+                            }
+                        },
+                        actions = {
+                            if (section.route != Routes.CALCULATOR) {
+                                IconButton(
+                                    onClick = { navController.navigateToSection(Routes.CALCULATOR) }
+                                ) {
+                                    Icon(Icons.Filled.Calculate, contentDescription = "الآلة الحاسبة")
+                                }
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                }
+            }
+        ) { padding ->
+            AppNavHost(container, navController, Modifier.padding(padding))
+        }
+    }
+}
+
+/** Tab-style section switching: POS stays the start destination, state is saved/restored. */
+private fun NavHostController.navigateToSection(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }
 
@@ -145,33 +236,46 @@ private fun AppNavHost(
 ) {
     NavHost(
         navController = navController,
-        startDestination = Routes.DASHBOARD,
+        startDestination = Routes.POS,
         modifier = modifier,
-        enterTransition = {
-            fadeIn(tween(220)) + slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Start, tween(220)
-            )
-        },
-        exitTransition = { fadeOut(tween(160)) },
-        popEnterTransition = { fadeIn(tween(220)) },
-        popExitTransition = {
-            fadeOut(tween(160)) + slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.End, tween(200)
+        enterTransition = { fadeIn(tween(120)) },
+        exitTransition = { fadeOut(tween(120)) },
+        popEnterTransition = { fadeIn(tween(120)) },
+        popExitTransition = { fadeOut(tween(120)) }
+    ) {
+        composable(Routes.POS) {
+            PosScreen(
+                container = container,
+                onCheckoutDone = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
             )
         }
-    ) {
         composable(Routes.DASHBOARD) {
-            DashboardScreen(
+            DashboardScreen(container = container)
+        }
+        composable(Routes.INVENTORY) {
+            InventoryScreen(
                 container = container,
-                onOpenCalculator = { navController.navigate(Routes.CALCULATOR) },
-                onOpenInventory = {
-                    navController.navigate(Routes.INVENTORY) {
-                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+                onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
+                onAddProduct = { navController.navigate(Routes.productEdit()) }
             )
+        }
+        composable(Routes.CUSTOMERS) {
+            CustomersScreen(
+                container = container,
+                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) }
+            )
+        }
+        composable(Routes.SALES) {
+            SalesScreen(
+                container = container,
+                onOpenInvoice = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
+            )
+        }
+        composable(Routes.CALCULATOR) {
+            CalculatorScreen()
+        }
+        composable(Routes.SETTINGS) {
+            SettingsScreen(container = container)
         }
         composable(
             Routes.PRODUCT_EDIT,
@@ -187,19 +291,6 @@ private fun AppNavHost(
                 onDone = { navController.popBackStack() }
             )
         }
-        composable(Routes.INVENTORY) {
-            InventoryScreen(
-                container = container,
-                onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
-                onAddProduct = { navController.navigate(Routes.productEdit()) }
-            )
-        }
-        composable(Routes.CUSTOMERS) {
-            CustomersScreen(
-                container = container,
-                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) }
-            )
-        }
         composable(
             Routes.CUSTOMER_DETAIL,
             arguments = listOf(navArgument("customerId") { type = NavType.LongType })
@@ -212,12 +303,6 @@ private fun AppNavHost(
                 onOpenInvoice = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
             )
         }
-        composable(Routes.POS) {
-            PosScreen(
-                container = container,
-                onCheckoutDone = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
-            )
-        }
         composable(
             Routes.INVOICE,
             arguments = listOf(navArgument("invoiceId") { type = NavType.LongType })
@@ -228,9 +313,6 @@ private fun AppNavHost(
                 invoiceId = invoiceId,
                 onBack = { navController.popBackStack() }
             )
-        }
-        composable(Routes.CALCULATOR) {
-            CalculatorScreen(onBack = { navController.popBackStack() })
         }
     }
 }

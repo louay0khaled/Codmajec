@@ -50,6 +50,19 @@ class SessionRepository(private val context: Context) {
         }
     }
 
+    /** Settings: edit the shop identity (name + owner phone) without touching the session. */
+    suspend fun updateProfile(storeName: String, ownerPhone: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.STORE_NAME] = storeName
+            prefs[Keys.OWNER_PHONE] = ownerPhone
+        }
+    }
+
+    /** Settings: set or replace the PIN; an empty string removes it entirely. */
+    suspend fun setPin(pin: String) {
+        context.dataStore.edit { prefs -> prefs[Keys.PIN] = pin }
+    }
+
     /** Returning shop: mark the session as active (PIN already checked in UI when set). */
     suspend fun unlock() {
         context.dataStore.edit { prefs -> prefs[Keys.LOGGED_IN] = true }

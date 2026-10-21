@@ -105,6 +105,7 @@ fun InvoiceScreen(
     var data by remember { mutableStateOf<InvoiceWithItems?>(null) }
     var pdfFile by remember { mutableStateOf<File?>(null) }
     val liveStoreName by viewModel.storeName.collectAsStateWithLifecycle()
+    val liveStorePhone by viewModel.storePhone.collectAsStateWithLifecycle()
 
     LaunchedEffect(invoiceId) {
         viewModel.data.collect { data = it }
@@ -202,20 +203,16 @@ fun InvoiceScreen(
                 Column(Modifier.padding(12.dp)) {
                     TextButton(
                         onClick = {
-                            scope.launch {
-                                val file = pdfFile ?: runCatching { viewModel.buildPdf() }.getOrNull()
-                                if (file != null) {
-                                    container.pdfGenerator.print(context, file, invoice.serial)
-                                } else {
-                                    Toast.makeText(context, "تعذر إنشاء ملف PDF", Toast.LENGTH_SHORT).show()
-                                }
-                            }
+                            // Print renders live at the printer's own paper size (no A4 copy).
+                            container.pdfGenerator.print(
+                                context, invoiceData, liveStoreName, liveStorePhone
+                            )
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Filled.Print, contentDescription = null)
                         Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text("طباعة الفاتورة (PDF)")
+                        Text("طباعة الفاتورة")
                     }
                     TextButton(
                         onClick = {

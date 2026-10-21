@@ -1,6 +1,9 @@
 package com.louay.storepos.ui.customers
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,33 +12,34 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,14 +49,18 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.repo.ExportRepository
+import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
-class CustomersViewModel(private val storeRepository: StoreRepository) : ViewModel() {
+class CustomersViewModel(
+    private val storeRepository: StoreRepository,
+    private val exportRepository: ExportRepository
+) : ViewModel() {
     val customers = storeRepository.observeCustomers()
 
     fun save(customer: CustomerEntity) {
@@ -65,6 +73,8 @@ class CustomersViewModel(private val storeRepository: StoreRepository) : ViewMod
     fun delete(customer: CustomerEntity) {
         viewModelScope.launch { storeRepository.deleteCustomer(customer) }
     }
+
+    suspend fun exportCustomers(): ExportedFile = exportRepository.exportCustomers()
 }
 
 @Composable
@@ -73,12 +83,15 @@ fun CustomersScreen(
     onOpenCustomer: (Long) -> Unit
 ) {
     val viewModel: CustomersViewModel = viewModel(factory = viewModelFactory {
-        initializer { CustomersViewModel(container.storeRepository) }
+        initializer { CustomersViewModel(container.storeRepository, container.exportRepository) }
     })
     val customers by viewModel.customers.collectAsStateWithLifecycle(initialValue = emptyList())
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<CustomerEntity?>(null) }
     var showDialog by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val filtered = remember(customers, query) {
         if (query.isBlank()) customers
@@ -87,26 +100,47 @@ fun CustomersScreen(
         }
     }
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(onClick = { editing = null; showDialog = true }) {
-                Icon(Icons.Filled.PersonAdd, contentDescription = "إضافة زبون")
-            }
-        }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text("الزبائن", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(10.dp))
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = { Text("ابحث بالاسم أو الرقم…") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
                 )
+                if (exporting) {
+                    CircularProgressIndicator(Modifier.size(28.dp))
+                } else {
+                    IconButton(onClick = {
+                        exporting = true
+                        scope.launch {
+                            runCatching { viewModel.exportCustomers() }
+                                .onSuccess { exported ->
+                                    Toast.makeText(
+                                        context,
+                                        "تم حفظ ملف الإكسل في ${exported.downloadsLabel}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    val intent = container.exportRepository.shareIntent(exported.file)
+                                    context.startActivity(Intent.createChooser(intent, "مشاركة ملف الزبائن"))
+                                }
+                                .onFailure {
+                                    Toast.makeText(context, "فشل التصدير: ${it.message}", Toast.LENGTH_LONG).show()
+                                }
+                            exporting = false
+                        }
+                    }) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = "تصدير إكسل")
+                    }
+                }
             }
             if (customers.isEmpty()) {
                 EmptyState(
@@ -128,7 +162,7 @@ fun CustomersScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(filtered, key = { it.id }) { customer ->
+                    items(filtered, key = { it.id }, contentType = { "customer_row" }) { customer ->
                         PremiumCard(onClick = { onOpenCustomer(customer.id) }) {
                             Row(
                                 Modifier.padding(16.dp),
@@ -162,10 +196,18 @@ fun CustomersScreen(
                 }
             }
         }
+        FloatingActionButton(
+            onClick = { editing = null; showDialog = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+        ) {
+            Icon(Icons.Filled.PersonAdd, contentDescription = "إضافة زبون")
+        }
     }
 
     if (showDialog) {
-        CustomerEditDialog(
+        CustomerFormDialog(
             initial = editing,
             onDismiss = { showDialog = false },
             onSave = { customer ->
@@ -180,63 +222,4 @@ fun CustomersScreen(
             }
         )
     }
-}
-
-@Composable
-private fun CustomerEditDialog(
-    initial: CustomerEntity?,
-    onDismiss: () -> Unit,
-    onSave: (CustomerEntity) -> Unit,
-    onDelete: (() -> Unit)?
-) {
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var phone by remember { mutableStateOf(initial?.phone ?: "") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "إضافة زبون" else "تعديل زبون") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PremiumTextField(
-                    value = name,
-                    onValueChange = { name = it; error = null },
-                    label = "اسم الزبون"
-                )
-                PremiumTextField(
-                    value = phone,
-                    onValueChange = { phone = Numbers.sanitizePhone(it); error = null },
-                    label = "رقم الهاتف",
-                    keyboardType = KeyboardType.Phone
-                )
-                error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                }
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
-                        Text("حذف هذا الزبون", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                when {
-                    name.isBlank() -> error = "اسم الزبون مطلوب"
-                    !Numbers.isValidPhone(phone) -> error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
-                    else -> onSave(
-                        CustomerEntity(
-                            id = initial?.id ?: 0,
-                            name = name.trim(),
-                            phone = phone,
-                            createdAt = initial?.createdAt ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-            }) { Text("حفظ") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
-        }
-    )
 }

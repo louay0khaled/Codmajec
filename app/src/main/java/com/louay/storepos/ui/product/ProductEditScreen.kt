@@ -168,7 +168,7 @@ fun ProductEditScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(170.dp)
-                .clip(RoundedCornerShape(24.dp)),
+                .clip(RoundedCornerShape(18.dp)),
             placeholderIcon = Icons.Filled.Image
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -217,7 +217,7 @@ fun ProductEditScreen(
                     readOnly = true,
                     label = { Text("وحدة البيع") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitMenuOpen) },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         .fillMaxWidth()

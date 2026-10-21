@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -37,7 +37,6 @@ import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
@@ -62,13 +61,6 @@ fun AuthScreen(sessionRepository: SessionRepository) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Gradient backdrop band
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(300.dp)
-                .background(primaryGradient())
-        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -76,39 +68,31 @@ fun AuthScreen(sessionRepository: SessionRepository) {
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(64.dp))
-            // App glyph in a gradient tile
+            Spacer(Modifier.height(72.dp))
+            // App glyph in a soft primary tile — store identity first
             Box(
                 modifier = Modifier
                     .size(84.dp)
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color.White.copy(alpha = 0.18f)),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center
-                ) {
-                    androidx.compose.material3.Icon(
-                        Icons.Filled.Storefront, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp)
-                    )
-                }
+                Icon(
+                    Icons.Filled.Storefront, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp)
+                )
             }
             Spacer(Modifier.height(16.dp))
             Text(
                 "متجري POS",
                 style = MaterialTheme.typography.headlineLarge,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 "محاسبة ومخزون متجرك — بلا إنترنت",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(28.dp))
 
@@ -142,9 +126,9 @@ fun AuthScreen(sessionRepository: SessionRepository) {
                         PremiumTextField(
                             value = pin,
                             onValueChange = {
-                                pin = Numbers.sanitizeInteger(it).take(4); error = null
+                                pin = Numbers.sanitizeInteger(it).take(6); error = null
                             },
-                            label = "رمز PIN (اختياري — 4 أرقام)",
+                            label = "رمز PIN (اختياري — 4 إلى 6 أرقام)",
                             leadingIcon = Icons.Filled.Lock,
                             keyboardType = KeyboardType.NumberPassword,
                             isPassword = true
@@ -159,8 +143,8 @@ fun AuthScreen(sessionRepository: SessionRepository) {
                                     storeName.isBlank() -> error = "أدخل اسم المحل التجاري"
                                     !Numbers.isValidPhone(phone) ->
                                         error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
-                                    pin.isNotEmpty() && pin.length != 4 ->
-                                        error = "رمز PIN يجب أن يكون 4 أرقام أو اتركه فارغًا"
+                                    pin.isNotEmpty() && pin.length !in 4..6 ->
+                                        error = "رمز PIN يجب أن يكون من 4 إلى 6 أرقام أو اتركه فارغًا"
                                     else -> scope.launch {
                                         sessionRepository.setupProfile(storeName.trim(), phone, pin)
                                     }
@@ -179,7 +163,7 @@ fun AuthScreen(sessionRepository: SessionRepository) {
                             PremiumTextField(
                                 value = enteredPin,
                                 onValueChange = {
-                                    enteredPin = Numbers.sanitizeInteger(it).take(4); error = null
+                                    enteredPin = Numbers.sanitizeInteger(it).take(6); error = null
                                 },
                                 label = "رمز PIN",
                                 leadingIcon = Icons.Filled.Lock,

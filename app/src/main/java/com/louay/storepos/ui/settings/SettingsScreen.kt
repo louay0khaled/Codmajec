@@ -1,0 +1,404 @@
+package com.louay.storepos.ui.settings
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.louay.storepos.AppContainer
+import com.louay.storepos.data.session.ThemeMode
+import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.launch
+
+private enum class PinAction { SET, CHANGE, REMOVE }
+
+@Composable
+fun SettingsScreen(container: AppContainer) {
+    val session by container.sessionRepository.session
+        .collectAsStateWithLifecycle(initialValue = null)
+    val themeMode by container.settingsRepository.themeMode
+        .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var storeName by remember { mutableStateOf("") }
+    var ownerPhone by remember { mutableStateOf("") }
+    var profileLoaded by remember { mutableStateOf(false) }
+    var profileError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(session) {
+        val s = session
+        if (s != null && !profileLoaded) {
+            storeName = s.storeName
+            ownerPhone = s.ownerPhone
+            profileLoaded = true
+        }
+    }
+
+    var pinAction by remember { mutableStateOf<PinAction?>(null) }
+
+    var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    var showImportConfirm by remember { mutableStateOf(false) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingImportUri = uri
+            showImportConfirm = true
+        }
+    }
+
+    val current = session
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // ---- بيانات المحل ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("بيانات المحل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "تظهر هذه البيانات في ترويسة كل فاتورة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PremiumTextField(
+                        value = storeName,
+                        onValueChange = { storeName = it; profileError = null },
+                        label = "اسم المحل التجاري",
+                        leadingIcon = Icons.Filled.Storefront
+                    )
+                    PremiumTextField(
+                        value = ownerPhone,
+                        onValueChange = { ownerPhone = Numbers.sanitizePhone(it); profileError = null },
+                        label = "رقم هاتف صاحب المحل",
+                        leadingIcon = Icons.Filled.Phone,
+                        keyboardType = KeyboardType.Phone
+                    )
+                    profileError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    GradientButton(
+                        text = "حفظ",
+                        onClick = {
+                            when {
+                                storeName.isBlank() -> profileError = "أدخل اسم المحل التجاري"
+                                !Numbers.isValidPhone(ownerPhone) ->
+                                    profileError = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
+                                else -> scope.launch {
+                                    container.sessionRepository.updateProfile(storeName.trim(), ownerPhone)
+                                    snackbar.showSnackbar("تم حفظ بيانات المحل")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // ---- الأمان ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("الأمان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (current?.pin.isNullOrEmpty()) {
+                        Text(
+                            "لا يوجد رقم سري حاليًا — التطبيق يفتح مباشرة.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { pinAction = PinAction.SET }) {
+                            Icon(Icons.Filled.Lock, contentDescription = null)
+                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Text("تعيين رقم سري")
+                        }
+                    } else {
+                        Text(
+                            "الرقم السري مفعّل عند فتح التطبيق.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row {
+                            TextButton(onClick = { pinAction = PinAction.CHANGE }) {
+                                Icon(Icons.Filled.Lock, contentDescription = null)
+                                Spacer(Modifier.padding(horizontal = 4.dp))
+                                Text("تغيير الرقم السري")
+                            }
+                            TextButton(onClick = { pinAction = PinAction.REMOVE }) {
+                                Text("إزالة الرقم السري", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- المظهر ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("المظهر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    ThemeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            ThemeMode.LIGHT -> "فاتح"
+                            ThemeMode.DARK -> "داكن"
+                            ThemeMode.SYSTEM -> "حسب النظام"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch { container.settingsRepository.setThemeMode(mode) }
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = {
+                                    scope.launch { container.settingsRepository.setThemeMode(mode) }
+                                }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+
+            // ---- النسخ الاحتياطي ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("النسخ الاحتياطي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "بيانات متجرك محفوظة على هذا الجهاز فقط. صدّر نسخة احتياطية بانتظام واحتفظ بها في مكان آمن.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { container.backupRepository.exportToDownloads() }
+                                    .onSuccess { location ->
+                                        snackbar.showSnackbar("تم حفظ النسخة الاحتياطية في $location")
+                                    }
+                                    .onFailure { snackbar.showSnackbar("فشل التصدير: ${it.message}") }
+                            }
+                        }) {
+                            Icon(Icons.Filled.Backup, contentDescription = null)
+                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Text("تصدير نسخة احتياطية")
+                        }
+                        TextButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
+                            Icon(Icons.Filled.Restore, contentDescription = null)
+                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Text("استيراد نسخة")
+                        }
+                    }
+                }
+            }
+
+            // ---- حول + خروج ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.Info, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.padding(horizontal = 6.dp))
+                        Column {
+                            Text("متجري POS — الإصدار 1.1", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "طُوِّر بواسطة لؤي خالد",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { scope.launch { container.sessionRepository.logout() } },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Filled.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.padding(horizontal = 6.dp))
+                Text("تسجيل الخروج", color = MaterialTheme.colorScheme.error)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+    }
+
+    pinAction?.let { action ->
+        PinDialog(
+            action = action,
+            currentPin = current?.pin ?: "",
+            onDismiss = { pinAction = null },
+            onApply = { newPin ->
+                pinAction = null
+                scope.launch {
+                    container.sessionRepository.setPin(newPin)
+                    snackbar.showSnackbar(
+                        if (newPin.isEmpty()) "تمت إزالة الرقم السري" else "تم حفظ الرقم السري"
+                    )
+                }
+            }
+        )
+    }
+
+    if (showImportConfirm) {
+        AlertDialog(
+            onDismissRequest = { showImportConfirm = false },
+            title = { Text("استيراد نسخة احتياطية") },
+            text = {
+                Text("سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. هل أنت متأكد؟")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showImportConfirm = false
+                    val uri = pendingImportUri
+                    if (uri != null) {
+                        scope.launch {
+                            runCatching { container.backupRepository.importFrom(uri) }
+                                .onSuccess { snackbar.showSnackbar("تم استيراد النسخة الاحتياطية بنجاح") }
+                                .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
+                        }
+                    }
+                }) { Text("نعم، استيراد وحذف الحالي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportConfirm = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PinDialog(
+    action: PinAction,
+    currentPin: String,
+    onDismiss: () -> Unit,
+    onApply: (String) -> Unit
+) {
+    var currentText by remember { mutableStateOf("") }
+    var newText by remember { mutableStateOf("") }
+    var confirmText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val title = when (action) {
+        PinAction.SET -> "تعيين رقم سري"
+        PinAction.CHANGE -> "تغيير الرقم السري"
+        PinAction.REMOVE -> "إزالة الرقم السري"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (action != PinAction.SET) {
+                    PremiumTextField(
+                        value = currentText,
+                        onValueChange = { currentText = Numbers.sanitizeInteger(it).take(6); error = null },
+                        label = "الرقم السري الحالي",
+                        leadingIcon = Icons.Filled.Lock,
+                        keyboardType = KeyboardType.NumberPassword,
+                        isPassword = true
+                    )
+                }
+                if (action != PinAction.REMOVE) {
+                    PremiumTextField(
+                        value = newText,
+                        onValueChange = { newText = Numbers.sanitizeInteger(it).take(6); error = null },
+                        label = "الرقم السري الجديد (4 إلى 6 أرقام)",
+                        leadingIcon = Icons.Filled.Lock,
+                        keyboardType = KeyboardType.NumberPassword,
+                        isPassword = true
+                    )
+                    PremiumTextField(
+                        value = confirmText,
+                        onValueChange = { confirmText = Numbers.sanitizeInteger(it).take(6); error = null },
+                        label = "تأكيد الرقم السري الجديد",
+                        leadingIcon = Icons.Filled.Lock,
+                        keyboardType = KeyboardType.NumberPassword,
+                        isPassword = true
+                    )
+                }
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    action != PinAction.SET && currentText != currentPin ->
+                        error = "الرقم السري الحالي غير صحيح"
+                    action != PinAction.REMOVE && newText.length !in 4..6 ->
+                        error = "الرقم السري يجب أن يكون من 4 إلى 6 أرقام"
+                    action != PinAction.REMOVE && newText != confirmText ->
+                        error = "تأكيد الرقم السري لا يطابق الجديد"
+                    else -> onApply(if (action == PinAction.REMOVE) "" else newText)
+                }
+            }) { Text(if (action == PinAction.REMOVE) "إزالة" else "حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}

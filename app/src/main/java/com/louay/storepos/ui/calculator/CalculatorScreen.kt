@@ -13,12 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -145,7 +143,7 @@ class CalculatorState {
 }
 
 @Composable
-fun CalculatorScreen(onBack: () -> Unit) {
+fun CalculatorScreen() {
     val calc = remember { CalculatorState() }
 
     Column(
@@ -154,13 +152,6 @@ fun CalculatorScreen(onBack: () -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
-            }
-            Text("الآلة الحاسبة", style = MaterialTheme.typography.titleLarge)
-        }
-
         PremiumCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp)) {
                 if (calc.history.isNotEmpty()) {

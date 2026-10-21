@@ -37,6 +37,8 @@ class SalesRepository(private val db: AppDatabase) {
     private val inventoryDao = db.inventoryDao()
     private val settingDao = db.settingDao()
 
+    fun observeInvoices(): Flow<List<InvoiceEntity>> = invoiceDao.observeAll()
+
     fun observeInvoicesByCustomer(customerId: Long): Flow<List<InvoiceEntity>> =
         invoiceDao.observeByCustomer(customerId)
 

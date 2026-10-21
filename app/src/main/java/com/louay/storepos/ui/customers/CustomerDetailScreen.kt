@@ -53,7 +53,7 @@ import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.ui.theme.PrimaryTeal
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -137,12 +137,12 @@ fun CustomerDetailScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                // Gradient identity header
+                // Identity header: solid primary band (gradients live only in drawer + POS checkout)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(primaryGradient())
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(PrimaryTeal)
                 ) {
                     Column(Modifier.padding(20.dp)) {
                         Text(
@@ -218,7 +218,7 @@ fun CustomerDetailScreen(
                     )
                 }
             } else {
-                items(state.invoices, key = { it.id }) { invoice ->
+                items(state.invoices, key = { it.id }, contentType = { "customer_invoice" }) { invoice ->
                     PremiumCard(onClick = { onOpenInvoice(invoice.id) }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -242,7 +242,7 @@ fun CustomerDetailScreen(
                 item {
                     Text("سجل الدفعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                items(state.payments, key = { it.id }) { payment ->
+                items(state.payments, key = { it.id }, contentType = { "customer_payment" }) { payment ->
                     PremiumCard {
                         Row(
                             Modifier.padding(16.dp).fillMaxWidth(),

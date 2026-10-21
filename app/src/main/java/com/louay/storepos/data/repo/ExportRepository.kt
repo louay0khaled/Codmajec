@@ -1,0 +1,213 @@
+package com.louay.storepos.data.repo
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.XlsxCell
+import com.louay.storepos.util.XlsxNumFormat
+import com.louay.storepos.util.XlsxSheet
+import com.louay.storepos.util.XlsxWriter
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A generated export: the cache file (for sharing) and its user-facing Downloads location. */
+data class ExportedFile(val file: File, val downloadsLabel: String)
+
+/**
+ * Builds print-ready .xlsx exports for every section from the existing DAOs.
+ * Files are written to filesDir/exports/, mirrored into Downloads/StorePOS via MediaStore
+ * (same pattern as BackupRepository), and shared through FileProvider.
+ */
+class ExportRepository(
+    private val context: Context,
+    private val db: AppDatabase
+) {
+
+    /** المخزون: one sheet with stock levels and values at purchase price. */
+    suspend fun exportInventory(): ExportedFile = withContext(Dispatchers.IO) {
+        val products = db.productDao().getAllOnce()
+        val stockById = db.inventoryDao().getAllOnce().associate { it.productId to it.quantity }
+        val rows = products.map { product ->
+            val qty = stockById[product.id] ?: 0.0
+            listOf(
+                XlsxCell.Text(product.name),
+                XlsxCell.Text(product.unit),
+                XlsxCell.Num(qty, XlsxNumFormat.QTY),
+                XlsxCell.Num(product.purchasePrice, XlsxNumFormat.MONEY),
+                XlsxCell.Num(product.sellPrice, XlsxNumFormat.MONEY),
+                XlsxCell.Num(qty * product.purchasePrice, XlsxNumFormat.MONEY)
+            )
+        }
+        val sheet = XlsxSheet(
+            name = "المخزون",
+            headers = listOf("المنتج", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع", "قيمة المخزون (بسعر الشراء)"),
+            rows = rows,
+            columnWidths = listOf(34.0, 12.0, 12.0, 15.0, 15.0, 24.0)
+        )
+        writeAndMirror("inventory_${Numbers.todayFileStamp()}.xlsx", listOf(sheet))
+    }
+
+    /** الزبائن: balances sheet + full payments ledger + debts ledger. */
+    suspend fun exportCustomers(): ExportedFile = withContext(Dispatchers.IO) {
+        val customers = db.customerDao().getAllOnce()
+        val invoices = db.invoiceDao().getAllOnce()
+        val payments = db.paymentDao().getAllOnce()
+        val debts = db.debtDao().getAllOnce()
+
+        val customerName = customers.associate { it.id to it.name }
+        val invoiceSerial = invoices.associate { it.id to it.serial }
+        val invoicedByCustomer = invoices.filter { it.customerId != null }
+            .groupBy { it.customerId!! }
+            .mapValues { entry -> entry.value.sumOf { it.total } }
+        val paidByCustomer = payments.groupBy { it.customerId }
+            .mapValues { entry -> entry.value.sumOf { it.amount } }
+
+        val balanceSheet = XlsxSheet(
+            name = "الزبائن",
+            headers = listOf("الاسم", "الهاتف", "إجمالي الفواتير", "إجمالي المدفوعات", "الرصيد المستحق"),
+            rows = customers.map { customer ->
+                val invoiced = invoicedByCustomer[customer.id] ?: 0.0
+                val paid = paidByCustomer[customer.id] ?: 0.0
+                listOf(
+                    XlsxCell.Text(customer.name),
+                    XlsxCell.Text(customer.phone),
+                    XlsxCell.Num(invoiced, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(paid, XlsxNumFormat.MONEY),
+                    XlsxCell.Num((invoiced - paid).coerceAtLeast(0.0), XlsxNumFormat.MONEY)
+                )
+            },
+            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0)
+        )
+        val paymentsSheet = XlsxSheet(
+            name = "المدفوعات",
+            headers = listOf("التاريخ", "الزبون", "المبلغ", "ملاحظات"),
+            rows = payments.map { payment ->
+                listOf(
+                    XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
+                    XlsxCell.Text(customerName[payment.customerId] ?: "—"),
+                    XlsxCell.Num(payment.amount, XlsxNumFormat.MONEY),
+                    XlsxCell.Text(payment.note)
+                )
+            },
+            columnWidths = listOf(24.0, 30.0, 16.0, 34.0)
+        )
+        val debtsSheet = XlsxSheet(
+            name = "الديون",
+            headers = listOf("التاريخ", "الزبون", "الفاتورة", "مبلغ الدين"),
+            rows = debts.map { debt ->
+                listOf(
+                    XlsxCell.Text(Numbers.formatDateTime(debt.createdAt)),
+                    XlsxCell.Text(customerName[debt.customerId] ?: "—"),
+                    XlsxCell.Text(invoiceSerial[debt.invoiceId] ?: "—"),
+                    XlsxCell.Num(debt.amount, XlsxNumFormat.MONEY)
+                )
+            },
+            columnWidths = listOf(24.0, 30.0, 18.0, 16.0)
+        )
+        writeAndMirror(
+            "customers_${Numbers.todayFileStamp()}.xlsx",
+            listOf(balanceSheet, paymentsSheet, debtsSheet)
+        )
+    }
+
+    /** المبيعات: invoice register + line-items register. */
+    suspend fun exportSales(): ExportedFile = withContext(Dispatchers.IO) {
+        val invoices = db.invoiceDao().getAllOnce()
+        val items = db.invoiceItemDao().getAllOnce()
+        val serialById = invoices.associate { it.id to it.serial }
+
+        val salesSheet = XlsxSheet(
+            name = "المبيعات",
+            headers = listOf("الرقم", "التاريخ", "الزبون", "الإجمالي", "المدفوع", "المتبقي", "طريقة الدفع"),
+            rows = invoices.map { invoice ->
+                listOf(
+                    XlsxCell.Text(invoice.serial),
+                    XlsxCell.Text(Numbers.formatDateTime(invoice.createdAt)),
+                    XlsxCell.Text(invoice.customerName),
+                    XlsxCell.Num(invoice.total, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(invoice.paid, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(invoice.remaining, XlsxNumFormat.MONEY),
+                    XlsxCell.Text(PaymentModes.label(invoice.paymentMode))
+                )
+            },
+            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 16.0)
+        )
+        val itemsSheet = XlsxSheet(
+            name = "بنود المبيعات",
+            headers = listOf("الفاتورة", "المنتج", "الوحدة", "الكمية", "سعر الوحدة", "المجموع"),
+            rows = items.map { item ->
+                listOf(
+                    XlsxCell.Text(serialById[item.invoiceId] ?: "—"),
+                    XlsxCell.Text(item.productName),
+                    XlsxCell.Text(item.unit),
+                    XlsxCell.Num(item.quantity, XlsxNumFormat.QTY),
+                    XlsxCell.Num(item.unitPrice, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(item.lineTotal, XlsxNumFormat.MONEY)
+                )
+            },
+            columnWidths = listOf(16.0, 32.0, 12.0, 12.0, 15.0, 15.0)
+        )
+        writeAndMirror(
+            "sales_${Numbers.todayFileStamp()}.xlsx",
+            listOf(salesSheet, itemsSheet)
+        )
+    }
+
+    /** Share intent for a generated export file (FileProvider, xlsx MIME type). */
+    fun shareIntent(file: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    /** Writes the workbook into filesDir/exports/ and mirrors it into Downloads/StorePOS. */
+    private fun writeAndMirror(fileName: String, sheets: List<XlsxSheet>): ExportedFile {
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val file = File(dir, fileName)
+        XlsxWriter.write(file, sheets)
+        val label = copyToDownloads(file, fileName)
+        return ExportedFile(file, label)
+    }
+
+    /** Same MediaStore pattern as BackupRepository.exportToDownloads. */
+    private fun copyToDownloads(file: File, displayName: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, displayName)
+                put(
+                    MediaStore.Downloads.MIME_TYPE,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                )
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/StorePOS")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("تعذر إنشاء ملف التصدير")
+            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                ?: error("تعذر كتابة ملف التصدير")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "StorePOS"
+            ).apply { mkdirs() }
+            file.copyTo(File(dir, displayName), overwrite = true)
+        }
+        return "Downloads/StorePOS/$displayName"
+    }
+}

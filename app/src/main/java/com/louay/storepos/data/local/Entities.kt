@@ -17,6 +17,14 @@ object PaymentModes {
     const val FULL = "FULL"       // paid in full
     const val PARTIAL = "PARTIAL" // partially paid, remainder is debt
     const val CREDIT = "CREDIT"   // nothing paid, full amount is debt
+
+    /** Arabic display label for a stored mode (sales lists and Excel exports). */
+    fun label(mode: String): String = when (mode) {
+        FULL -> "مدفوع كاملًا"
+        PARTIAL -> "دفع جزئي"
+        CREDIT -> "آجل"
+        else -> mode
+    }
 }
 
 @Entity(tableName = "products")

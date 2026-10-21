@@ -9,6 +9,9 @@
     <files-path
         name="invoice_pdfs"
         path="invoices/" />
+    <files-path
+        name="exports"
+        path="exports/" />
     <cache-path
         name="shared"
         path="shared/" />

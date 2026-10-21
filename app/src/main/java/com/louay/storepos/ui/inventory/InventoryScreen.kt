@@ -1,5 +1,7 @@
 package com.louay.storepos.ui.inventory
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -19,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,10 +44,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -54,6 +61,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.ProductWithStock
 import com.louay.storepos.data.local.Units
+import com.louay.storepos.data.repo.ExportRepository
+import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
@@ -66,6 +75,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 enum class InventorySort(val label: String) {
     LATEST("آخر إضافة"),
@@ -75,7 +85,12 @@ enum class InventorySort(val label: String) {
     HIGHEST_VALUE("حسب القيمة الإجمالية")
 }
 
-class InventoryViewModel(storeRepository: StoreRepository) : ViewModel() {
+class InventoryViewModel(
+    storeRepository: StoreRepository,
+    private val exportRepository: ExportRepository
+) : ViewModel() {
+
+    suspend fun exportInventory(): ExportedFile = exportRepository.exportInventory()
 
     val query = MutableStateFlow("")
     val unitFilter = MutableStateFlow<String?>(null)
@@ -112,7 +127,7 @@ fun InventoryScreen(
     onAddProduct: () -> Unit
 ) {
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
-        initializer { InventoryViewModel(container.storeRepository) }
+        initializer { InventoryViewModel(container.storeRepository, container.exportRepository) }
     })
     val products by viewModel.products.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
@@ -122,18 +137,19 @@ fun InventoryScreen(
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("المخزون", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { viewModel.query.value = it },
                 placeholder = { Text("ابحث باسم المنتج…") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
@@ -164,6 +180,31 @@ fun InventoryScreen(
                     label = { Text("كمية منخفضة (<5)") }
                 )
                 Spacer(Modifier.weight(1f))
+                if (exporting) {
+                    CircularProgressIndicator(Modifier.size(24.dp))
+                } else {
+                    IconButton(onClick = {
+                        exporting = true
+                        scope.launch {
+                            runCatching { viewModel.exportInventory() }
+                                .onSuccess { exported ->
+                                    Toast.makeText(
+                                        context,
+                                        "تم حفظ ملف الإكسل في ${exported.downloadsLabel}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    val intent = container.exportRepository.shareIntent(exported.file)
+                                    context.startActivity(Intent.createChooser(intent, "مشاركة ملف المخزون"))
+                                }
+                                .onFailure {
+                                    Toast.makeText(context, "فشل التصدير: ${it.message}", Toast.LENGTH_LONG).show()
+                                }
+                            exporting = false
+                        }
+                    }) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = "تصدير إكسل")
+                    }
+                }
                 Box {
                     IconButton(onClick = { sortMenuOpen = true }) {
                         Icon(Icons.Filled.Sort, contentDescription = "ترتيب")
@@ -209,7 +250,7 @@ fun InventoryScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(products, key = { it.id }) { product ->
+                items(products, key = { it.id }, contentType = { "product_card" }) { product ->
                     ProductGridCard(product) { onEditProduct(product.id) }
                 }
             }
@@ -218,7 +259,7 @@ fun InventoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(products, key = { it.id }) { product ->
+                items(products, key = { it.id }, contentType = { "product_row" }) { product ->
                     ProductListRow(product) { onEditProduct(product.id) }
                 }
             }
@@ -246,7 +287,7 @@ private fun ProductGridCard(product: ProductWithStock, onClick: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(105.dp)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -296,7 +337,7 @@ private fun ProductListRow(product: ProductWithStock, onClick: () -> Unit) {
                 modifier = Modifier
                     .width(64.dp)
                     .height(64.dp)
-                    .clip(RoundedCornerShape(16.dp)),
+                    .clip(RoundedCornerShape(14.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
             Spacer(Modifier.width(12.dp))

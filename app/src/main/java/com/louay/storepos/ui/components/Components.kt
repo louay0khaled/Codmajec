@@ -8,8 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,17 +53,21 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
-import com.louay.storepos.ui.theme.AccentGreen
+import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.ui.theme.AccentAmber
+import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
-import com.louay.storepos.ui.theme.SamsungBlue
-import com.louay.storepos.ui.theme.SamsungBlueDark
-import com.louay.storepos.ui.theme.SkyBlue
+import com.louay.storepos.ui.theme.PrimaryTeal
+import com.louay.storepos.ui.theme.PrimaryTealDeep
 import com.louay.storepos.util.ImageStore
+import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Layered premium card: soft elevation + 1dp hairline border (light mode), 24dp radius. */
+/**
+ * Design v2 card: surface color, 18dp radius, 1dp hairline outline, NO elevation.
+ * Only hero elements (drawer header, POS checkout) may use elevation/gradient.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PremiumCard(
@@ -71,11 +75,10 @@ fun PremiumCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val dark = isSystemInDarkTheme()
-    val border = if (dark) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    val elevation = CardDefaults.cardElevation(defaultElevation = if (dark) 1.dp else 3.dp)
-    val shape = RoundedCornerShape(24.dp)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    val shape = RoundedCornerShape(18.dp)
     if (onClick != null) {
         Card(
             modifier = modifier, shape = shape, colors = colors, elevation = elevation,
@@ -88,13 +91,13 @@ fun PremiumCard(
     }
 }
 
-/** Primary gradient brush used by headers, buttons and the FAB. */
+/** The only gradient in the app: a subtle two-stop in the primary teal family. */
 @Composable
 fun primaryGradient(): Brush = Brush.linearGradient(
-    colors = listOf(SamsungBlue, SamsungBlueDark)
+    colors = listOf(PrimaryTeal, PrimaryTealDeep)
 )
 
-/** Full-width gradient primary button with generous height. */
+/** Full-width solid primary button (14dp radius, 52dp height). */
 @Composable
 fun GradientButton(
     text: String,
@@ -106,15 +109,15 @@ fun GradientButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(54.dp),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.height(52.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = SamsungBlue,
-            contentColor = Color.White,
-            disabledContainerColor = SamsungBlue.copy(alpha = 0.45f),
-            disabledContentColor = Color.White
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary
         ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 1.dp)
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -124,7 +127,7 @@ fun GradientButton(
     }
 }
 
-/** Rounded premium text field; numeric variants filter their input before it ever reaches state. */
+/** Rounded text field on the v2 system; numeric variants filter input before it reaches state. */
 @Composable
 fun PremiumTextField(
     value: String,
@@ -143,7 +146,7 @@ fun PremiumTextField(
         onValueChange = onValueChange,
         label = { Text(label) },
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         singleLine = singleLine,
         isError = isError,
         supportingText = supportingText?.let { msg -> { Text(msg) } },
@@ -157,7 +160,7 @@ fun PremiumTextField(
     )
 }
 
-/** Dashboard stat card: colored icon chip + big value + caption. */
+/** Dashboard stat card: small colored icon chip + big value + caption. */
 @Composable
 fun StatCard(
     title: String,
@@ -170,12 +173,12 @@ fun StatCard(
         Column(Modifier.padding(16.dp)) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(chipColor.copy(alpha = 0.14f)),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(chipColor.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = chipColor, modifier = Modifier.size(23.dp))
+                Icon(icon, contentDescription = null, tint = chipColor, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -193,7 +196,7 @@ fun StatCard(
     }
 }
 
-/** Stock status: green available / amber low (<5) / red out. Custom pill, not a stock chip. */
+/** Stock status: green available / amber low (<5) / red out. Pill badge. */
 enum class StockStatus { AVAILABLE, LOW, OUT }
 
 fun stockStatusOf(quantity: Double): StockStatus = when {
@@ -211,8 +214,8 @@ fun StatusBadge(quantity: Double) {
     }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50.dp))
-            .background(color.copy(alpha = 0.13f))
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -222,7 +225,31 @@ fun StatusBadge(quantity: Double) {
     }
 }
 
-/** Polished empty state: big soft icon, title and hint — never a blank screen. */
+/** Small stock pill used on POS tiles: quantity + unit, colored by status. */
+@Composable
+fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier) {
+    val color = when (stockStatusOf(quantity)) {
+        StockStatus.AVAILABLE -> AccentGreen
+        StockStatus.LOW -> AccentAmber
+        StockStatus.OUT -> AccentRed
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "${Numbers.qty(quantity)} $unit",
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+/** Polished empty state: soft icon disc, title and hint — never a blank screen. */
 @Composable
 fun EmptyState(
     icon: ImageVector,
@@ -239,16 +266,15 @@ fun EmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size(96.dp)
+                .size(88.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(SamsungBlue.copy(alpha = 0.16f), SkyBlue.copy(alpha = 0.08f))
-                    )
-                ),
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = SamsungBlue, modifier = Modifier.size(46.dp))
+            Icon(
+                icon, contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp)
+            )
         }
         Spacer(Modifier.height(20.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
@@ -261,17 +287,27 @@ fun EmptyState(
     }
 }
 
-/** Product photo loaded from a local file path (decoded off the main thread, down-sampled). */
+/**
+ * Product photo from a local file path. Served from ImageStore's LruCache when possible
+ * (instant on scroll rebinds), otherwise decoded off the main thread once.
+ */
 @Composable
 fun ProductImage(
     path: String?,
     modifier: Modifier = Modifier,
     placeholderIcon: ImageVector
 ) {
-    var bitmap by remember(path) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var bitmap by remember(path) {
+        mutableStateOf(
+            if (path.isNullOrBlank()) null
+            else ImageStore.cachedBitmap(path)?.asImageBitmap()
+        )
+    }
     LaunchedEffect(path) {
-        bitmap = if (path.isNullOrBlank()) null else withContext(Dispatchers.IO) {
-            ImageStore.decodeSampled(path)?.asImageBitmap()
+        if (bitmap == null && !path.isNullOrBlank()) {
+            bitmap = withContext(Dispatchers.IO) {
+                ImageStore.decodeSampled(path)?.asImageBitmap()
+            }
         }
     }
     Box(
@@ -306,22 +342,83 @@ fun ShimmerBox(modifier: Modifier = Modifier) {
     )
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
     )
 }
 
-/** Small circular gradient FAB (calculator shortcut). */
+/**
+ * Shared add/edit customer dialog — used by the Customers screen AND the POS checkout
+ * sheet's quick-add, so a cashier can register a customer mid-sale for partial/credit.
+ * Name is always required; when [requirePhone] is set (credit context) a valid phone is too,
+ * otherwise a blank phone only shows a warning.
+ */
 @Composable
-fun GradientFab(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(CircleShape)
-            .background(primaryGradient())
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(26.dp))
-    }
+fun CustomerFormDialog(
+    initial: CustomerEntity?,
+    onDismiss: () -> Unit,
+    onSave: (CustomerEntity) -> Unit,
+    onDelete: (() -> Unit)? = null,
+    requirePhone: Boolean = false
+) {
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var phone by remember { mutableStateOf(initial?.phone ?: "") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "إضافة زبون" else "تعديل زبون") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PremiumTextField(
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    label = "اسم الزبون"
+                )
+                PremiumTextField(
+                    value = phone,
+                    onValueChange = { phone = Numbers.sanitizePhone(it); error = null },
+                    label = if (requirePhone) "رقم الهاتف (مطلوب للبيع الآجل)" else "رقم الهاتف",
+                    keyboardType = KeyboardType.Phone
+                )
+                if (phone.isBlank() && !requirePhone) {
+                    Text(
+                        "تنبيه: بدون رقم هاتف لن تتمكن من إرسال الفاتورة عبر واتساب لهذا الزبون.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AccentAmber
+                    )
+                }
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) {
+                        Text("حذف هذا الزبون", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    name.isBlank() -> error = "اسم الزبون مطلوب"
+                    requirePhone && phone.isBlank() ->
+                        error = "رقم الهاتف مطلوب لإتمام بيع جزئي أو آجل"
+                    phone.isNotBlank() && !Numbers.isValidPhone(phone) ->
+                        error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
+                    else -> onSave(
+                        CustomerEntity(
+                            id = initial?.id ?: 0,
+                            name = name.trim(),
+                            phone = phone,
+                            createdAt = initial?.createdAt ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }
