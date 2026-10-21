@@ -62,10 +62,10 @@ object Numbers {
     }
 
     fun formatDateTime(timestamp: Long): String =
-        SimpleDateFormat("yyyy/MM/dd - hh:mm a", Locale.US).format(Date(timestamp))
+        SimpleDateFormat("dd/MM/yyyy - hh:mm a", Locale.US).format(Date(timestamp))
 
     fun formatDate(timestamp: Long): String =
-        SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(timestamp))
+        SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date(timestamp))
 
     fun todayFileStamp(): String =
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())

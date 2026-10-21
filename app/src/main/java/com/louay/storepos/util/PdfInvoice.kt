@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
@@ -22,42 +23,64 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.core.content.FileProvider
 import com.louay.storepos.data.local.InvoiceWithItems
+import com.louay.storepos.data.local.PaymentModes
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Invoice rendering + printing (v1.1 rewrite).
+ * Normalizes a customer phone to the international digits wa.me expects:
+ * strips separators, drops a leading "00", keeps a leading "963", and converts a
+ * Syrian local number (09xxxxxxxx) to 9639xxxxxxxx. Null when not a plausible number.
+ */
+internal fun normalizeWhatsAppNumber(raw: String): String? {
+    var digits = raw.filter { it in '0'..'9' }
+    if (digits.startsWith("00")) digits = digits.drop(2)
+    if (digits.startsWith("963")) {
+        // already international — keep as is
+    } else if (digits.startsWith("0")) {
+        digits = "963" + digits.drop(1)
+    }
+    return if (digits.length in 10..15) digits else null
+}
+
+/**
+ * Professional invoice rendering + printing (v1.2 redesign).
  *
  * ONE renderer ([InvoiceRenderer]) draws an invoice for ANY page size in points:
- *  - the share/save PDF generator uses it at A4 (595×842),
+ *  - the share/save PDF generator uses it at A4 (595×842, margin 36),
  *  - the print adapter uses it at the printer's ACTUAL selected paper size and margins,
  *    and reports the real page count in onLayout.
- * v1 copied the A4 file verbatim to the printer — that is why printing came out wrong.
+ * Layout discipline: Arabic labels and Latin values are ALWAYS separate drawText runs
+ * positioned via Paint.measureText — mixed-direction strings are never concatenated,
+ * so the bidi algorithm can never scramble a date, a phone number, or an amount.
  * All numerals go through [Numbers] — English digits only, everywhere.
  */
 object InvoiceRenderer {
 
-    private const val BAND_H = 88f
-    private const val TOP_GAP = 16f
-    private const val META_H = 48f
-    private const val TABLE_HEADER_H = 26f
-    private const val ROW_H = 25f
-    private const val TOTALS_H = 128f
-    private const val FOOTER_RESERVE = 30f
+    private const val BAND_H = 92f
+    private const val TOP_GAP = 12f
+    private const val META_H = 64f
+    private const val TABLE_HEADER_H = 30f
+    private const val ROW_H = 30f
+    private const val TOTALS_H = 160f
+    private const val FOOTER_RESERVE = 104f
 
     private const val INK = 0xFF0F1B24.toInt()
     private const val MUTED = 0xFF5A6B76.toInt()
-    private const val HAIRLINE = 0xFFE2E8EE.toInt()
-    private const val ZEBRA = 0xFFF0F5F2.toInt()
-    private const val HEADER_BG = 0xFF263238.toInt()
+    private const val WORDS_INK = 0xFF44524B.toInt()
+    private const val GRID = 0xFFD8E0DC.toInt()
+    private const val ZEBRA = 0xFFF5F8F7.toInt()
+    private const val META_FILL = 0xFFF2F6F4.toInt()
+    private const val TOTALS_FILL = 0xFFF8FAF9.toInt()
     private const val TEAL = 0xFF0B7A5C.toInt()
-    private const val TEAL_DEEP = 0xFF065C44.toInt()
+    private const val TEAL_LIGHT = 0xFF0E9370.toInt()
     private const val DEBT_RED = 0xFFC62828.toInt()
+    private const val WHITE_DIM = 0xB3FFFFFF.toInt()
 
     private class Slice(val from: Int, val to: Int, val totals: Boolean)
 
     private fun tableTop(pageIndex: Int): Float =
-        BAND_H + TOP_GAP + if (pageIndex == 0) META_H else 0f
+        BAND_H + TOP_GAP + if (pageIndex == 0) META_H + 12f else 0f
 
     private fun bottomLimit(pageHeight: Float, margin: Float): Float =
         pageHeight - margin - FOOTER_RESERVE
@@ -138,140 +161,240 @@ object InvoiceRenderer {
 
         val bandPaint = Paint().apply {
             shader = LinearGradient(
-                0f, 0f, pageWidth, 0f, TEAL_DEEP, TEAL, Shader.TileMode.CLAMP
+                0f, 0f, pageWidth, 0f, TEAL, TEAL_LIGHT, Shader.TileMode.CLAMP
             )
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 27f; typeface = Typeface.DEFAULT_BOLD
         }
-        val subOnBand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 12f }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 12.5f }
+        val serialLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE_DIM; textSize = 10f }
         val serialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11f }
+        val metaLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = INK; textSize = 12.5f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val metaValue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
+        val metaValueBold = Paint(metaValue).apply { typeface = Typeface.DEFAULT_BOLD }
+        val metaFillPaint = Paint().apply { color = META_FILL }
+        val headerCell = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12f }
+        val cellBold = Paint(cellPaint).apply { typeface = Typeface.DEFAULT_BOLD }
+        val tealFill = Paint().apply { color = TEAL }
+        val zebraPaint = Paint().apply { color = ZEBRA }
+        val gridPaint = Paint().apply {
+            color = GRID; strokeWidth = 1f; style = Paint.Style.STROKE
+        }
+        val totalsFillPaint = Paint().apply { color = TOTALS_FILL }
+        val totalLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
+        val totalValue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
+        val stripLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 13.5f; typeface = Typeface.DEFAULT_BOLD
+        }
+        val stripValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textSize = 15f; typeface = Typeface.DEFAULT_BOLD
         }
-        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
-        val metaBold = Paint(metaPaint).apply { typeface = Typeface.DEFAULT_BOLD }
-        val headerCell = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 11.5f; typeface = Typeface.DEFAULT_BOLD
-        }
-        val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 11.5f }
-        val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 13f }
-        val grandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = TEAL; textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+        val wordsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WORDS_INK; textSize = 11.5f }
+        val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12f }
+        val dashPaint = Paint().apply {
+            color = MUTED; strokeWidth = 1f; style = Paint.Style.STROKE
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
         }
         val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = MUTED; textSize = 10.5f; textAlign = Paint.Align.CENTER
         }
-        val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MUTED; textSize = 9.5f }
-        val linePaint = Paint().apply { color = HAIRLINE; strokeWidth = 1f }
-        val headerPaint = Paint().apply { color = HEADER_BG }
-        val zebraPaint = Paint().apply { color = ZEBRA }
+        val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MUTED; textSize = 9.5f }
 
         canvas.drawColor(Color.WHITE)
 
-        // ---- Gradient header band (store identity + serial) ----
+        // ---- Header band: store identity on the right, invoice meta on the left ----
         canvas.drawRect(0f, 0f, pageWidth, BAND_H, bandPaint)
         titlePaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(storeName, right, 42f, titlePaint)
-        subOnBand.textAlign = Paint.Align.RIGHT
-        val phoneLine = if (storePhone.isBlank()) "فاتورة مبيعات" else "فاتورة مبيعات  •  $storePhone"
-        canvas.drawText(phoneLine, right, 66f, subOnBand)
+        canvas.drawText(storeName, right, 46f, titlePaint)
+        subPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("فاتورة مبيعات", right, 74f, subPaint)
+        if (storePhone.isNotBlank()) {
+            val labelW = subPaint.measureText("فاتورة مبيعات")
+            canvas.drawText("$storePhone •", right - labelW - 10f, 74f, subPaint)
+        }
+        serialLabelPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("رقم الفاتورة", left, 32f, serialLabelPaint)
         serialPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(invoice.serial, left, 52f, serialPaint)
+        canvas.drawText(invoice.serial, left, 56f, serialPaint)
+        datePaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(Numbers.formatDateTime(invoice.createdAt), left, 78f, datePaint)
 
-        var y = BAND_H + TOP_GAP
-
-        // ---- Meta block (first page only): customer + phone measured, date ----
+        // ---- Meta card (first page only): label/value pairs as separate measured runs ----
         if (pageIndex == 0) {
-            val baseline = y + 14f
-            metaBold.textAlign = Paint.Align.RIGHT
-            canvas.drawText("الزبون:", right, baseline, metaBold)
-            val labelW = metaBold.measureText("الزبون:")
-            metaPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(invoice.customerName, right - labelW - 6f, baseline, metaPaint)
-            if (invoice.customerPhone.isNotBlank()) {
-                metaBold.textAlign = Paint.Align.LEFT
-                canvas.drawText("الهاتف:", left, baseline, metaBold)
-                val phoneLabelW = metaBold.measureText("الهاتف:")
-                metaPaint.textAlign = Paint.Align.LEFT
-                canvas.drawText(invoice.customerPhone, left + phoneLabelW + 6f, baseline, metaPaint)
+            val cardTop = BAND_H + TOP_GAP
+            canvas.drawRoundRect(RectF(left, cardTop, right, cardTop + META_H), 12f, 12f, metaFillPaint)
+            val labelRx = right - 14f
+            val labelLx = left + width * 0.44f
+            val row1 = cardTop + 27f
+            val row2 = cardTop + 53f
+
+            fun metaPair(
+                label: String, value: String, anchorRight: Float, baseline: Float,
+                valuePaint: Paint
+            ) {
+                metaLabel.textAlign = Paint.Align.RIGHT
+                canvas.drawText(label, anchorRight, baseline, metaLabel)
+                val labelW = metaLabel.measureText(label)
+                valuePaint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(value, anchorRight - labelW - 6f, baseline, valuePaint)
             }
-            metaPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(
-                "التاريخ: ${Numbers.formatDateTime(invoice.createdAt)}",
-                right, baseline + 22f, metaPaint
-            )
-            y += META_H
+
+            metaPair("الزبون:", invoice.customerName, labelRx, row1, metaValueBold)
+            metaPair("طريقة الدفع:", PaymentModes.label(invoice.paymentMode), labelLx, row1, metaValue)
+            if (invoice.customerPhone.isNotBlank()) {
+                metaPair("الهاتف:", invoice.customerPhone, labelRx, row2, metaValue)
+            }
+            val status = if (invoice.remaining == 0.0) "مدفوعة بالكامل" else "متبقٍّ جزئيًا"
+            metaPair("الحالة:", status, labelLx, row2, metaValue)
         }
 
-        // ---- Items table: 5 columns, name right-anchored, values measured to column edges ----
+        // ---- Items table: full grid, RTL columns (المنتج rightmost … المجموع leftmost) ----
         val nameRight = right
         val unitRight = right - width * 0.40f
         val qtyRight = unitRight - width * 0.11f
         val priceRight = qtyRight - width * 0.13f
         val totalRight = priceRight - width * 0.18f
 
-        val headerRect = RectF(left, y, right, y + TABLE_HEADER_H)
-        canvas.drawRoundRect(headerRect, 6f, 6f, headerPaint)
-        val hy = y + 17.5f
+        val tableY = tableTop(pageIndex)
+        val rowCount = slice.to - slice.from
+        val tableBottom = tableY + TABLE_HEADER_H + rowCount * ROW_H
+
+        canvas.drawRect(left, tableY, right, tableY + TABLE_HEADER_H, tealFill)
+        for (index in slice.from until slice.to) {
+            if ((index - slice.from) % 2 == 1) {
+                val rowY = tableY + TABLE_HEADER_H + (index - slice.from) * ROW_H
+                canvas.drawRect(left, rowY, right, rowY + ROW_H, zebraPaint)
+            }
+        }
+
+        val hy = tableY + 20f
         headerCell.textAlign = Paint.Align.RIGHT
-        canvas.drawText("المنتج", nameRight - 6f, hy, headerCell)
-        canvas.drawText("الوحدة", unitRight - 6f, hy, headerCell)
-        canvas.drawText("الكمية", qtyRight - 6f, hy, headerCell)
-        canvas.drawText("سعر الوحدة", priceRight - 6f, hy, headerCell)
-        canvas.drawText("المجموع", totalRight - 6f, hy, headerCell)
-        y += TABLE_HEADER_H
+        canvas.drawText("المنتج", nameRight - 8f, hy, headerCell)
+        canvas.drawText("الوحدة", unitRight - 8f, hy, headerCell)
+        headerCell.textAlign = Paint.Align.LEFT
+        canvas.drawText("الكمية", priceRight + 8f, hy, headerCell)
+        canvas.drawText("سعر الوحدة", totalRight + 8f, hy, headerCell)
+        canvas.drawText("المجموع", left + 8f, hy, headerCell)
 
         for (index in slice.from until slice.to) {
             val item = data.items[index]
-            if (index % 2 == 1) canvas.drawRect(left, y, right, y + ROW_H, zebraPaint)
-            val ty = y + 17f
-            cellPaint.textAlign = Paint.Align.RIGHT
-            val nameMaxWidth = (nameRight - unitRight) - 12f
+            val ty = tableY + TABLE_HEADER_H + (index - slice.from) * ROW_H + 20f
+            cellBold.textAlign = Paint.Align.RIGHT
+            val nameMaxWidth = (nameRight - unitRight) - 16f
             canvas.drawText(
-                ellipsize(cellPaint, item.productName, nameMaxWidth),
-                nameRight - 6f, ty, cellPaint
+                ellipsize(cellBold, item.productName, nameMaxWidth),
+                nameRight - 8f, ty, cellBold
             )
-            canvas.drawText(item.unit, unitRight - 6f, ty, cellPaint)
-            canvas.drawText(Numbers.qty(item.quantity), qtyRight - 6f, ty, cellPaint)
-            canvas.drawText(Numbers.money(item.unitPrice), priceRight - 6f, ty, cellPaint)
-            canvas.drawText(Numbers.money(item.lineTotal), totalRight - 6f, ty, cellPaint)
-            canvas.drawLine(left, y + ROW_H, right, y + ROW_H, linePaint)
-            y += ROW_H
+            cellPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(item.unit, unitRight - 8f, ty, cellPaint)
+            cellPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(Numbers.qty(item.quantity), priceRight + 8f, ty, cellPaint)
+            canvas.drawText(Numbers.money(item.unitPrice), totalRight + 8f, ty, cellPaint)
+            canvas.drawText(Numbers.money(item.lineTotal), left + 8f, ty, cellPaint)
         }
 
-        // ---- Totals block (last page only), labels placed by measured value width ----
+        // Grid lines: horizontals after the header and every row, verticals at every column edge.
+        var lineY = tableY
+        canvas.drawLine(left, lineY, right, lineY, gridPaint)
+        lineY += TABLE_HEADER_H
+        canvas.drawLine(left, lineY, right, lineY, gridPaint)
+        for (i in 0 until rowCount) {
+            lineY += ROW_H
+            canvas.drawLine(left, lineY, right, lineY, gridPaint)
+        }
+        for (edge in listOf(left, totalRight, priceRight, qtyRight, unitRight, right)) {
+            canvas.drawLine(edge, tableY, edge, tableBottom, gridPaint)
+        }
+
+        // ---- Totals box (last page), tafqeet, signatures ----
         if (slice.totals) {
-            y += 16f
-            fun totalLine(label: String, value: String, paint: Paint, valuePaint: Paint = paint) {
-                valuePaint.textAlign = Paint.Align.RIGHT
-                canvas.drawText(value, right, y, valuePaint)
-                val valueW = valuePaint.measureText(value)
-                paint.textAlign = Paint.Align.RIGHT
-                canvas.drawText(label, right - valueW - 26f, y, paint)
+            val boxLeft = left
+            val boxRight = left + width * 0.46f
+            val boxTop = tableBottom + 14f
+            val rowsH = 78f
+            val stripH = 36f
+            val boxH = rowsH + stripH
+            val boxRect = RectF(boxLeft, boxTop, boxRight, boxTop + boxH)
+            canvas.drawRoundRect(boxRect, 10f, 10f, totalsFillPaint)
+            canvas.drawRoundRect(boxRect, 10f, 10f, gridPaint)
+            val stripTop = boxTop + rowsH
+            canvas.drawRoundRect(
+                RectF(boxLeft, stripTop, boxRight, boxTop + boxH), 10f, 10f, tealFill
+            )
+            canvas.drawRect(boxLeft, stripTop, boxRight, stripTop + 10f, tealFill)
+
+            fun totalRow(label: String, value: String, baseline: Float, valuePaint: Paint) {
+                totalLabel.textAlign = Paint.Align.RIGHT
+                canvas.drawText(label, boxRight - 12f, baseline, totalLabel)
+                valuePaint.textAlign = Paint.Align.LEFT
+                canvas.drawText(value, boxLeft + 12f, baseline, valuePaint)
             }
-            totalLine("المجموع الكلي:", Numbers.money(invoice.total), totalPaint)
-            y += 22f
-            totalLine("المدفوع:", Numbers.money(invoice.paid), totalPaint)
-            y += 22f
-            val remainingPaint = Paint(totalPaint).apply {
+            totalRow("المجموع الكلي", Numbers.money(invoice.total), boxTop + 26f, totalValue)
+            totalRow("المدفوع", Numbers.money(invoice.paid), boxTop + 50f, totalValue)
+            val remainingPaint = Paint(totalValue).apply {
                 color = if (invoice.remaining > 0) DEBT_RED else INK
                 typeface = Typeface.DEFAULT_BOLD
             }
-            totalLine("المتبقي:", Numbers.money(invoice.remaining), totalPaint, remainingPaint)
-            y += 14f
-            canvas.drawLine(right - 215f, y, right, y, linePaint)
-            y += 28f
-            totalLine("الإجمالي المستحق:", Numbers.money(invoice.total) + " ل.س", grandPaint)
+            totalRow("المتبقي", Numbers.money(invoice.remaining), boxTop + 74f, remainingPaint)
+
+            // Grand-total strip: label right, amount left with «ل.س» immediately left of the digits.
+            val stripBaseline = stripTop + 24f
+            stripLabel.textAlign = Paint.Align.RIGHT
+            canvas.drawText("الإجمالي المستحق", boxRight - 12f, stripBaseline, stripLabel)
+            val amountText = Numbers.money(invoice.total)
+            val currencyW = stripValue.measureText("ل.س")
+            val amountX = boxLeft + 12f + currencyW + 7f
+            stripValue.textAlign = Paint.Align.LEFT
+            canvas.drawText("ل.س", boxLeft + 12f, stripBaseline, stripValue)
+            canvas.drawText(amountText, amountX, stripBaseline, stripValue)
+
+            // Amount in words (professional Arab invoices carry a tafqeet line).
+            val words = Tafqeet.amountWords(invoice.total)
+            if (words != null) {
+                val line = "المبلغ بالأحرف: $words فقط لا غير"
+                var size = 11.5f
+                wordsPaint.textSize = size
+                while (wordsPaint.measureText(line) > width && size > 8f) {
+                    size -= 0.5f
+                    wordsPaint.textSize = size
+                }
+                wordsPaint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(line, right, boxTop + boxH + 28f, wordsPaint)
+            }
+
+            // Signature row near the bottom, above the footer.
+            val sigY = pageHeight - margin - 62f
+            sigPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText("توقيع البائع:", right, sigY, sigPaint)
+            val sellerW = sigPaint.measureText("توقيع البائع:")
+            canvas.drawLine(right - sellerW - 118f, sigY + 2f, right - sellerW - 10f, sigY + 2f, dashPaint)
+            sigPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText("توقيع المستلم:", left, sigY, sigPaint)
+            val receiverW = sigPaint.measureText("توقيع المستلم:")
+            canvas.drawLine(left + receiverW + 10f, sigY + 2f, left + receiverW + 118f, sigY + 2f, dashPaint)
         }
 
         // ---- Footer ----
         val footerY = pageHeight - (margin * 0.55f).coerceAtLeast(16f)
-        canvas.drawText("شكراً لتعاملكم معنا", pageWidth / 2f, footerY, footerPaint)
-        pagePaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("شكراً لتعاملكم معنا — $storeName", pageWidth / 2f, footerY, footerPaint)
+        cornerPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(
             "صفحة ${Numbers.int(pageIndex + 1)} من ${Numbers.int(totalPages)}",
-            left, footerY, pagePaint
+            left, footerY, cornerPaint
         )
+        if (storePhone.isNotBlank()) {
+            cornerPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(storePhone, right, footerY, cornerPaint)
+        }
     }
 
     private fun ellipsize(paint: Paint, text: String, maxWidth: Float): String {
@@ -290,7 +413,7 @@ class InvoicePdfGenerator(private val context: Context) {
         val file = File(dir, "${data.invoice.serial}.pdf")
         val pageWidth = 595
         val pageHeight = 842
-        val margin = 40f
+        val margin = 36f
         val pages = InvoiceRenderer.pageCount(data, pageWidth.toFloat(), pageHeight.toFloat(), margin)
         val doc = PdfDocument()
         for (pageIndex in 0 until pages) {
@@ -337,8 +460,7 @@ class InvoicePdfGenerator(private val context: Context) {
     companion object {
         /** wa.me deep link with a formatted text summary (English numerals via [Numbers]). */
         fun whatsAppSummaryUri(data: InvoiceWithItems, storeName: String): Uri? {
-            val digits = data.invoice.customerPhone.filter { it in '0'..'9' }
-            if (digits.length < 7) return null
+            val digits = normalizeWhatsAppNumber(data.invoice.customerPhone) ?: return null
             val sb = StringBuilder()
             sb.append("فاتورة ").append(data.invoice.serial).append(" — ").append(storeName).append('\n')
             sb.append("التاريخ: ").append(Numbers.formatDateTime(data.invoice.createdAt)).append('\n')

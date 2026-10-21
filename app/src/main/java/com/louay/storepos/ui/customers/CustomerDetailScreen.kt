@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,13 +56,11 @@ import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.theme.PrimaryTeal
 import com.louay.storepos.util.Numbers
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 data class CustomerDetailState(
+    val loading: Boolean = true,
     val customer: CustomerEntity? = null,
     val invoices: List<InvoiceEntity> = emptyList(),
     val payments: List<PaymentEntity> = emptyList(),
@@ -75,19 +74,46 @@ data class CustomerDetailState(
 
 class CustomerDetailViewModel(
     private val customerId: Long,
-    storeRepository: StoreRepository,
+    private val storeRepository: StoreRepository,
     private val salesRepository: SalesRepository
 ) : ViewModel() {
 
-    val state: StateFlow<CustomerDetailState> = combine(
-        storeRepository.observeCustomer(customerId),
-        salesRepository.observeInvoicesByCustomer(customerId),
-        salesRepository.observePaymentsByCustomer(customerId),
-        salesRepository.observeInvoicesTotalByCustomer(customerId),
-        salesRepository.observePaymentsTotalByCustomer(customerId)
-    ) { customer, invoices, payments, totalPurchases, totalPaid ->
-        CustomerDetailState(customer, invoices, payments, totalPurchases, totalPaid)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CustomerDetailState())
+    val state = MutableStateFlow(CustomerDetailState(loading = true))
+
+    init {
+        viewModelScope.launch {
+            val customer = storeRepository.getCustomer(customerId)
+            if (customer == null) {
+                // Genuine not-found (never existed or was deleted) — only reached
+                // after the one-shot load finishes, never during loading.
+                state.value = CustomerDetailState(loading = false, customer = null)
+            } else {
+                state.value = CustomerDetailState(loading = false, customer = customer)
+                // Each stream updates only its own field: a failure in one stream
+                // can no longer blank the screen or hide the customer header.
+                launch {
+                    salesRepository.observeInvoicesByCustomer(customerId).collect { list ->
+                        state.value = state.value.copy(invoices = list)
+                    }
+                }
+                launch {
+                    salesRepository.observePaymentsByCustomer(customerId).collect { list ->
+                        state.value = state.value.copy(payments = list)
+                    }
+                }
+                launch {
+                    salesRepository.observeInvoicesTotalByCustomer(customerId).collect { total ->
+                        state.value = state.value.copy(totalPurchases = total)
+                    }
+                }
+                launch {
+                    salesRepository.observePaymentsTotalByCustomer(customerId).collect { total ->
+                        state.value = state.value.copy(totalPaid = total)
+                    }
+                }
+            }
+        }
+    }
 
     fun recordPayment(amount: Double) {
         viewModelScope.launch { salesRepository.recordPayment(customerId, amount) }
@@ -121,6 +147,15 @@ fun CustomerDetailScreen(
         }
 
         val customer = state.customer
+        if (state.loading) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            return@Column
+        }
         if (customer == null) {
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,

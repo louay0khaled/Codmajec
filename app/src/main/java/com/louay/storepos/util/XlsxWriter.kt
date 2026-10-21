@@ -104,7 +104,7 @@ object XlsxWriter {
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sb.append("""<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
-        sb.append("""<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="20000" windowHeight="10000"/></bookViews>""")
+        sb.append("""<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="20000" windowHeight="10000" rightToLeft="1"/></bookViews>""")
         sb.append("<sheets>")
         sheets.forEachIndexed { index, sheet ->
             sb.append("""<sheet name="${escape(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>""")
@@ -168,7 +168,7 @@ object XlsxWriter {
         sb.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         // Freeze the header row.
         sb.append(
-            """<sheetViews><sheetView workbookViewId="0">""" +
+            """<sheetViews><sheetView workbookViewId="0" rightToLeft="1">""" +
                 """<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>""" +
                 """<selection pane="bottomLeft" activeCell="A2" sqref="A2"/>""" +
                 """</sheetView></sheetViews>"""
