@@ -159,7 +159,7 @@ interface PaymentDao {
 
     /** Total outstanding debt across all customers: their invoice totals minus all their payments. */
     @Query(
-        "(SELECT COALESCE(SUM(total), 0) FROM invoices WHERE customerId IS NOT NULL) - " +
+        "SELECT (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE customerId IS NOT NULL) - " +
             "(SELECT COALESCE(SUM(amount), 0) FROM payments)"
     )
     fun observeOutstandingTotal(): Flow<Double>
