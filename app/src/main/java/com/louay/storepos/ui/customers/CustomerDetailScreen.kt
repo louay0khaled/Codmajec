@@ -1,0 +1,313 @@
+package com.louay.storepos.ui.customers
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.local.InvoiceEntity
+import com.louay.storepos.data.local.PaymentEntity
+import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class CustomerDetailState(
+    val customer: CustomerEntity? = null,
+    val invoices: List<InvoiceEntity> = emptyList(),
+    val payments: List<PaymentEntity> = emptyList(),
+    val totalPurchases: Double = 0.0,
+    val totalPaid: Double = 0.0
+) {
+    /** Outstanding balance = invoice totals − payments, always computed from the tables. */
+    val balance: Double get() = (totalPurchases - totalPaid).coerceAtLeast(0.0)
+    val invoiceCount: Int get() = invoices.size
+}
+
+class CustomerDetailViewModel(
+    private val customerId: Long,
+    storeRepository: StoreRepository,
+    private val salesRepository: SalesRepository
+) : ViewModel() {
+
+    val state: StateFlow<CustomerDetailState> = combine(
+        storeRepository.observeCustomer(customerId),
+        salesRepository.observeInvoicesByCustomer(customerId),
+        salesRepository.observePaymentsByCustomer(customerId),
+        salesRepository.observeInvoicesTotalByCustomer(customerId),
+        salesRepository.observePaymentsTotalByCustomer(customerId)
+    ) { customer, invoices, payments, totalPurchases, totalPaid ->
+        CustomerDetailState(customer, invoices, payments, totalPurchases, totalPaid)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CustomerDetailState())
+
+    fun recordPayment(amount: Double) {
+        viewModelScope.launch { salesRepository.recordPayment(customerId, amount) }
+    }
+}
+
+@Composable
+fun CustomerDetailScreen(
+    container: AppContainer,
+    customerId: Long,
+    onBack: () -> Unit,
+    onOpenInvoice: (Long) -> Unit
+) {
+    val viewModel: CustomerDetailViewModel = viewModel(factory = viewModelFactory {
+        initializer {
+            CustomerDetailViewModel(customerId, container.storeRepository, container.salesRepository)
+        }
+    })
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var showPayDialog by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+            }
+            Text("ملف الزبون", style = MaterialTheme.typography.titleLarge)
+        }
+
+        val customer = state.customer
+        if (customer == null) {
+            EmptyState(
+                icon = Icons.Filled.ReceiptLong,
+                title = "الزبون غير موجود",
+                hint = "ربما تم حذفه.",
+                modifier = Modifier.weight(1f)
+            )
+            return@Column
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                // Gradient identity header
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(primaryGradient())
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(
+                            customer.name,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Phone, contentDescription = null, tint = Color.White.copy(alpha = 0.9f))
+                            Text(
+                                " " + customer.phone,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color.White.copy(alpha = 0.9f)
+                            )
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "الرصيد المستحق (الدين)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                        Text(
+                            Numbers.money(state.balance) + " ل.س",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PremiumCard(Modifier.weight(1f)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("إجمالي المشتريات", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(Numbers.money(state.totalPurchases) + " ل.س", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    PremiumCard(Modifier.weight(1f)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("عدد الفواتير", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(Numbers.int(state.invoiceCount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    PremiumCard(Modifier.weight(1f)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("إجمالي المدفوع", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(Numbers.money(state.totalPaid) + " ل.س", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            item {
+                GradientButton(
+                    text = "تسديد دفعة",
+                    icon = Icons.Filled.Payments,
+                    onClick = { showPayDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.balance > 0.0
+                )
+            }
+            item {
+                Text("سجل الفواتير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            if (state.invoices.isEmpty()) {
+                item {
+                    EmptyState(
+                        icon = Icons.Filled.ReceiptLong,
+                        title = "لا فواتير بعد",
+                        hint = "ستظهر هنا فواتير هذا الزبون مع إمكانية إعادة طباعتها أو إرسالها واتساب.",
+                        modifier = Modifier.fillMaxWidth().height(220.dp)
+                    )
+                }
+            } else {
+                items(state.invoices, key = { it.id }) { invoice ->
+                    PremiumCard(onClick = { onOpenInvoice(invoice.id) }) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    Numbers.formatDate(invoice.createdAt),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                "المجموع ${Numbers.money(invoice.total)} • المدفوع ${Numbers.money(invoice.paid)} • المتبقي ${Numbers.money(invoice.remaining)} ل.س",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            if (state.payments.isNotEmpty()) {
+                item {
+                    Text("سجل الدفعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                items(state.payments, key = { it.id }) { payment ->
+                    PremiumCard {
+                        Row(
+                            Modifier.padding(16.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(payment.note.ifBlank { "دفعة" }, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    Numbers.formatDateTime(payment.createdAt),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                Numbers.money(payment.amount) + " ل.س",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(8.dp)) }
+        }
+    }
+
+    if (showPayDialog) {
+        var amountText by remember { mutableStateOf("") }
+        var payError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showPayDialog = false },
+            icon = { Icon(Icons.Filled.MoneyOff, contentDescription = null) },
+            title = { Text("تسديد دفعة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("الدين الحالي: ${Numbers.money(state.balance)} ل.س")
+                    PremiumTextField(
+                        value = amountText,
+                        onValueChange = { amountText = Numbers.sanitizeDecimal(it); payError = null },
+                        label = "مبلغ الدفعة (ل.س)",
+                        keyboardType = KeyboardType.Decimal
+                    )
+                    payError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val amount = Numbers.parseDecimal(amountText)
+                    when {
+                        amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                        amount > state.balance + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
+                        else -> {
+                            viewModel.recordPayment(amount)
+                            showPayDialog = false
+                        }
+                    }
+                }) { Text("تسجيل الدفعة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPayDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}

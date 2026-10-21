@@ -1,0 +1,320 @@
+package com.louay.storepos.ui.inventory
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.ProductWithStock
+import com.louay.storepos.data.local.Units
+import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.ProductImage
+import com.louay.storepos.ui.components.StatusBadge
+import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+enum class InventorySort(val label: String) {
+    LATEST("آخر إضافة"),
+    NAME("الاسم أبجديًا"),
+    LOWEST_QTY("الأقل كمية"),
+    BEST_SELLING("الأكثر مبيعًا"),
+    HIGHEST_VALUE("حسب القيمة الإجمالية")
+}
+
+class InventoryViewModel(storeRepository: StoreRepository) : ViewModel() {
+
+    val query = MutableStateFlow("")
+    val unitFilter = MutableStateFlow<String?>(null)
+    val lowStockOnly = MutableStateFlow(false)
+    val sort = MutableStateFlow(InventorySort.LATEST)
+    val gridMode = MutableStateFlow(true)
+
+    val allProducts: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val products: StateFlow<List<ProductWithStock>> = combine(
+        allProducts, query, unitFilter, lowStockOnly, sort
+    ) { all, q, unit, lowOnly, sortBy ->
+        var result = all
+        if (q.isNotBlank()) result = result.filter { it.name.contains(q.trim(), ignoreCase = true) }
+        if (unit != null) result = result.filter { it.unit == unit }
+        if (lowOnly) result = result.filter { it.quantity < 5.0 }
+        result = when (sortBy) {
+            InventorySort.LATEST -> result.sortedByDescending { it.id }
+            InventorySort.NAME -> result.sortedBy { it.name }
+            InventorySort.LOWEST_QTY -> result.sortedBy { it.quantity }
+            InventorySort.BEST_SELLING -> result.sortedByDescending { it.soldQty }
+            InventorySort.HIGHEST_VALUE -> result.sortedByDescending { it.quantity * it.sellPrice }
+        }
+        result
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InventoryScreen(
+    container: AppContainer,
+    onEditProduct: (Long) -> Unit,
+    onAddProduct: () -> Unit
+) {
+    val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
+        initializer { InventoryViewModel(container.storeRepository) }
+    })
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val unitFilter by viewModel.unitFilter.collectAsStateWithLifecycle()
+    val lowOnly by viewModel.lowStockOnly.collectAsStateWithLifecycle()
+    val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
+    var sortMenuOpen by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("المخزون", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { viewModel.query.value = it },
+                placeholder = { Text("ابحث باسم المنتج…") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = unitFilter == null,
+                    onClick = { viewModel.unitFilter.value = null },
+                    label = { Text("كل الوحدات") }
+                )
+                Units.ALL.forEach { unit ->
+                    FilterChip(
+                        selected = unitFilter == unit,
+                        onClick = { viewModel.unitFilter.value = if (unitFilter == unit) null else unit },
+                        label = { Text(unit) }
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = lowOnly,
+                    onClick = { viewModel.lowStockOnly.value = !lowOnly },
+                    label = { Text("كمية منخفضة (<5)") }
+                )
+                Spacer(Modifier.weight(1f))
+                Box {
+                    IconButton(onClick = { sortMenuOpen = true }) {
+                        Icon(Icons.Filled.Sort, contentDescription = "ترتيب")
+                    }
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                        InventorySort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label + if (option == sort) " ✓" else "") },
+                                onClick = {
+                                    viewModel.sort.value = option
+                                    sortMenuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { viewModel.gridMode.value = !gridMode }) {
+                    Icon(
+                        if (gridMode) Icons.Filled.ViewList else Icons.Filled.GridView,
+                        contentDescription = "تبديل العرض"
+                    )
+                }
+            }
+        }
+
+        when {
+            allProducts.isEmpty() -> EmptyState(
+                icon = Icons.Filled.Inventory,
+                title = "المخزون فارغ",
+                hint = "لم تضف أي منتج بعد. ابدأ بإضافة أول منتج إلى متجرك.",
+                modifier = Modifier.weight(1f)
+            )
+            products.isEmpty() -> EmptyState(
+                icon = Icons.Filled.SearchOff,
+                title = "لا نتائج مطابقة",
+                hint = "جرّب تغيير كلمة البحث أو إزالة عوامل التصفية.",
+                modifier = Modifier.weight(1f)
+            )
+            gridMode -> LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(products, key = { it.id }) { product ->
+                    ProductGridCard(product) { onEditProduct(product.id) }
+                }
+            }
+            else -> LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(products, key = { it.id }) { product ->
+                    ProductListRow(product) { onEditProduct(product.id) }
+                }
+            }
+        }
+
+        if (allProducts.isEmpty()) {
+            GradientButton(
+                text = "إضافة أول منتج",
+                icon = Icons.Filled.Add,
+                onClick = onAddProduct,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProductGridCard(product: ProductWithStock, onClick: () -> Unit) {
+    PremiumCard(onClick = onClick) {
+        Column {
+            ProductImage(
+                path = product.imagePath,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(105.dp)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+                placeholderIcon = Icons.Filled.Image
+            )
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        product.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusBadge(product.quantity)
+                }
+                Text(
+                    "المتبقي: ${Numbers.qty(product.quantity)} ${product.unit}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "سعر البيع: ${Numbers.money(product.sellPrice)} ل.س",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "قيمة المخزون: ${Numbers.money(product.quantity * product.sellPrice)} ل.س",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProductListRow(product: ProductWithStock, onClick: () -> Unit) {
+    PremiumCard(onClick = onClick) {
+        Row(
+            Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProductImage(
+                path = product.imagePath,
+                modifier = Modifier
+                    .width(64.dp)
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(16.dp)),
+                placeholderIcon = Icons.Filled.Image
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(product.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "${Numbers.qty(product.quantity)} ${product.unit} • بيع ${Numbers.money(product.sellPrice)} ل.س",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "القيمة: ${Numbers.money(product.quantity * product.sellPrice)} ل.س",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            StatusBadge(product.quantity)
+        }
+    }
+}

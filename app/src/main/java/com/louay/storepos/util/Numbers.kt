@@ -1,0 +1,72 @@
+package com.louay.storepos.util
+
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * EVERY number shown or typed in the app goes through here.
+ * Formatting always uses Locale.US so digits are English (0-9) only,
+ * even though the UI language is Arabic.
+ */
+object Numbers {
+
+    fun money(value: Double): String =
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }.format(value)
+
+    /** Quantities: grouping, up to 3 decimals, trailing zeros trimmed (2.5 كيلو، 10 علبة). */
+    fun qty(value: Double): String =
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = 0
+            maximumFractionDigits = 3
+        }.format(value)
+
+    fun int(value: Int): String = NumberFormat.getNumberInstance(Locale.US).apply {
+        maximumFractionDigits = 0
+    }.format(value)
+
+    /** Keeps digits and at most one decimal dot; strips everything else (incl. Arabic-Indic digits). */
+    fun sanitizeDecimal(input: String): String {
+        val sb = StringBuilder()
+        var dotSeen = false
+        for (ch in input) {
+            when {
+                ch in '0'..'9' -> sb.append(ch)
+                ch == '.' && !dotSeen -> {
+                    sb.append(ch)
+                    dotSeen = true
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Keeps digits only (quantities typed as whole numbers, counts, PIN). */
+    fun sanitizeInteger(input: String): String = input.filter { it in '0'..'9' }
+
+    /** Keeps digits and one leading '+'; used for phone numbers (English numerals only). */
+    fun sanitizePhone(input: String): String {
+        val digits = input.filter { it in '0'..'9' }
+        return if (input.trimStart().startsWith("+")) "+$digits" else digits
+    }
+
+    fun parseDecimal(input: String): Double = input.toDoubleOrNull() ?: 0.0
+
+    fun isValidPhone(phone: String): Boolean {
+        val digits = phone.filter { it in '0'..'9' }
+        return digits.length in 7..15
+    }
+
+    fun formatDateTime(timestamp: Long): String =
+        SimpleDateFormat("yyyy/MM/dd - hh:mm a", Locale.US).format(Date(timestamp))
+
+    fun formatDate(timestamp: Long): String =
+        SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(timestamp))
+
+    fun todayFileStamp(): String =
+        SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+}

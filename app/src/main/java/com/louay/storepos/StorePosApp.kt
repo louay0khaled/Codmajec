@@ -1,0 +1,31 @@
+package com.louay.storepos
+
+import android.app.Application
+import com.louay.storepos.data.backup.BackupRepository
+import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.util.ImageStore
+import com.louay.storepos.util.InvoicePdfGenerator
+
+/** Manual dependency container (no Hilt — deliberately simple and transparent). */
+class AppContainer(application: Application) {
+    val database: AppDatabase = AppDatabase.get(application)
+    val sessionRepository: SessionRepository = SessionRepository(application)
+    val storeRepository: StoreRepository = StoreRepository(database)
+    val salesRepository: SalesRepository = SalesRepository(database)
+    val backupRepository: BackupRepository = BackupRepository(application, database)
+    val imageStore: ImageStore = ImageStore(application)
+    val pdfGenerator: InvoicePdfGenerator = InvoicePdfGenerator(application)
+}
+
+class StorePosApp : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}
