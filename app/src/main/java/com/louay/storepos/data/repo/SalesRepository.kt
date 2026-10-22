@@ -3,15 +3,19 @@ package com.louay.storepos.data.repo
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.local.DayRevenueRow
 import com.louay.storepos.data.local.DebtEntity
+import com.louay.storepos.data.local.DebtorRow
 import com.louay.storepos.data.local.InventoryEntity
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.InvoiceItemEntity
 import com.louay.storepos.data.local.InvoiceWithItems
 import com.louay.storepos.data.local.PaymentEntity
 import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.PeriodFigures
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
+import com.louay.storepos.data.local.TopProductRow
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
@@ -159,6 +163,18 @@ class SalesRepository(private val db: AppDatabase) {
         invoiceDao.observeCountByCustomer(customerId)
 
     fun observeOutstandingTotal(): Flow<Double> = paymentDao.observeOutstandingTotal()
+
+    // Dashboard economic study (v1.8) — all SQL aggregates, see the DAOs.
+    fun observePeriodFigures(from: Long, to: Long): Flow<PeriodFigures> =
+        invoiceDao.observePeriodFigures(from, to)
+
+    fun observeDailyRevenue(from: Long, to: Long): Flow<List<DayRevenueRow>> =
+        invoiceDao.observeDailyRevenue(from, to)
+
+    fun observeTopProducts(from: Long, to: Long): Flow<List<TopProductRow>> =
+        itemDao.observeTopProducts(from, to)
+
+    fun observeTopDebtors(): Flow<List<DebtorRow>> = paymentDao.observeTopDebtors()
 
     suspend fun loadInvoice(invoiceId: Long): InvoiceWithItems? {
         val invoice = invoiceDao.getById(invoiceId) ?: return null

@@ -72,10 +72,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Design v2/v3 card: surface color, 1dp hairline outline. Radius/elevation
- * follow the theme family (v1.7): 18dp + flat in TEAL_CLASSIC/DARK_CHARCOAL,
- * 20dp + a whisper of elevation (1dp, Apple-flat) in GLASS_PRO/APPLE_CLEAN.
- * Cards deliberately stay opaque even in GLASS_PRO — only bars, sheets, the
+ * Design card: surface color, 1dp hairline outline. Radius/elevation follow
+ * the theme family: 18dp + flat in TEAL_CLASSIC, 20dp + a whisper of
+ * elevation (1dp, Apple-flat) in APPLE_GLASS.
+ * Cards deliberately stay opaque even in APPLE_GLASS — only bars, sheets, the
  * drawer and hero headers sample the backdrop blur (per-card blur nodes would
  * tax scrolling for no visible gain).
  */
@@ -86,8 +86,7 @@ fun PremiumCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val appleStyle = LocalAppTheme.current == AppTheme.GLASS_PRO ||
-        LocalAppTheme.current == AppTheme.APPLE_CLEAN
+    val appleStyle = LocalAppTheme.current == AppTheme.APPLE_GLASS
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     val elevation = CardDefaults.cardElevation(defaultElevation = if (appleStyle) 1.dp else 0.dp)
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -123,10 +122,10 @@ fun rememberAppVersionName(fallback: String = "1.3"): String {
 }
 
 /**
- * Full-width solid primary button (52dp height). Radius follows the theme
- * (v1.7): 14dp in TEAL_CLASSIC/DARK_CHARCOAL, a full Apple pill in
- * GLASS_PRO/APPLE_CLEAN. Press feedback is color-only in every theme
- * (Material's tonal shift) — no scale or shadow jumps, per the design study.
+ * Full-width solid primary button (52dp height). Radius follows the theme:
+ * 14dp in TEAL_CLASSIC, a full Apple pill in APPLE_GLASS. Press feedback is
+ * color-only in every theme (Material's tonal shift) — no scale or shadow
+ * jumps, per the design study.
  */
 @Composable
 fun GradientButton(
@@ -136,8 +135,7 @@ fun GradientButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
-    val pill = LocalAppTheme.current == AppTheme.GLASS_PRO ||
-        LocalAppTheme.current == AppTheme.APPLE_CLEAN
+    val pill = LocalAppTheme.current == AppTheme.APPLE_GLASS
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -253,7 +251,14 @@ fun StatusBadge(quantity: Double, threshold: Double = 5.0) {
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.Bold)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -272,11 +277,16 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // maxLines = 1 + softWrap = false is a hard guarantee, not a hope: the
+        // chip sizes to its content and the text can never wrap vertically
+        // (v1.8 — the squeezed-chip defect in the owner's 1.7.2 screenshot).
         Text(
             "${Numbers.qty(quantity)} $unit",
             style = MaterialTheme.typography.labelMedium,
             color = color,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

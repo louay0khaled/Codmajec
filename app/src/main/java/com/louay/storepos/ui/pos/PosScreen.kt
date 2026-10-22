@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,6 +101,7 @@ import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.entranceRise
@@ -324,8 +326,8 @@ fun PosScreen(
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
     // Entrance animation memory (v1.7): tile keys that already animated once.
     val seenTileKeys = remember { mutableSetOf<Any>() }
-    // Frosted sheet surface in the glass theme (v1.7).
-    val sheetContainerColor = if (LocalAppTheme.current == AppTheme.GLASS_PRO) {
+    // Frosted sheet surface in the Apple glass theme.
+    val sheetContainerColor = if (LocalAppTheme.current == AppTheme.APPLE_GLASS) {
         glassFallbackColor()
     } else {
         MaterialTheme.colorScheme.surface
@@ -467,10 +469,10 @@ fun PosScreen(
                     modifier = Modifier.weight(1f)
                 )
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 108.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     itemsIndexed(
@@ -710,8 +712,16 @@ fun PosScreen(
     }
 }
 
-/** Product tile: square image / letter placeholder, price, stock chip, optional stepper. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Product tile (v1.8 — rebuilt to the INVENTORY card standard at the owner's
+ * verdict «غير متناسقة بتاتا… يجب أن تكون متناسقة بقدر صفحة المخزون»): the
+ * same [PremiumCard] shell, the same 3:4 image treatment, the same 14dp
+ * content padding and 6dp rhythm as ProductGridCard. The stock chip sits on
+ * its OWN row, sized to its content — in v1.7 it shared a SpaceBetween row
+ * with the price, got squeezed to a sliver, and wrapped «300 قطعة» one glyph
+ * per line; the chip's text is additionally hard-set to a single non-wrapping
+ * line (see StockChip), so that failure mode cannot return.
+ */
 @Composable
 private fun PosTile(
     product: ProductWithStock,
@@ -723,69 +733,42 @@ private fun PosTile(
     modifier: Modifier = Modifier
 ) {
     val inCart = inCartQty > 0.0
-    Card(
-        onClick = onTap,
+    PremiumCard(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = if (inCart) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-        }
+        onClick = onTap
     ) {
         Column {
-            Box(
+            ProductImage(
+                path = product.imagePath,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(3f / 4f),
-                contentAlignment = Alignment.Center
-            ) {
-                if (product.imagePath.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            product.name.firstOrNull()?.toString() ?: "",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                } else {
-                    ProductImage(
-                        path = product.imagePath,
-                        modifier = Modifier.fillMaxSize(),
-                        placeholderIcon = Icons.Filled.Image
-                    )
-                }
-            }
+                    .aspectRatio(3f / 4f)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                placeholderIcon = Icons.Filled.Image
+            )
             Column(
-                Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     product.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
-                    minLines = 2
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${Numbers.money(product.sellPrice)} ل.س",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
                 )
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        Numbers.money(product.sellPrice),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     StockChip(product.quantity, product.unit)
                 }
                 if (product.hasVariants) {

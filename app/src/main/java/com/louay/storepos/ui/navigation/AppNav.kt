@@ -136,7 +136,7 @@ private val SECTION_ROUTES = SECTIONS.map { it.route }.toSet()
  * Session and theme choice both live in DataStore, so the picker survives
  * process death and shows exactly once per install.
  *
- * In GLASS_PRO this root also renders the animated brand-gradient backdrop
+ * In APPLE_GLASS this root also renders the soft Apple backdrop
  * and publishes its [HazeState] so bars/drawer/sheets can frost themselves
  * against it. In every other theme nothing changes visually.
  */
@@ -150,7 +150,7 @@ fun AppRoot(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
     val hazeState = remember { HazeState() }
-    val glass = appTheme == AppTheme.GLASS_PRO
+    val glass = appTheme == AppTheme.APPLE_GLASS
 
     Box(Modifier.fillMaxSize()) {
         if (glass) {
@@ -196,9 +196,9 @@ private fun MainShell(container: AppContainer) {
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
 
-    // Glass chrome (v1.7): in GLASS_PRO the scaffold lets the AppRoot backdrop
+    // Glass chrome: in APPLE_GLASS the scaffold lets the AppRoot backdrop
     // show through and the top bar / drawer frost themselves against it.
-    val glass = LocalAppTheme.current == AppTheme.GLASS_PRO
+    val glass = LocalAppTheme.current == AppTheme.APPLE_GLASS
 
     // Feed the crash trap: the current route pattern is the single most useful
     // clue in a report (e.g. it names the screen that was open when things died).
@@ -412,7 +412,8 @@ private fun AppNavHost(
         composable(Routes.DASHBOARD) {
             DashboardScreen(
                 container = container,
-                onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) }
+                onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
+                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) }
             )
         }
         composable(Routes.INVENTORY) {

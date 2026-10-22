@@ -27,14 +27,14 @@ import dev.chrisbanes.haze.materials.CupertinoMaterials
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 
 /**
- * GLASS_PRO plumbing (v1.7), built on Haze 1.1.1 (API verified against the
- * published AAR): the moving brand backdrop is registered once as the blur
+ * APPLE_GLASS plumbing (v1.7, rebuilt v1.8), built on Haze 1.1.1 (API verified
+ * against the published AAR): the app backdrop is registered once as the blur
  * SOURCE via [Modifier.haze]; bars/sheets/drawer opt into being glass
  * CHILDREN via [glassSurface], which renders CupertinoMaterials.ultraThin —
- * the same frosted recipe apple.com uses (white ~80%, strong blur).
+ * the same frosted recipe Apple uses (light: white ~80%, strong blur).
  *
- * The HazeState is only provided while GLASS_PRO is active; everywhere else
- * [glassSurface] is a no-op, so non-glass themes pay nothing. On Android < 12
+ * The HazeState is only provided while APPLE_GLASS is active; everywhere else
+ * [glassSurface] is a no-op, so the classic theme pays nothing. On Android < 12
  * Haze itself degrades to tint-without-blur; the translucent fallback color
  * below keeps the look coherent there too.
  */
@@ -44,19 +44,19 @@ val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 @Composable
 fun glassFallbackColor(): Color {
     val dark = LocalDarkTheme.current
-    return if (dark) Color(0xFF151A21).copy(alpha = 0.78f)
+    return if (dark) Color(0xFF1C1C1E).copy(alpha = 0.78f)
     else Color.White.copy(alpha = 0.80f)
 }
 
 /**
- * Makes the element a frosted-glass surface in GLASS_PRO: real backdrop blur
+ * Makes the element a frosted-glass surface in APPLE_GLASS: real backdrop blur
  * clipped to [shape]. In other themes returns the modifier unchanged — the
  * caller keeps its normal opaque styling there.
  */
 @OptIn(ExperimentalHazeApi::class, ExperimentalHazeMaterialsApi::class)
 @Composable
 fun Modifier.glassSurface(shape: Shape): Modifier {
-    if (LocalAppTheme.current != AppTheme.GLASS_PRO) return this
+    if (LocalAppTheme.current != AppTheme.APPLE_GLASS) return this
     val state = LocalHazeState.current
     val fallback = glassFallbackColor()
     val surface = MaterialTheme.colorScheme.surface
@@ -75,11 +75,13 @@ fun Modifier.glassSurface(shape: Shape): Modifier {
 
 /** True when the current composition should render glass treatments. */
 @Composable
-fun isGlassTheme(): Boolean = LocalAppTheme.current == AppTheme.GLASS_PRO
+fun isGlassTheme(): Boolean = LocalAppTheme.current == AppTheme.APPLE_GLASS
 
 /**
- * The GLASS_PRO backdrop: a slow, subtle brand gradient (teal → blue → violet)
- * drifting behind all content, registered as the Haze blur source. Rendered
+ * The APPLE_GLASS backdrop (v1.8): in LIGHT a soft #F5F5F7-based gradient with
+ * barely-there tints (the world behind Apple's frosted chrome); in DARK a
+ * true-black gradient with the faintest cool lifts — iOS dark, not navy.
+ * A slow drift moves behind all content, registered as the Haze blur source. Rendered
  * once at the app root; static gradient when reduced motion is preferred by
  * the composition (the drift is a 24s cross-fade, well under any distraction
  * threshold, and it never touches the POS scrolling path — the grid scrolls
@@ -98,17 +100,17 @@ fun GlassBackdrop(state: HazeState, modifier: Modifier = Modifier) {
     )
     val colors = if (dark) {
         listOf(
-            Color(0xFF0A1420),
-            Color(0xFF0E2233),
-            Color(0xFF1B1440),
-            Color(0xFF083026)
+            Color(0xFF000000),
+            Color(0xFF0B0B0E),
+            Color(0xFF101014),
+            Color(0xFF05070A)
         )
     } else {
         listOf(
-            Color(0xFFDFF3EC),
-            Color(0xFFDCEBFC),
-            Color(0xFFE7E2FB),
-            Color(0xFFFDF3E3)
+            Color(0xFFF5F5F7),
+            Color(0xFFEAF1F9),
+            Color(0xFFF6F1E7),
+            Color(0xFFEDF5EE)
         )
     }
     // Two cross-fading linear gradients give the drift without per-frame cost

@@ -238,12 +238,13 @@ fun ProductEditScreen(
 
     LaunchedEffect(productId) { viewModel.init(productId) }
 
-    // Camera/gallery (v1.7): every new photo routes through the forced-3:4
-    // cropper. The source is decoded EXIF-normalized first (the old pipeline
-    // decoded raw, so portrait camera shots could land sideways); if decoding
-    // for the cropper fails, we fall back to the legacy adopt/import path.
+    // Camera/gallery (v1.8): NO crop-confirmation step — the owner picks or
+    // shoots, and the app finishes the job itself: EXIF-normalized decode →
+    // AUTOMATIC center-crop to 3:4 → the saveCropped compression pipeline →
+    // the path lands straight on the form. One tap, done. Camera and gallery
+    // take the identical path (ImageStore.import*AutoCrop, which internally
+    // falls back to the legacy adopt/import if decoding ever fails).
     var pendingCapture by remember { mutableStateOf<File?>(null) }
-    var cropBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
@@ -251,15 +252,10 @@ fun ProductEditScreen(
         pendingCapture = null
         if (success && capture != null) {
             scope.launch {
-                val bmp = withContext(Dispatchers.IO) {
-                    container.imageStore.decodeCameraForCrop(capture)
+                val path = withContext(Dispatchers.IO) {
+                    container.imageStore.importCameraAutoCrop(capture)
                 }
-                if (bmp != null) {
-                    capture.delete()
-                    cropBitmap = bmp
-                } else {
-                    container.imageStore.adoptCameraCapture(capture)?.let { form.imagePath = it }
-                }
+                if (path != null) form.imagePath = path
             }
         }
     }
@@ -268,14 +264,10 @@ fun ProductEditScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val bmp = withContext(Dispatchers.IO) {
-                    container.imageStore.decodeGalleryForCrop(uri)
+                val path = withContext(Dispatchers.IO) {
+                    container.imageStore.importGalleryAutoCrop(uri)
                 }
-                if (bmp != null) {
-                    cropBitmap = bmp
-                } else {
-                    container.imageStore.importFromGallery(uri)?.let { form.imagePath = it }
-                }
+                if (path != null) form.imagePath = path
             }
         }
     }
@@ -314,7 +306,7 @@ fun ProductEditScreen(
             )
         }
 
-        // Photo picker — preview shows the stored 3:4 frame (v1.7).
+        // Photo picker — preview shows the stored 3:4 frame (auto-cropped on intake).
         ProductImage(
             path = form.imagePath,
             modifier = Modifier
@@ -652,24 +644,6 @@ fun ProductEditScreen(
             continuous = false,
             onCode = { code -> form.barcode = code },
             onDismiss = { showBarcodeScanner = false }
-        )
-    }
-
-    // Forced-3:4 crop step (v1.7): confirming saves the crop through
-    // ImageStore.saveCropped (≤900×1200, ≤~250KB) and links it to the form.
-    cropBitmap?.let { source ->
-        com.louay.storepos.ui.components.ImageCropDialog(
-            bitmap = source,
-            onConfirm = { cropped ->
-                cropBitmap = null
-                scope.launch {
-                    val path = withContext(Dispatchers.IO) {
-                        container.imageStore.saveCropped(cropped)
-                    }
-                    if (path != null) form.imagePath = path
-                }
-            },
-            onDismiss = { cropBitmap = null }
         )
     }
 

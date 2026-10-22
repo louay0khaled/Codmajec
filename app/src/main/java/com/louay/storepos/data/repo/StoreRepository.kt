@@ -27,6 +27,9 @@ class StoreRepository(private val db: AppDatabase) {
 
     fun observeInventoryValue(): Flow<Double> = inventoryDao.observeInventoryValue()
 
+    /** Stock value at sell prices (v1.8) — shown next to the cost value on the dashboard. */
+    fun observeInventorySaleValue(): Flow<Double> = inventoryDao.observeInventorySaleValue()
+
     suspend fun getProduct(id: Long): ProductEntity? = productDao.getById(id)
 
     /** Exact barcode lookup (POS scan, inventory scan, duplicate-code warning). */

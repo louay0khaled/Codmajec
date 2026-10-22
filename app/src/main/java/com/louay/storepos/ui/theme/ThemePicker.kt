@@ -37,29 +37,30 @@ import com.louay.storepos.ui.components.PremiumCard
 
 /** Arabic name + one-line pitch for each theme family (picker + Settings). */
 fun AppTheme.displayName(): String = when (this) {
+    AppTheme.APPLE_GLASS -> "زجاجي Apple"
     AppTheme.TEAL_CLASSIC -> "الأخضر الكلاسيكي"
-    AppTheme.GLASS_PRO -> "الزجاجي الاحترافي"
-    AppTheme.APPLE_CLEAN -> "النظيف"
-    AppTheme.DARK_CHARCOAL -> "الفحمي الداكن"
 }
 
 fun AppTheme.displayDescription(): String = when (this) {
+    AppTheme.APPLE_GLASS ->
+        "زجاج مموّه فاتح كما في منتجات Apple: بطاقات بيضاء، أزرق Apple، أزرار حبوب — وفي الوضع الداكن أسود حقيقي."
     AppTheme.TEAL_CLASSIC -> "مظهر متجري الأصلي: أخضر عميق وبطاقات هادئة واضحة."
-    AppTheme.GLASS_PRO -> "أسطح زجاجية مموّهة بعمق طبقي وحركة ناعمة — الأكثر فخامة."
-    AppTheme.APPLE_CLEAN -> "مساحات محايدة سخية وخطوط كبيرة وأزرار حبوب بأسلوب Apple."
-    AppTheme.DARK_CHARCOAL -> "داكن عميق مريح للعين، مثالي للإضاءة الخافتة."
 }
 
 /**
  * A miniature store UI rendered INSIDE the candidate theme (real colors, type
  * scale, shapes and component treatments) — the owner judges the actual look,
  * not a screenshot. Real backdrop blur is not sampled inside previews (Haze
- * state is nulled): GLASS_PRO shows its translucent fallback, which is also
+ * state is nulled): APPLE_GLASS shows its translucent fallback, which is also
  * what pre-Android-12 devices get.
+ *
+ * The flagship's preview ALWAYS renders its LIGHT appearance (v1.8): light
+ * frosted glass over the soft #F5F5F7 world is the look being sold, whatever
+ * mode the phone happens to be in while the owner browses the picker.
  */
 @Composable
 fun ThemePreviewMock(theme: AppTheme, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val dark = LocalDarkTheme.current
+    val dark = if (theme == AppTheme.APPLE_GLASS) false else LocalDarkTheme.current
     CompositionLocalProvider(LocalHazeState provides null) {
         StorePosTheme(appTheme = theme, darkTheme = dark) {
             Box(
@@ -215,7 +216,7 @@ fun ThemeOptionCard(
 }
 
 /**
- * First-launch theme picker (v1.7): shown ONCE after login when the owner has
+ * First-launch theme picker (v1.7; two-theme lineup since v1.8): shown ONCE after login when the owner has
  * never chosen a theme (fresh installs and upgraders alike). Previews only —
  * no store data is rendered here. «لاحقًا» keeps the current default and
  * never nags again; the choice can be changed anytime in Settings.
@@ -240,7 +241,7 @@ fun ThemePickerScreen(
             fontWeight = FontWeight.Bold
         )
         Text(
-            "أربعة مظاهر احترافية لتطبيقك — اختر ما يناسب ذوقك، ويمكنك تبديله في أي وقت من الإعدادات.",
+            "مظهران لتطبيقك: زجاجي Apple الجديد أو الأخضر الكلاسيكي — ويمكنك التبديل في أي وقت من الإعدادات.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

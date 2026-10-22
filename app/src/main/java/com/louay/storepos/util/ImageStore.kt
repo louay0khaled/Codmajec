@@ -19,9 +19,14 @@ import java.io.FileOutputStream
  * re-encoded as JPEG q85, so files stay small, decoding is cheap, and backups stay light.
  * Display decoding goes through a small in-memory LruCache so lists never re-decode while scrolling.
  *
- * v1.7: product photos picked/captured in the product form go through the 3:4
- * cropper instead (EXIF-normalized decode → crop → [saveCropped] at ≤900×1200,
- * ≤~250KB). The legacy adopt/import paths remain for fallback use.
+ * v1.7: product photos picked/captured in the product form go through a 3:4
+ * crop (EXIF-normalized decode → crop → [saveCropped] at ≤900×1200, ≤~250KB).
+ *
+ * v1.8: the interactive crop-confirmation screen is GONE (owner: «اختر الصورة
+ * والتطبيق يقصها كما هو الحال وتنتهي المهمة»). Intake is now fully automatic:
+ * pick/capture → EXIF-normalized decode → [centerCropTo34] → [saveCropped] —
+ * one tap, done. The legacy adopt/import paths remain as decode-failure
+ * fallbacks inside the auto-crop entry points.
  */
 class ImageStore(private val context: Context) {
 
@@ -65,16 +70,74 @@ class ImageStore(private val context: Context) {
     }
 
     // ------------------------------------------------------------------
-    // v1.7 crop pipeline: forced 3:4 product photos.
+    // 3:4 photo pipeline (v1.7 cropper → v1.8 automatic center-crop).
     //
     // The v1.6 pipeline decoded camera/gallery images RAW — BitmapFactory
     // ignores EXIF, so portrait shots from the system camera (stored rotated
-    // with an EXIF orientation tag) could land sideways. The crop flow below
-    // decodes WITH EXIF normalization, hands the bitmap to the cropper, and
-    // saves the confirmed crop through [saveCropped].
+    // with an EXIF orientation tag) could land sideways. The decoders below
+    // normalize EXIF; v1.8 then center-crops to 3:4 with NO user interaction
+    // and saves through [saveCropped]. Both sources take the identical path.
     // ------------------------------------------------------------------
 
-    /** Decodes a finished camera capture for the cropper: EXIF-normalized, ≤2048px. */
+    /**
+     * Center-crops [bitmap] to an exact 3:4 (portrait) frame — the automatic
+     * replacement for the v1.7 interactive cropper (v1.8). Wider sources lose
+     * their sides, taller sources lose top/bottom equally. Returns the source
+     * itself when it is already 3:4 (within rounding).
+     */
+    fun centerCropTo34(bitmap: Bitmap): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return bitmap
+        val targetRatio = 3f / 4f
+        val currentRatio = width.toFloat() / height.toFloat()
+        return when {
+            kotlin.math.abs(currentRatio - targetRatio) < 0.01f -> bitmap
+            currentRatio > targetRatio -> {
+                val newWidth = (height * targetRatio).toInt().coerceIn(1, width)
+                Bitmap.createBitmap(bitmap, (width - newWidth) / 2, 0, newWidth, height)
+            }
+            else -> {
+                val newHeight = (width / targetRatio).toInt().coerceIn(1, height)
+                Bitmap.createBitmap(bitmap, 0, (height - newHeight) / 2, width, newHeight)
+            }
+        }
+    }
+
+    /**
+     * Camera intake (v1.8): decode (EXIF-normalized) → automatic center-crop
+     * → save. Falls back to the legacy adopt path when decoding fails, so a
+     * photo is never lost to a decode edge case.
+     */
+    fun importCameraAutoCrop(captureFile: File): String? {
+        val bitmap = decodeCameraForCrop(captureFile)
+        if (bitmap != null) {
+            val cropped = centerCropTo34(bitmap)
+            val path = saveCropped(cropped)
+            if (cropped !== bitmap && !cropped.isRecycled) cropped.recycle()
+            if (!bitmap.isRecycled) bitmap.recycle()
+            if (path != null) {
+                captureFile.delete()
+                return path
+            }
+        }
+        return adoptCameraCapture(captureFile)
+    }
+
+    /** Gallery intake (v1.8): the identical automatic path as the camera's. */
+    fun importGalleryAutoCrop(uri: Uri): String? {
+        val bitmap = decodeGalleryForCrop(uri)
+        if (bitmap != null) {
+            val cropped = centerCropTo34(bitmap)
+            val path = saveCropped(cropped)
+            if (cropped !== bitmap && !cropped.isRecycled) cropped.recycle()
+            if (!bitmap.isRecycled) bitmap.recycle()
+            if (path != null) return path
+        }
+        return importFromGallery(uri)
+    }
+
+    /** Decodes a finished camera capture: EXIF-normalized, ≤2048px. */
     fun decodeCameraForCrop(captureFile: File): Bitmap? {
         if (!captureFile.exists() || captureFile.length() == 0L) return null
         val orientation = runCatching {
@@ -85,7 +148,7 @@ class ImageStore(private val context: Context) {
         return applyOrientation(bitmap, orientation)
     }
 
-    /** Decodes a gallery image for the cropper: EXIF-normalized, ≤2048px. */
+    /** Decodes a gallery image: EXIF-normalized, ≤2048px. */
     fun decodeGalleryForCrop(uri: Uri): Bitmap? {
         val orientation = runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -101,10 +164,11 @@ class ImageStore(private val context: Context) {
     }
 
     /**
-     * Saves a confirmed 3:4 crop into products/: downscaled to at most
-     * 900×1200 and JPEG-encoded at q80, stepping down to q70/q60 until the
-     * file is ≤ ~250KB (a final q60 write happens regardless — a slightly
-     * larger file beats losing the photo). Returns the absolute path.
+     * Saves a 3:4 crop into products/: downscaled to at most 900×1200 and
+     * JPEG-encoded at q80, stepping down to q70/q60 until the file is
+     * ≤ ~250KB (a final q60 write happens regardless — a slightly larger file
+     * beats losing the photo). Returns the absolute path. Backup format v4
+     * embeds whatever this writes, unchanged.
      */
     fun saveCropped(bitmap: Bitmap): String? {
         val dest = File(productsDir, "img_${System.currentTimeMillis()}.jpg")

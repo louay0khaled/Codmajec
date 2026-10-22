@@ -19,11 +19,21 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 /**
- * Visual theme family (v1.7). Orthogonal to [ThemeMode]: the mode decides
+ * Visual theme family. Orthogonal to [ThemeMode]: the mode decides
  * light/dark, the theme decides palette, shapes and surface treatments.
- * TEAL_CLASSIC is the v1.6 look and the default for existing installs.
+ *
+ * v1.8 lineup (owner verdict on the v1.7 four: «لا تشبه Apple في شيئ»):
+ *  - APPLE_GLASS — the flagship: authentic Apple frosted glass. LIGHT by
+ *    default (soft #F5F5F7 backdrop, white cards, #0071E3 accent, pill
+ *    buttons); its dark appearance is iOS dark (true black, #1C1C1E cards).
+ *  - TEAL_CLASSIC — the v1.6 store look, kept as the legacy alternative and
+ *    still the value an install with no stored choice resolves to.
+ *
+ * The v1.7 stored names (GLASS_PRO / APPLE_CLEAN / DARK_CHARCOAL) no longer
+ * exist as enum entries; the [appTheme] reader maps them forward to
+ * APPLE_GLASS so an upgraded install lands on the new flagship, never a crash.
  */
-enum class AppTheme { TEAL_CLASSIC, GLASS_PRO, APPLE_CLEAN, DARK_CHARCOAL }
+enum class AppTheme { APPLE_GLASS, TEAL_CLASSIC }
 
 /**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
@@ -78,10 +88,18 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.THEME_MODE] = mode.name }
     }
 
-    /** Chosen visual theme (v1.7); absent = TEAL_CLASSIC (the pre-1.7 look). */
+    /**
+     * Chosen visual theme; absent/unknown = TEAL_CLASSIC (the pre-1.7 look).
+     * v1.8 migration: the retired v1.7 stored values (GLASS_PRO, APPLE_CLEAN,
+     * DARK_CHARCOAL) resolve to the new APPLE_GLASS flagship instead of
+     * failing — an upgraded install can never crash or lose its choice here.
+     */
     val appTheme: Flow<AppTheme> = context.settingsDataStore.data.map { prefs ->
-        runCatching { AppTheme.valueOf(prefs[Keys.APP_THEME] ?: "") }
-            .getOrDefault(AppTheme.TEAL_CLASSIC)
+        when (prefs[Keys.APP_THEME]) {
+            "APPLE_GLASS" -> AppTheme.APPLE_GLASS
+            "GLASS_PRO", "APPLE_CLEAN", "DARK_CHARCOAL" -> AppTheme.APPLE_GLASS
+            else -> AppTheme.TEAL_CLASSIC
+        }
     }
 
     /** True once the owner has seen the first-launch theme picker (or skipped it). */

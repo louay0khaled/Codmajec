@@ -27,8 +27,8 @@ class MainActivity : ComponentActivity() {
             // The user's theme choice (فاتح / داكن / حسب النظام) decides the color scheme.
             val themeMode by container.settingsRepository.themeMode
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            // The v1.7 theme family (كلاسيكي / زجاجي / نظيف / فحمي) — orthogonal
-            // to the light/dark mode above and persisted alongside it.
+            // The theme family (زجاجي Apple / كلاسيكي) — orthogonal to the
+            // light/dark mode above and persisted alongside it.
             val appTheme by container.settingsRepository.appTheme
                 .collectAsStateWithLifecycle(initialValue = AppTheme.TEAL_CLASSIC)
             val systemDark = isSystemInDarkTheme()
@@ -43,9 +43,9 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
-                        // GLASS_PRO: transparent root so the animated backdrop
-                        // in AppRoot shows through the frosted chrome.
-                        color = if (appTheme == AppTheme.GLASS_PRO) {
+                        // APPLE_GLASS: transparent root so the backdrop in
+                        // AppRoot shows through the frosted chrome.
+                        color = if (appTheme == AppTheme.APPLE_GLASS) {
                             Color.Transparent
                         } else {
                             MaterialTheme.colorScheme.surface

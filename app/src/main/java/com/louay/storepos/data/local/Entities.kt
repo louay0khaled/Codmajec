@@ -218,3 +218,46 @@ data class InvoiceWithItems(
     val invoice: InvoiceEntity,
     val items: List<InvoiceItemEntity>
 )
+
+// ---------------------------------------------------------------------------
+// Dashboard economic-study aggregates (v1.8). Every figure below is produced
+// by ONE SQL aggregate query in the DAOs — the dashboard never loads full
+// tables to add numbers up in memory.
+// ---------------------------------------------------------------------------
+
+/**
+ * All money figures for one period [from, to) in a single row.
+ * [estimatedProfit] is revenue minus item cost, where cost uses each product's
+ * CURRENT purchase price (invoice_items keeps no cost snapshot), so the UI
+ * labels it «ربح تقديري» — an estimate, not booked profit.
+ */
+data class PeriodFigures(
+    val revenue: Double,
+    val invoiceCount: Int,
+    val paymentsCollected: Double,
+    val returnsTotal: Double,
+    val estimatedProfit: Double
+) {
+    val averageInvoice: Double get() = if (invoiceCount > 0) revenue / invoiceCount else 0.0
+}
+
+/** One row of the dashboard's best-sellers list (aggregated over a period). */
+data class TopProductRow(
+    val productId: Long,
+    val name: String,
+    val soldQty: Double,
+    val revenue: Double
+)
+
+/** One customer who still owes the shop money, biggest debtor first. */
+data class DebtorRow(
+    val customerId: Long,
+    val name: String,
+    val balance: Double
+)
+
+/** Revenue of one local calendar day; [day] is 'yyyy-MM-dd' in local time. */
+data class DayRevenueRow(
+    val day: String,
+    val revenue: Double
+)

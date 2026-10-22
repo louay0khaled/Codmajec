@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -179,6 +180,7 @@ fun InventoryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             OutlinedTextField(
@@ -364,6 +366,25 @@ fun InventoryScreen(
                 onClick = onAddProduct,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(16.dp)
+            )
+        }
+    }
+
+        // Persistent add-product affordance (v1.8): the v1.7 screen only
+        // offered the add button while the store was EMPTY — after the first
+        // product there was no visible way to add another. This extended FAB
+        // floats over the content, so it survives scrolling, both view modes
+        // (grid/list) and any active filter/search state.
+        if (allProducts.isNotEmpty()) {
+            ExtendedFloatingActionButton(
+                onClick = onAddProduct,
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("منتج جديد") },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
                     .padding(16.dp)
             )
         }

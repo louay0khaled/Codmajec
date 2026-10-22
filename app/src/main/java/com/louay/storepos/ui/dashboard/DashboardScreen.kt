@@ -1,28 +1,29 @@
 package com.louay.storepos.ui.dashboard
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -42,6 +44,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.DayRevenueRow
+import com.louay.storepos.data.local.DebtorRow
+import com.louay.storepos.data.local.PeriodFigures
+import com.louay.storepos.data.local.TopProductRow
 import com.louay.storepos.data.repo.LowStockEntry
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
@@ -51,32 +57,37 @@ import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.ShimmerBox
-import com.louay.storepos.ui.components.StatCard
 import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
-import com.louay.storepos.ui.theme.AccentAmber
-import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.LocalAppTheme
-import com.louay.storepos.ui.theme.PrimaryTeal
 import com.louay.storepos.ui.theme.glassSurface
 import com.louay.storepos.util.Numbers
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class DashboardStats(
     val productCount: Int,
-    val inventoryValue: Double,
     val customerCount: Int,
     val outstandingDebts: Double
 )
 
 /** Filter for the dashboard's low-stock section (moved here with it in v1.7). */
 enum class LowStockFilter(val label: String) { ALL("الكل"), LOW("منخفض"), OUT("نافد") }
+
+/** The three study periods of the dashboard's economic overview (v1.8). */
+enum class StudyPeriod(val label: String) { TODAY("اليوم"), WEEK("هذا الأسبوع"), MONTH("هذا الشهر") }
+
+/** One bar of the 7-day revenue strip: Arabic weekday label + that day's revenue. */
+data class DayBar(val label: String, val revenue: Double)
 
 class DashboardViewModel(
     storeRepository: StoreRepository,
@@ -85,16 +96,107 @@ class DashboardViewModel(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
+    // ---- Period boundaries: local day / ISO week (Monday) / calendar month.
+    private data class Bounds(val from: Long, val to: Long)
+
+    private fun startOfToday(): Calendar = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+    private fun bounds(period: StudyPeriod): Bounds {
+        val cal = startOfToday()
+        when (period) {
+            StudyPeriod.TODAY -> Unit
+            StudyPeriod.WEEK -> {
+                // Days since Monday (ISO week start): Mon=0 … Sun=6.
+                val shift = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+                cal.add(Calendar.DAY_OF_YEAR, -shift)
+            }
+            StudyPeriod.MONTH -> cal.set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val from = cal.timeInMillis
+        val toCal = (cal.clone() as Calendar).apply {
+            when (period) {
+                StudyPeriod.TODAY -> add(Calendar.DAY_OF_YEAR, 1)
+                StudyPeriod.WEEK -> add(Calendar.DAY_OF_YEAR, 7)
+                StudyPeriod.MONTH -> add(Calendar.MONTH, 1)
+            }
+        }
+        return Bounds(from, toCal.timeInMillis)
+    }
+
+    private val todayBounds = bounds(StudyPeriod.TODAY)
+    private val weekBounds = bounds(StudyPeriod.WEEK)
+    private val monthBounds = bounds(StudyPeriod.MONTH)
+
     val stats: StateFlow<DashboardStats?> = combine(
         storeRepository.observeProductCount(),
-        storeRepository.observeInventoryValue(),
         storeRepository.observeCustomerCount(),
         salesRepository.observeOutstandingTotal()
-    ) { products, value, customers, outstanding ->
-        DashboardStats(products, value, customers, outstanding.coerceAtLeast(0.0))
+    ) { products, customers, outstanding ->
+        DashboardStats(products, customers, outstanding.coerceAtLeast(0.0))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val session = sessionRepository.session
+
+    /** Figures for TODAY / WEEK / MONTH, indexed by [StudyPeriod.ordinal]. */
+    val figures: StateFlow<List<PeriodFigures>?> = combine(
+        salesRepository.observePeriodFigures(todayBounds.from, todayBounds.to),
+        salesRepository.observePeriodFigures(weekBounds.from, weekBounds.to),
+        salesRepository.observePeriodFigures(monthBounds.from, monthBounds.to)
+    ) { today, week, month -> listOf(today, week, month) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** The period the owner is currently studying (drives both money cards). */
+    val period = MutableStateFlow(StudyPeriod.TODAY)
+
+    /** Best sellers of the current calendar month. */
+    val topProducts: StateFlow<List<TopProductRow>> =
+        salesRepository.observeTopProducts(monthBounds.from, monthBounds.to)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Biggest debtors across all time (balance = invoices − payments). */
+    val topDebtors: StateFlow<List<DebtorRow>> = salesRepository.observeTopDebtors()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Revenue of the last 7 local days (oldest → today), zero-filled. */
+    val weekBars: StateFlow<List<DayBar>> = salesRepository.observeDailyRevenue(
+        startOfToday().apply { add(Calendar.DAY_OF_YEAR, -6) }.timeInMillis,
+        todayBounds.to
+    ).map { rows -> buildDayBars(rows) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Inventory value at cost (purchase prices) — SQL aggregate. */
+    val inventoryCostValue: StateFlow<Double?> = storeRepository.observeInventoryValue()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Inventory value at sell prices — SQL aggregate, shown beside the cost. */
+    val inventorySaleValue: StateFlow<Double?> = storeRepository.observeInventorySaleValue()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private fun buildDayBars(rows: List<DayRevenueRow>): List<DayBar> {
+        val byDay = rows.associate { it.day to it.revenue }
+        val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val dayNames = mapOf(
+            Calendar.SUNDAY to "الأحد",
+            Calendar.MONDAY to "الاثنين",
+            Calendar.TUESDAY to "الثلاثاء",
+            Calendar.WEDNESDAY to "الأربعاء",
+            Calendar.THURSDAY to "الخميس",
+            Calendar.FRIDAY to "الجمعة",
+            Calendar.SATURDAY to "السبت"
+        )
+        return (6 downTo 0).map { daysBack ->
+            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -daysBack) }
+            DayBar(
+                label = dayNames[cal.get(Calendar.DAY_OF_WEEK)] ?: "",
+                revenue = byDay[keyFormat.format(cal.time)] ?: 0.0
+            )
+        }
+    }
 
     // Low-stock section (v1.7 — relocated from its standalone v1.6 page by
     // owner request). SAME single source as before: computeLowStockEntries
@@ -123,7 +225,8 @@ class DashboardViewModel(
 @Composable
 fun DashboardScreen(
     container: AppContainer,
-    onEditProduct: (Long) -> Unit
+    onEditProduct: (Long) -> Unit,
+    onOpenCustomer: (Long) -> Unit
 ) {
     val viewModel: DashboardViewModel = viewModel(factory = viewModelFactory {
         initializer {
@@ -137,11 +240,18 @@ fun DashboardScreen(
     })
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle(initialValue = null)
+    val figures by viewModel.figures.collectAsStateWithLifecycle()
+    val period by viewModel.period.collectAsStateWithLifecycle()
+    val topProducts by viewModel.topProducts.collectAsStateWithLifecycle()
+    val topDebtors by viewModel.topDebtors.collectAsStateWithLifecycle()
+    val weekBars by viewModel.weekBars.collectAsStateWithLifecycle()
+    val inventoryCost by viewModel.inventoryCostValue.collectAsStateWithLifecycle()
+    val inventorySale by viewModel.inventorySaleValue.collectAsStateWithLifecycle()
     val lowStockEntries by viewModel.lowStockEntries.collectAsStateWithLifecycle()
     val lowThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
     val lowFilter by viewModel.lowStockFilter.collectAsStateWithLifecycle()
     val seenKeys = remember { mutableSetOf<Any>() }
-    val glass = LocalAppTheme.current == AppTheme.GLASS_PRO
+    val glass = LocalAppTheme.current == AppTheme.APPLE_GLASS
 
     val visibleLowStock = remember(lowStockEntries, lowFilter) {
         when (lowFilter) {
@@ -150,6 +260,7 @@ fun DashboardScreen(
             LowStockFilter.OUT -> lowStockEntries.filter { it.isOut }
         }
     }
+    val current = figures?.getOrNull(period.ordinal)
 
     Column(
         modifier = Modifier
@@ -158,75 +269,200 @@ fun DashboardScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Greeting header — a frosted glass panel in GLASS_PRO (v1.7).
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (glass) Modifier.glassSurface(RoundedCornerShape(20.dp)) else Modifier)
-                .padding(if (glass) 16.dp else 0.dp)
-        ) {
-            Column {
+        // Greeting panel (fixed in v1.8: explicit onSurface-family colors and a
+        // clean stacked layout — the store name previously rendered black and
+        // overlapped the welcome line on the frosted panel).
+        GreetingPanel(
+            storeName = session?.storeName?.ifBlank { "متجري" } ?: "متجري",
+            phone = session?.ownerPhone ?: "",
+            glass = glass
+        )
+
+        // One period selector drives the whole money study below.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudyPeriod.entries.forEach { option ->
+                FilterChip(
+                    selected = period == option,
+                    onClick = { viewModel.period.value = option },
+                    label = { Text(option.label) }
+                )
+            }
+        }
+
+        // ---------------- المبيعات والربح ----------------
+        StudySection(title = "المبيعات والربح") {
+            if (current == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(120.dp))
+            } else {
+                FigureRow(
+                    label = "إيراد المبيعات",
+                    value = "${Numbers.money(current.revenue)} ل.س",
+                    valueColor = MaterialTheme.colorScheme.primary
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "عدد الفواتير",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Numbers.int(current.invoiceCount),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "متوسط قيمة الفاتورة",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "${Numbers.money(current.averageInvoice)} ل.س",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                FigureRow(
+                    label = "الربح التقديري",
+                    value = "${Numbers.money(current.estimatedProfit)} ل.س"
+                )
                 Text(
-                    "مرحباً بك في متجرك",
+                    "ربح تقديري: محسوب بأسعار الشراء الحالية للمنتجات (لا تُحفظ تكلفة البيع في الفاتورة).",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FigureRow(
+                    label = "مرتجعات الفترة",
+                    value = "${Numbers.money(current.returnsTotal)} ل.س"
+                )
+            }
+        }
+
+        // ---------------- إيراد آخر 7 أيام ----------------
+        StudySection(title = "إيراد آخر 7 أيام") {
+            WeekBarStrip(bars = weekBars)
+        }
+
+        // ---------------- النقد والديون ----------------
+        StudySection(title = "النقد والديون") {
+            if (current == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(60.dp))
+            } else {
+                FigureRow(
+                    label = "المقبوضات (${period.label})",
+                    value = "${Numbers.money(current.paymentsCollected)} ل.س"
+                )
+            }
+            FigureRow(
+                label = "إجمالي الديون المعلّقة",
+                value = "${Numbers.money(stats?.outstandingDebts ?: 0.0)} ل.س",
+                valueColor = AccentRed
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Text(
+                "أكبر المدينين",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            if (topDebtors.isEmpty()) {
+                Text(
+                    "لا ديون معلّقة — كل الحسابات مسدّدة.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(
-                    session?.storeName?.ifBlank { "متجري" } ?: "متجري",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                if (!session?.ownerPhone.isNullOrBlank()) {
-                    Text(
-                        session?.ownerPhone ?: "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            } else {
+                topDebtors.forEach { debtor ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenCustomer(debtor.customerId) }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            debtor.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${Numbers.money(debtor.balance)} ل.س",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentRed
+                        )
+                    }
                 }
             }
         }
 
-        val s = stats
-        if (s == null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ShimmerBox(Modifier.weight(1f).height(128.dp))
-                ShimmerBox(Modifier.weight(1f).height(128.dp))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                ShimmerBox(Modifier.weight(1f).height(128.dp))
-                ShimmerBox(Modifier.weight(1f).height(128.dp))
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StatCard(
-                    title = "إجمالي المنتجات",
-                    value = Numbers.int(s.productCount),
-                    icon = Icons.Filled.Inventory2,
-                    chipColor = PrimaryTeal,
-                    modifier = Modifier.weight(1f).entranceRise("stat_products", 0, seenKeys)
+        // ---------------- الأكثر مبيعًا ----------------
+        StudySection(title = "الأكثر مبيعًا — هذا الشهر") {
+            if (topProducts.isEmpty()) {
+                Text(
+                    "لا مبيعات مسجّلة هذا الشهر بعد.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                StatCard(
-                    title = "قيمة المخزون (ل.س)",
-                    value = Numbers.money(s.inventoryValue),
-                    icon = Icons.Filled.MonetizationOn,
-                    chipColor = AccentGreen,
-                    modifier = Modifier.weight(1f).entranceRise("stat_value", 1, seenKeys)
-                )
+            } else {
+                topProducts.forEachIndexed { index, product ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${Numbers.int(index + 1)}.",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.width(28.dp)
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                product.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "الكمية المباعة: ${Numbers.qty(product.soldQty)} • الإيراد: ${Numbers.money(product.revenue)} ل.س",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StatCard(
-                    title = "عدد الزبائن",
-                    value = Numbers.int(s.customerCount),
-                    icon = Icons.Filled.People,
-                    chipColor = AccentAmber,
-                    modifier = Modifier.weight(1f).entranceRise("stat_customers", 2, seenKeys)
+        }
+
+        // ---------------- قيمة المخزون ----------------
+        StudySection(title = "قيمة المخزون") {
+            val cost = inventoryCost
+            val sale = inventorySale
+            if (cost == null || sale == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(80.dp))
+            } else {
+                FigureRow(
+                    label = "قيمة المخزون بسعر الشراء (التكلفة)",
+                    value = "${Numbers.money(cost)} ل.س"
                 )
-                StatCard(
-                    title = "الديون المعلّقة (ل.س)",
-                    value = Numbers.money(s.outstandingDebts),
-                    icon = Icons.Filled.AccountBalanceWallet,
-                    chipColor = AccentRed,
-                    modifier = Modifier.weight(1f).entranceRise("stat_debts", 3, seenKeys)
+                FigureRow(
+                    label = "قيمة المخزون بسعر البيع",
+                    value = "${Numbers.money(sale)} ل.س",
+                    valueColor = MaterialTheme.colorScheme.primary
+                )
+                FigureRow(
+                    label = "الهامش المتوقع عند بيع الكل",
+                    value = "${Numbers.money(sale - cost)} ل.س"
+                )
+                Text(
+                    "عدد المنتجات: ${Numbers.int(stats?.productCount ?: 0)} صنف • عدد الزبائن: ${Numbers.int(stats?.customerCount ?: 0)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -371,5 +607,148 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * Greeting panel: welcome line, store name (bold), phone — a clean stack with
+ * explicit onSurface-family colors in EVERY theme (the v1.8 fix for the black,
+ * overlapping store name on the frosted panel). Frosted via Haze in
+ * APPLE_GLASS; a plain PremiumCard otherwise.
+ */
+@Composable
+private fun GreetingPanel(storeName: String, phone: String, glass: Boolean) {
+    val textContent: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "مرحباً بك في متجرك",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                storeName,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (phone.isNotBlank()) {
+                Text(
+                    phone,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+    if (glass) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassSurface(RoundedCornerShape(20.dp))
+                .padding(16.dp)
+        ) { textContent() }
+    } else {
+        PremiumCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) { textContent() }
+        }
+    }
+}
+
+/** One titled group of the economic study: big title + a PremiumCard of rows. */
+@Composable
+private fun StudySection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        PremiumCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content
+            )
+        }
+    }
+}
+
+/** Label on the start side, money value (bold) on the end side. */
+@Composable
+private fun FigureRow(label: String, value: String, valueColor: Color? = null) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = valueColor ?: MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/**
+ * Hand-drawn 7-day revenue bars (no chart library): proportional Box columns,
+ * today in full primary, earlier days in a faded primary. Values use
+ * [Numbers.qty] (grouped, no forced decimals) so they stay compact.
+ */
+@Composable
+private fun WeekBarStrip(bars: List<DayBar>) {
+    if (bars.isEmpty() || bars.all { it.revenue <= 0.0 }) {
+        Text(
+            "لا مبيعات مسجّلة في آخر 7 أيام.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    val maxRevenue = bars.maxOf { it.revenue }.coerceAtLeast(1.0)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(150.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        bars.forEachIndexed { index, bar ->
+            val isToday = index == bars.lastIndex
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    if (bar.revenue > 0.0) Numbers.qty(bar.revenue) else "",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .width(26.dp)
+                        .height((104.0 * (bar.revenue / maxRevenue)).dp.coerceAtLeast(3.dp))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (isToday) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+                        )
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    bar.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }

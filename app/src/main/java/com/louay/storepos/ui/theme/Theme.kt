@@ -23,16 +23,16 @@ import androidx.compose.ui.unit.sp
 import com.louay.storepos.data.session.AppTheme
 
 /**
- * Design system v3 (app v1.7): FOUR theme families, all orthogonal to the
+ * Design system v4 (app v1.8): TWO theme families, orthogonal to the
  * light/dark mode setting:
- *  - TEAL_CLASSIC — design v2 (deep teal, hairline cards). Default; every
- *    existing install keeps this look until the owner picks another theme.
- *  - GLASS_PRO — flagship glassmorphism: neutral palette + blue accent, real
- *    backdrop blur via Haze (see Glass.kt), pill buttons, 20dp flat cards.
- *  - APPLE_CLEAN — apple.com language: #f5f5f7 neutrals, near-black text,
- *    #0071e3 accent, big type, pill buttons, flat 20dp cards.
- *  - DARK_CHARCOAL — the v2 dark scheme evolved into a full theme (deep
- *    charcoal surfaces in dark mode, charcoal-tinted light scheme).
+ *  - APPLE_GLASS — the flagship, rebuilt to the apple.com study tokens after
+ *    the owner rejected all four v1.7 themes («لا تشبه Apple في شيئ»): LIGHT
+ *    frosted glass (#F5F5F7 backdrop, WHITE cards, #1D1D1F text, #6E6E73
+ *    secondary, #0071E3 accent, hairline #E8E8ED, big-title type, full-pill
+ *    primary buttons, flat ~1dp cards); dark appearance is iOS dark —
+ *    true-black background, #1C1C1E cards. Real backdrop blur via Haze.
+ *  - TEAL_CLASSIC — design v2 (deep teal, hairline cards), the legacy
+ *    alternative; installs with no stored choice still land here.
  */
 val PrimaryTeal = Color(0xFF0B7A5C)
 val PrimaryTealDeep = Color(0xFF065C44)
@@ -44,7 +44,7 @@ val AccentRed = Color(0xFFC62828)
 val HairlineLight = Color(0xFFE2E8EE)
 val HairlineDark = Color(0xFF2A363D)
 
-/** apple.com accent (design study 2026-10-22) — GLASS_PRO + APPLE_CLEAN primary. */
+/** apple.com accent (design study 2026-10-22) — the APPLE_GLASS flagship primary. */
 val AppleBlue = Color(0xFF0071E3)
 val AppleBlueDark = Color(0xFF2997FF)
 
@@ -92,30 +92,35 @@ private val DarkColors = darkColorScheme(
     onError = Color(0xFF2B0D0D)
 )
 
-// ---------------------------------------------------------------- APPLE_CLEAN
+// ---------------------------------------------------------------- APPLE_GLASS
 
-private val AppleCleanLight = lightColorScheme(
+/**
+ * The flagship (v1.8), straight from the apple.com token study: light =
+ * #F5F5F7 world with white cards and the #0071E3 accent; dark = iOS dark
+ * (true black, #1C1C1E cards, #2997FF accent). Hairlines #E8E8ED / #38383A.
+ */
+private val AppleGlassLight = lightColorScheme(
     primary = AppleBlue,
     onPrimary = Color.White,
     primaryContainer = Color(0xFFE8F1FD),
     onPrimaryContainer = Color(0xFF003A70),
     secondary = Color(0xFF6E6E73),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF5F5F7),
+    secondaryContainer = Color(0xFFEDEDF0),
     onSecondaryContainer = Color(0xFF1D1D1F),
     background = Color(0xFFF5F5F7),
     onBackground = Color(0xFF1D1D1F),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF1D1D1F),
-    surfaceVariant = Color(0xFFF5F5F7),
+    surfaceVariant = Color(0xFFEDEDF0),
     onSurfaceVariant = Color(0xFF6E6E73),
     outline = Color(0xFFE8E8ED),
-    outlineVariant = Color(0xFFE8E8ED),
+    outlineVariant = Color(0xFFEDEDF0),
     error = Color(0xFFD70015),
     onError = Color.White
 )
 
-private val AppleCleanDark = darkColorScheme(
+private val AppleGlassDark = darkColorScheme(
     primary = AppleBlueDark,
     onPrimary = Color(0xFF001A33),
     primaryContainer = Color(0xFF0A3055),
@@ -134,94 +139,6 @@ private val AppleCleanDark = darkColorScheme(
     outlineVariant = Color(0xFF2C2C2E),
     error = Color(0xFFFF6961),
     onError = Color(0xFF330A08)
-)
-
-// ---------------------------------------------------------------- GLASS_PRO
-
-private val GlassLight = lightColorScheme(
-    primary = AppleBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCEBFC),
-    onPrimaryContainer = Color(0xFF073763),
-    secondary = Color(0xFF5B6ABF),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE4E7F7),
-    onSecondaryContainer = Color(0xFF232A52),
-    background = Color(0xFFE9EEF4),
-    onBackground = Color(0xFF10151C),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF10151C),
-    surfaceVariant = Color(0xFFE3EAF1),
-    onSurfaceVariant = Color(0xFF55606C),
-    outline = Color(0xFFD5DDE6),
-    outlineVariant = Color(0xFFDCE3EB),
-    error = AccentRed,
-    onError = Color.White
-)
-
-private val GlassDark = darkColorScheme(
-    primary = Color(0xFF4DA3FF),
-    onPrimary = Color(0xFF04182E),
-    primaryContainer = Color(0xFF10395F),
-    onPrimaryContainer = Color(0xFFC4E0FF),
-    secondary = Color(0xFF9AA7E8),
-    onSecondary = Color(0xFF141830),
-    secondaryContainer = Color(0xFF232A4A),
-    onSecondaryContainer = Color(0xFFD9DEFF),
-    background = Color(0xFF0A0D12),
-    onBackground = Color(0xFFEDF2F7),
-    surface = Color(0xFF151A21),
-    onSurface = Color(0xFFEDF2F7),
-    surfaceVariant = Color(0xFF1D242E),
-    onSurfaceVariant = Color(0xFF9DABB9),
-    outline = Color(0xFF27313D),
-    outlineVariant = Color(0xFF202833),
-    error = Color(0xFFE57373),
-    onError = Color(0xFF2B0D0D)
-)
-
-// ---------------------------------------------------------------- DARK_CHARCOAL
-
-private val CharcoalLight = lightColorScheme(
-    primary = Color(0xFF37474F),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE5E9),
-    onPrimaryContainer = Color(0xFF102027),
-    secondary = Color(0xFF546E7A),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE2E9EC),
-    onSecondaryContainer = Color(0xFF1D2B31),
-    background = Color(0xFFECEFF1),
-    onBackground = Color(0xFF16191B),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF16191B),
-    surfaceVariant = Color(0xFFE1E7EA),
-    onSurfaceVariant = Color(0xFF54646C),
-    outline = Color(0xFFC9D4D9),
-    outlineVariant = Color(0xFFD5DEE2),
-    error = AccentRed,
-    onError = Color.White
-)
-
-private val CharcoalDark = darkColorScheme(
-    primary = PrimaryTealDark,
-    onPrimary = Color(0xFF06231A),
-    primaryContainer = Color(0xFF123A30),
-    onPrimaryContainer = Color(0xFFA7E8D2),
-    secondary = Color(0xFF8FA6B3),
-    onSecondary = Color(0xFF0C1216),
-    secondaryContainer = Color(0xFF1E2426),
-    onSecondaryContainer = Color(0xFFC9D6DC),
-    background = Color(0xFF08090A),
-    onBackground = Color(0xFFECEFF1),
-    surface = Color(0xFF131517),
-    onSurface = Color(0xFFECEFF1),
-    surfaceVariant = Color(0xFF1B1E20),
-    onSurfaceVariant = Color(0xFF9AA7AD),
-    outline = Color(0xFF232629),
-    outlineVariant = Color(0xFF1C1F21),
-    error = Color(0xFFE57373),
-    onError = Color(0xFF2B0D0D)
 )
 
 // ---------------------------------------------------------------- Typography
@@ -262,7 +179,7 @@ private val AppTypography = Typography(
 )
 
 /**
- * Apple-scale type for GLASS_PRO / APPLE_CLEAN: display + titles one step up,
+ * Apple-scale type for APPLE_GLASS: display + titles one step up,
  * body at Apple's 17sp with ~1.47 line height, slightly negative tracking on
  * the big sizes (from the apple.com design study).
  */
@@ -323,9 +240,7 @@ val LocalDarkTheme = staticCompositionLocalOf { false }
 
 private fun schemeFor(theme: AppTheme, dark: Boolean): ColorScheme = when (theme) {
     AppTheme.TEAL_CLASSIC -> if (dark) DarkColors else LightColors
-    AppTheme.GLASS_PRO -> if (dark) GlassDark else GlassLight
-    AppTheme.APPLE_CLEAN -> if (dark) AppleCleanDark else AppleCleanLight
-    AppTheme.DARK_CHARCOAL -> if (dark) CharcoalDark else CharcoalLight
+    AppTheme.APPLE_GLASS -> if (dark) AppleGlassDark else AppleGlassLight
 }
 
 @Composable
@@ -353,12 +268,12 @@ fun StorePosTheme(
         onSurface = onSurface
     )
     val typography = when (appTheme) {
-        AppTheme.GLASS_PRO, AppTheme.APPLE_CLEAN -> BigTypography
-        else -> AppTypography
+        AppTheme.APPLE_GLASS -> BigTypography
+        AppTheme.TEAL_CLASSIC -> AppTypography
     }
     val shapes = when (appTheme) {
-        AppTheme.GLASS_PRO, AppTheme.APPLE_CLEAN -> CleanShapes
-        else -> AppShapes
+        AppTheme.APPLE_GLASS -> CleanShapes
+        AppTheme.TEAL_CLASSIC -> AppShapes
     }
     CompositionLocalProvider(
         LocalAppTheme provides appTheme,

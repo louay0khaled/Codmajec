@@ -154,6 +154,21 @@ interface InventoryDao {
             "FROM product_variants v JOIN products p ON p.id = v.productId), 0)"
     )
     fun observeInventoryValue(): Flow<Double>
+
+    /**
+     * Stock value at SELL prices (v1.8) — the mirror of [observeInventoryValue]
+     * with sell prices, shown side-by-side with the cost value on the dashboard
+     * so the two figures can never be confused again.
+     */
+    @Query(
+        "SELECT " +
+            "COALESCE((SELECT SUM(i.quantity * p.sellPrice) FROM inventory i " +
+            "JOIN products p ON p.id = i.productId " +
+            "WHERE NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.productId = p.id)), 0) + " +
+            "COALESCE((SELECT SUM(v.quantity * COALESCE(v.sellPrice, p.sellPrice)) " +
+            "FROM product_variants v JOIN products p ON p.id = v.productId), 0)"
+    )
+    fun observeInventorySaleValue(): Flow<Double>
 }
 
 @Dao
@@ -211,6 +226,41 @@ interface InvoiceDao {
 
     @Query("SELECT COUNT(*) FROM invoices WHERE customerId = :customerId")
     fun observeCountByCustomer(customerId: Long): Flow<Int>
+
+    /**
+     * Dashboard study (v1.8): every money figure for the period [from, to) in
+     * ONE aggregate statement — revenue + invoice count from invoices, cash
+     * collected from payments, refunds from returns, and estimated profit from
+     * invoice_items (line total minus quantity × CURRENT purchase price; the
+     * variant's own purchase price wins when set). No table is ever loaded.
+     */
+    @Query(
+        "SELECT " +
+            "(SELECT COALESCE(SUM(total), 0) FROM invoices " +
+            "WHERE createdAt >= :from AND createdAt < :to) AS revenue, " +
+            "(SELECT COUNT(*) FROM invoices " +
+            "WHERE createdAt >= :from AND createdAt < :to) AS invoiceCount, " +
+            "(SELECT COALESCE(SUM(amount), 0) FROM payments " +
+            "WHERE createdAt >= :from AND createdAt < :to) AS paymentsCollected, " +
+            "(SELECT COALESCE(SUM(total), 0) FROM returns " +
+            "WHERE createdAt >= :from AND createdAt < :to) AS returnsTotal, " +
+            "(SELECT COALESCE(SUM(ii.lineTotal - ii.quantity * " +
+            "COALESCE(v.purchasePrice, p.purchasePrice, 0)), 0) " +
+            "FROM invoice_items ii JOIN invoices inv ON inv.id = ii.invoiceId " +
+            "LEFT JOIN products p ON p.id = ii.productId " +
+            "LEFT JOIN product_variants v ON v.id = ii.variantId " +
+            "WHERE inv.createdAt >= :from AND inv.createdAt < :to) AS estimatedProfit"
+    )
+    fun observePeriodFigures(from: Long, to: Long): Flow<PeriodFigures>
+
+    /** Revenue grouped by LOCAL calendar day (for the 7-day bar strip, v1.8). */
+    @Query(
+        "SELECT strftime('%Y-%m-%d', createdAt / 1000, 'unixepoch', 'localtime') AS day, " +
+            "COALESCE(SUM(total), 0) AS revenue FROM invoices " +
+            "WHERE createdAt >= :from AND createdAt < :to " +
+            "GROUP BY day ORDER BY day ASC"
+    )
+    fun observeDailyRevenue(from: Long, to: Long): Flow<List<DayRevenueRow>>
 }
 
 @Dao
@@ -223,6 +273,18 @@ interface InvoiceItemDao {
 
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllOnce(): List<InvoiceItemEntity>
+
+    /** Best sellers of a period (v1.8): top 5 products by units sold, then revenue. */
+    @Query(
+        "SELECT ii.productId AS productId, ii.productName AS name, " +
+            "COALESCE(SUM(ii.quantity), 0) AS soldQty, " +
+            "COALESCE(SUM(ii.lineTotal), 0) AS revenue " +
+            "FROM invoice_items ii JOIN invoices inv ON inv.id = ii.invoiceId " +
+            "WHERE inv.createdAt >= :from AND inv.createdAt < :to " +
+            "GROUP BY ii.productId, ii.productName " +
+            "ORDER BY soldQty DESC, revenue DESC LIMIT 5"
+    )
+    fun observeTopProducts(from: Long, to: Long): Flow<List<TopProductRow>>
 }
 
 @Dao
@@ -252,6 +314,20 @@ interface PaymentDao {
             "(SELECT COALESCE(SUM(amount), 0) FROM payments)"
     )
     fun observeOutstandingTotal(): Flow<Double>
+
+    /**
+     * Biggest debtors (v1.8): per-customer balance = their invoice totals minus
+     * their payments (the app's ledger convention — return credits are positive
+     * payments, so they reduce the balance), top 5, computed in SQL.
+     */
+    @Query(
+        "SELECT customerId, name, balance FROM (" +
+            "SELECT c.id AS customerId, c.name AS name, " +
+            "(SELECT COALESCE(SUM(i.total), 0) FROM invoices i WHERE i.customerId = c.id) - " +
+            "(SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.customerId = c.id) AS balance " +
+            "FROM customers c) WHERE balance > 0.01 ORDER BY balance DESC LIMIT 5"
+    )
+    fun observeTopDebtors(): Flow<List<DebtorRow>>
 }
 
 @Dao
