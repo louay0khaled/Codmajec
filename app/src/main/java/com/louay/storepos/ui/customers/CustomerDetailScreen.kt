@@ -291,7 +291,7 @@ fun CustomerDetailScreen(
                     )
                 }
             } else {
-                items(state.invoices, key = { it.id }, contentType = { "customer_invoice" }) { invoice ->
+                items(state.invoices, key = { "inv_${it.id}" }, contentType = { "customer_invoice" }) { invoice ->
                     PremiumCard(onClick = { onOpenInvoice(invoice.id) }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -315,7 +315,7 @@ fun CustomerDetailScreen(
                 item {
                     Text("سجل الدفعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-                items(state.payments, key = { it.id }, contentType = { "customer_payment" }) { payment ->
+                items(state.payments, key = { "pay_${it.id}" }, contentType = { "customer_payment" }) { payment ->
                     PremiumCard {
                         Row(
                             Modifier.padding(16.dp).fillMaxWidth(),
