@@ -26,7 +26,27 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace --console=plain
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace --console=plain 2>&1 | tee build-full.log
+      - name: Extract build errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -E '^(e: |FAILURE|> Task .* FAILED|BUILD FAILED|BUILD SUCCESSFUL)' build-full.log > build-errors.txt || true
+          tail -n 300 build-full.log > build-tail.log || true
+      - name: Upload build errors
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storepos-build-errors
+          path: |
+            build-errors.txt
+            build-tail.log
+            build-full.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
