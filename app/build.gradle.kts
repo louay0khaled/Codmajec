@@ -13,8 +13,8 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.10.0"
+        versionCode = 18
+        versionName = "1.10.1"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -57,6 +57,13 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")
+
+    // SAF folder access for the automatic backup (v1.10). Declared
+    // EXPLICITLY since v1.10.1: nothing in the resolved graph provides
+    // androidx.documentfile, so v1.10.0's DocumentFile code had no class
+    // to bind to and failed to compile (CI run #27). 1.0.1 is the
+    // classic Java API this code was written against (listFiles etc.).
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.ui:ui")
