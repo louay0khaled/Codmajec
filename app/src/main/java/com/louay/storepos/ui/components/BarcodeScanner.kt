@@ -43,16 +43,24 @@ import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
 
-/** Repeat-decoding guard: the same code is not reported twice within this window. */
-private const val SAME_CODE_WINDOW_MS = 1500L
+/**
+ * Continuous-mode acceptance gate: while the same code stays in the frame,
+ * ZXing re-decodes it several times per second; an identical code is accepted
+ * at most once per this window (then it counts as a genuinely new unit).
+ * A different code always resets the gate and is accepted immediately.
+ */
+private const val SAME_CODE_WINDOW_MS = 2500L
 
 /**
  * Full-screen barcode scanner (ZXing embedded, fully offline).
  * Single mode ([continuous] = false): the first decoded code is delivered and the
  * dialog closes itself. Continuous mode: codes keep flowing to [onCode] until the
- * user closes the dialog; [feedback] (e.g. last added product) is shown under the
- * viewfinder. The camera runtime permission is requested here, in Arabic, the
- * first time any entry point opens the scanner.
+ * user closes the dialog, but pass the acceptance gate in [ScannerView] — a code
+ * identical to the last accepted one is swallowed entirely (no delivery, hence
+ * no cart add / beep / toast in the caller) until [SAME_CODE_WINDOW_MS] have
+ * passed; [feedback] (e.g. last added product + its cart quantity) is shown
+ * under the viewfinder. The camera runtime permission is requested here, in
+ * Arabic, the first time any entry point opens the scanner.
  */
 @Composable
 fun BarcodeScannerDialog(
@@ -120,10 +128,13 @@ fun BarcodeScannerDialog(
                     }
                 } else {
                     Box(Modifier.weight(1f)) {
-                        ScannerView(onBarcode = { code ->
-                            onCode(code)
-                            if (!continuous) onDismiss()
-                        })
+                        ScannerView(
+                            continuous = continuous,
+                            onBarcode = { code ->
+                                onCode(code)
+                                if (!continuous) onDismiss()
+                            }
+                        )
                     }
                     Text(
                         feedback ?: "وجّه الكاميرا نحو باركود المنتج",
@@ -141,20 +152,27 @@ fun BarcodeScannerDialog(
 
 /** The ZXing viewfinder, resumed/paused with the composition lifecycle. */
 @Composable
-private fun ScannerView(onBarcode: (String) -> Unit) {
+private fun ScannerView(continuous: Boolean, onBarcode: (String) -> Unit) {
     val context = LocalContext.current
-    var lastCode by remember { mutableStateOf<String?>(null) }
-    var lastAt by remember { mutableStateOf(0L) }
+    // Acceptance-gate state for continuous mode: the last code DELIVERED to the
+    // caller and when. Held outside the view's remember block so the callback —
+    // created once with the view — always reads the live values.
+    var lastAcceptedCode by remember { mutableStateOf<String?>(null) }
+    var lastAcceptedAt by remember { mutableStateOf(0L) }
     val barcodeView = remember {
         DecoratedBarcodeView(context).apply {
             setStatusText("وجّه الكاميرا نحو الباركود")
             decodeContinuous(object : BarcodeCallback {
                 override fun barcodeResult(result: BarcodeResult?) {
                     val text = result?.text?.takeIf { it.isNotBlank() } ?: return
-                    val now = System.currentTimeMillis()
-                    if (text == lastCode && now - lastAt < SAME_CODE_WINDOW_MS) return
-                    lastCode = text
-                    lastAt = now
+                    if (continuous) {
+                        val now = System.currentTimeMillis()
+                        if (text == lastAcceptedCode && now - lastAcceptedAt < SAME_CODE_WINDOW_MS) {
+                            return // same code still in frame: swallow completely
+                        }
+                        lastAcceptedCode = text
+                        lastAcceptedAt = now
+                    }
                     onBarcode(text)
                 }
 

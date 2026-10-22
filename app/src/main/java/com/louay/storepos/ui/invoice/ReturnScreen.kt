@@ -43,6 +43,7 @@ import com.louay.storepos.data.local.InvoiceWithItems
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.computeReturnSplit
 import com.louay.storepos.data.repo.returnedQuantities
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
@@ -59,10 +60,14 @@ class ReturnViewModel(
     val data = MutableStateFlow<InvoiceWithItems?>(null)
     val returns = MutableStateFlow<List<ReturnEntity>>(emptyList())
 
+    /** Σ payments linked to this invoice — feeds the pre-confirm refund split. */
+    val paymentsTotal = MutableStateFlow(0.0)
+
     init {
         viewModelScope.launch {
             data.value = salesRepository.loadInvoice(invoiceId)
             returns.value = salesRepository.loadReturns(invoiceId)
+            paymentsTotal.value = salesRepository.invoicePaymentsTotal(invoiceId)
         }
     }
 
@@ -91,6 +96,7 @@ fun ReturnScreen(
     val context = LocalContext.current
     val data by viewModel.data.collectAsStateWithLifecycle()
     val returns by viewModel.returns.collectAsStateWithLifecycle()
+    val paymentsTotal by viewModel.paymentsTotal.collectAsStateWithLifecycle()
     var selections by remember { mutableStateOf<Map<Long, Double>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
 
@@ -257,6 +263,60 @@ fun ReturnScreen(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+            // Where the refund goes, shown BEFORE confirming: the part that
+            // extinguishes this invoice's remaining debt vs the cash physically
+            // handed back (never more than the customer actually paid — the
+            // repository asserts the same numbers inside the transaction).
+            if (refundTotal > 0) {
+                if (invoice.customerId != null) {
+                    val priorReturnsTotal = returns.sumOf { it.total }.toDouble()
+                    val split = remember(refundTotal, paymentsTotal, priorReturnsTotal, invoice.total) {
+                        computeReturnSplit(
+                            invoiceTotal = invoice.total,
+                            invoicePayments = paymentsTotal,
+                            priorReturns = priorReturnsTotal,
+                            refund = refundTotal.toDouble()
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("يُطفئ من الدين", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            Numbers.money(split.debtExtinguished) + " ل.س",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("يُعاد نقدًا للزبون", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            Numbers.money(split.cashBack) + " ل.س",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("يُعاد نقدًا للزبون", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            Numbers.money(refundTotal.toDouble()) + " ل.س",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
             GradientButton(
                 text = "تأكيد الإرجاع",

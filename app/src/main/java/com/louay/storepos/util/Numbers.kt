@@ -18,9 +18,21 @@ object Numbers {
             maximumFractionDigits = 2
         }.format(value)
 
-    /** Quantities: grouping, up to 3 decimals, trailing zeros trimmed (2.5 كيلو، 10 علبة). */
+    /** Quantities: grouping, up to 3 decimals, trailing zeros trimmed (2.5 كيلو، 10 علبة). DISPLAY ONLY. */
     fun qty(value: Double): String =
         NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = 0
+            maximumFractionDigits = 3
+        }.format(value)
+
+    /**
+     * Same trimming as [qty] but WITHOUT thousands grouping — the only format
+     * allowed to initialize an editable text field. Grouped display text
+     * ("5,000") is not parseable back by [parseDecimal] and silently became 0.
+     */
+    fun editable(value: Double): String =
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            isGroupingUsed = false
             minimumFractionDigits = 0
             maximumFractionDigits = 3
         }.format(value)
@@ -54,7 +66,13 @@ object Numbers {
         return if (input.trimStart().startsWith("+")) "+$digits" else digits
     }
 
-    fun parseDecimal(input: String): Double = input.toDoubleOrNull() ?: 0.0
+    /**
+     * Parses user/form numeric text. Grouping commas are stripped first so a
+     * value that round-tripped through a formatted string can never silently
+     * degrade to 0 (the v1.5.1 price-zeroing defect).
+     */
+    fun parseDecimal(input: String): Double =
+        input.replace(",", "").trim().toDoubleOrNull() ?: 0.0
 
     fun isValidPhone(phone: String): Boolean {
         val digits = phone.filter { it in '0'..'9' }

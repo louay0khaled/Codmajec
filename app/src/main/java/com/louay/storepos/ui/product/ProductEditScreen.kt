@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -65,10 +66,57 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * The edit form's state, held by the ViewModel so it survives recomposition and
+ * activity recreation (e.g. returning from the system camera app). It is filled
+ * EXACTLY ONCE per product by [ProductEditViewModel.init]; afterwards, picking
+ * an image or scanning a barcode mutates only the imagePath / barcode fields —
+ * it can never re-initialize or clobber the price fields.
+ */
+class ProductFormState {
+    var existing by mutableStateOf<ProductEntity?>(null)
+    var name by mutableStateOf("")
+    var barcode by mutableStateOf("")
+    var unit by mutableStateOf(Units.PIECE)
+    var quantityText by mutableStateOf("")
+    var purchaseText by mutableStateOf("")
+    var sellText by mutableStateOf("")
+    var imagePath by mutableStateOf<String?>(null)
+}
+
 class ProductEditViewModel(
     private val storeRepository: StoreRepository,
     private val imageStore: ImageStore
 ) : ViewModel() {
+
+    val form = ProductFormState()
+
+    private var initialized = false
+    private var initializedFor: Long? = null
+
+    /**
+     * Guarded one-time initialization from the loaded product. Numeric fields
+     * are seeded with [Numbers.editable] (no thousands grouping) so they parse
+     * back exactly. Any later call for the same product is a no-op.
+     */
+    fun init(productId: Long?) {
+        if (initialized && initializedFor == productId) return
+        initialized = true
+        initializedFor = productId
+        if (productId == null) return
+        viewModelScope.launch {
+            load(productId)?.let { (product, stock) ->
+                form.existing = product
+                form.name = product.name
+                form.barcode = product.barcode ?: ""
+                form.unit = product.unit
+                form.quantityText = Numbers.editable(stock)
+                form.purchaseText = Numbers.editable(product.purchasePrice)
+                form.sellText = Numbers.editable(product.sellPrice)
+                form.imagePath = product.imagePath
+            }
+        }
+    }
 
     suspend fun load(productId: Long): Pair<ProductEntity, Double>? {
         val product = storeRepository.getProduct(productId) ?: return null
@@ -104,34 +152,15 @@ fun ProductEditScreen(
     val scope = rememberCoroutineScope()
     val isEdit = productId != null
 
-    var existing by remember { mutableStateOf<ProductEntity?>(null) }
-    var name by remember { mutableStateOf("") }
-    var barcode by remember { mutableStateOf("") }
+    // Form fields live in the ViewModel (initialized once — see ProductFormState).
+    val form = viewModel.form
     var barcodeOwnerName by remember { mutableStateOf<String?>(null) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
-    var unit by remember { mutableStateOf(Units.PIECE) }
-    var quantityText by remember { mutableStateOf("") }
-    var purchaseText by remember { mutableStateOf("") }
-    var sellText by remember { mutableStateOf("") }
-    var imagePath by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var unitMenuOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(productId) {
-        if (productId != null) {
-            viewModel.load(productId)?.let { (product, stock) ->
-                existing = product
-                name = product.name
-                barcode = product.barcode ?: ""
-                unit = product.unit
-                quantityText = Numbers.qty(stock)
-                purchaseText = Numbers.qty(product.purchasePrice)
-                sellText = Numbers.qty(product.sellPrice)
-                imagePath = product.imagePath
-            }
-        }
-    }
+    LaunchedEffect(productId) { viewModel.init(productId) }
 
     // Camera: system app writes into our FileProvider file; we then adopt it into products/.
     var pendingCapture by remember { mutableStateOf<File?>(null) }
@@ -140,7 +169,7 @@ fun ProductEditScreen(
     ) { success ->
         val capture = pendingCapture
         if (success && capture != null) {
-            container.imageStore.adoptCameraCapture(capture)?.let { imagePath = it }
+            container.imageStore.adoptCameraCapture(capture)?.let { form.imagePath = it }
         }
         pendingCapture = null
     }
@@ -148,14 +177,14 @@ fun ProductEditScreen(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            container.imageStore.importFromGallery(uri)?.let { imagePath = it }
+            container.imageStore.importFromGallery(uri)?.let { form.imagePath = it }
         }
     }
 
     // Soft duplicate-barcode warning (never blocks saving): scans resolve to the
     // first product owning the code, so the owner is warned before it happens.
-    LaunchedEffect(barcode) {
-        val code = barcode.trim()
+    LaunchedEffect(form.barcode) {
+        val code = form.barcode.trim()
         if (code.isBlank()) {
             barcodeOwnerName = null
             return@LaunchedEffect
@@ -165,9 +194,9 @@ fun ProductEditScreen(
         barcodeOwnerName = if (owner != null && owner.id != (productId ?: -1L)) owner.name else null
     }
 
-    val purchase = Numbers.parseDecimal(purchaseText)
-    val sell = Numbers.parseDecimal(sellText)
-    val showPriceWarning = sellText.isNotBlank() && purchaseText.isNotBlank() && sell <= purchase
+    val purchase = Numbers.parseDecimal(form.purchaseText)
+    val sell = Numbers.parseDecimal(form.sellText)
+    val showPriceWarning = form.sellText.isNotBlank() && form.purchaseText.isNotBlank() && sell <= purchase
 
     Column(
         modifier = Modifier
@@ -188,7 +217,7 @@ fun ProductEditScreen(
 
         // Photo picker
         ProductImage(
-            path = imagePath,
+            path = form.imagePath,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(170.dp)
@@ -210,14 +239,14 @@ fun ProductEditScreen(
                 Spacer(Modifier.padding(horizontal = 4.dp))
                 Text("من المعرض")
             }
-            if (imagePath != null) {
-                TextButton(onClick = { imagePath = null }) { Text("إزالة الصورة") }
+            if (form.imagePath != null) {
+                TextButton(onClick = { form.imagePath = null }) { Text("إزالة الصورة") }
             }
         }
 
         PremiumTextField(
-            value = name,
-            onValueChange = { name = it; error = null },
+            value = form.name,
+            onValueChange = { form.name = it; error = null },
             label = "اسم المنتج"
         )
 
@@ -227,8 +256,8 @@ fun ProductEditScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             PremiumTextField(
-                value = barcode,
-                onValueChange = { barcode = it; error = null },
+                value = form.barcode,
+                onValueChange = { form.barcode = it; error = null },
                 label = "الباركود (اختياري)",
                 modifier = Modifier.weight(1f)
             )
@@ -255,8 +284,8 @@ fun ProductEditScreen(
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PremiumTextField(
-                value = quantityText,
-                onValueChange = { quantityText = Numbers.sanitizeDecimal(it); error = null },
+                value = form.quantityText,
+                onValueChange = { form.quantityText = Numbers.sanitizeDecimal(it); error = null },
                 label = if (isEdit) "الكمية الحالية" else "الكمية الابتدائية",
                 keyboardType = KeyboardType.Decimal,
                 modifier = Modifier.weight(1f)
@@ -268,7 +297,7 @@ fun ProductEditScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 OutlinedTextField(
-                    value = unit,
+                    value = form.unit,
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("وحدة البيع") },
@@ -282,7 +311,7 @@ fun ProductEditScreen(
                     Units.ALL.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option) },
-                            onClick = { unit = option; unitMenuOpen = false }
+                            onClick = { form.unit = option; unitMenuOpen = false }
                         )
                     }
                 }
@@ -291,15 +320,15 @@ fun ProductEditScreen(
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PremiumTextField(
-                value = purchaseText,
-                onValueChange = { purchaseText = Numbers.sanitizeDecimal(it); error = null },
+                value = form.purchaseText,
+                onValueChange = { form.purchaseText = Numbers.sanitizeDecimal(it); error = null },
                 label = "سعر الشراء (ل.س)",
                 keyboardType = KeyboardType.Decimal,
                 modifier = Modifier.weight(1f)
             )
             PremiumTextField(
-                value = sellText,
-                onValueChange = { sellText = Numbers.sanitizeDecimal(it); error = null },
+                value = form.sellText,
+                onValueChange = { form.sellText = Numbers.sanitizeDecimal(it); error = null },
                 label = "سعر البيع (ل.س)",
                 keyboardType = KeyboardType.Decimal,
                 modifier = Modifier.weight(1f)
@@ -329,29 +358,29 @@ fun ProductEditScreen(
             text = if (isEdit) "حفظ التعديلات" else "حفظ المنتج",
             icon = Icons.Filled.Save,
             onClick = {
-                val qty = Numbers.parseDecimal(quantityText)
+                val qty = Numbers.parseDecimal(form.quantityText)
                 when {
-                    name.isBlank() -> error = "اسم المنتج مطلوب"
-                    quantityText.isBlank() -> error = "أدخل الكمية"
-                    purchaseText.isBlank() || sellText.isBlank() -> error = "أدخل سعر الشراء وسعر البيع"
+                    form.name.isBlank() -> error = "اسم المنتج مطلوب"
+                    form.quantityText.isBlank() -> error = "أدخل الكمية"
+                    form.purchaseText.isBlank() || form.sellText.isBlank() -> error = "أدخل سعر الشراء وسعر البيع"
                     purchase < 0 || sell < 0 || qty < 0 -> error = "لا يمكن إدخال قيم سالبة"
                     else -> scope.launch {
                         if (isEdit) {
-                            val base = existing ?: return@launch
+                            val base = form.existing ?: return@launch
                             viewModel.saveExisting(
                                 base.copy(
-                                    name = name.trim(), unit = unit,
-                                    purchasePrice = purchase, sellPrice = sell, imagePath = imagePath,
-                                    barcode = barcode.trim().ifBlank { null }
+                                    name = form.name.trim(), unit = form.unit,
+                                    purchasePrice = purchase, sellPrice = sell, imagePath = form.imagePath,
+                                    barcode = form.barcode.trim().ifBlank { null }
                                 ),
                                 qty
                             )
                         } else {
                             viewModel.saveNew(
                                 ProductEntity(
-                                    name = name.trim(), unit = unit,
-                                    purchasePrice = purchase, sellPrice = sell, imagePath = imagePath,
-                                    barcode = barcode.trim().ifBlank { null }
+                                    name = form.name.trim(), unit = form.unit,
+                                    purchasePrice = purchase, sellPrice = sell, imagePath = form.imagePath,
+                                    barcode = form.barcode.trim().ifBlank { null }
                                 ),
                                 qty
                             )
@@ -379,7 +408,7 @@ fun ProductEditScreen(
     if (showBarcodeScanner) {
         BarcodeScannerDialog(
             continuous = false,
-            onCode = { code -> barcode = code },
+            onCode = { code -> form.barcode = code },
             onDismiss = { showBarcodeScanner = false }
         )
     }
@@ -388,12 +417,12 @@ fun ProductEditScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("حذف المنتج") },
-            text = { Text("سيتم حذف «${name}» وسجل مخزونه. فواتير البيع السابقة تبقى محفوظة كما هي. متأكد؟") },
+            text = { Text("سيتم حذف «${form.name}» وسجل مخزونه. فواتير البيع السابقة تبقى محفوظة كما هي. متأكد؟") },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
                     scope.launch {
-                        existing?.let { viewModel.delete(it) }
+                        form.existing?.let { viewModel.delete(it) }
                         onDone()
                     }
                 }) { Text("حذف", color = MaterialTheme.colorScheme.error) }

@@ -55,6 +55,36 @@ fun parseReturnItems(itemsJson: String): List<ReturnLine> = runCatching {
     }
 }.getOrDefault(emptyList())
 
+/**
+ * How one refund splits for the cashier: part of it extinguishes debt the
+ * customer still owes on the invoice, the rest is cash physically handed back.
+ */
+data class ReturnSplit(val debtExtinguished: Double, val cashBack: Double)
+
+/**
+ * Decomposes a refund of [refund] against one invoice.
+ * [invoicePayments] = Σ payments.amount linked to the invoice (the sale-time
+ * payments PLUS the credit notes of any prior returns); [priorReturns] = Σ of
+ * earlier returns' totals on the same invoice.
+ * remainingDebt = max(0, T − invoicePayments) — what the customer still owes.
+ * effectivePaid  = max(0, invoicePayments − priorReturns) — net cash the shop
+ * actually received for this invoice. debtExtinguished = min(R, remainingDebt)
+ * and cashBack = R − debtExtinguished, which can never exceed effectivePaid:
+ * total returns are quantity-capped at the invoice total, so
+ * R + priorReturns ≤ T, hence R − max(0, T − invoicePayments) ≤
+ * invoicePayments − priorReturns whenever the debt term binds.
+ */
+fun computeReturnSplit(
+    invoiceTotal: Double,
+    invoicePayments: Double,
+    priorReturns: Double,
+    refund: Double
+): ReturnSplit {
+    val remainingDebt = maxOf(0.0, invoiceTotal - invoicePayments)
+    val debtExtinguished = minOf(refund, remainingDebt)
+    return ReturnSplit(debtExtinguished = debtExtinguished, cashBack = refund - debtExtinguished)
+}
+
 /** Total returned quantity per product across a set of refund rows. */
 fun returnedQuantities(returns: List<ReturnEntity>): Map<Long, Double> {
     val map = HashMap<Long, Double>()
@@ -108,6 +138,10 @@ class SalesRepository(private val db: AppDatabase) {
     suspend fun loadReturns(invoiceId: Long): List<ReturnEntity> =
         returnDao.getByInvoice(invoiceId)
 
+    /** Σ payments linked to one invoice — input for the refund split shown pre-confirm. */
+    suspend fun invoicePaymentsTotal(invoiceId: Long): Double =
+        paymentDao.totalByInvoice(invoiceId)
+
     /**
      * Atomic refund against an existing invoice, all inside ONE Room transaction:
      *  (a) inserts the returns row (item snapshots as org.json),
@@ -121,6 +155,9 @@ class SalesRepository(private val db: AppDatabase) {
      * balance by exactly the refund, for full, partial and credit sales alike.
      * Quantities are re-validated inside the transaction against sold − already
      * returned, so two partial returns can never over-return a line.
+     * The refund is also decomposed (see [computeReturnSplit]) and asserted against
+     * the owner's rule: the cash-handed-back part never exceeds the net cash the
+     * customer actually paid toward this invoice.
      * Returns the new returns-row id.
      */
     suspend fun processReturn(
@@ -134,7 +171,9 @@ class SalesRepository(private val db: AppDatabase) {
             val soldByProduct = items.groupBy { it.productId }
                 .mapValues { entry -> entry.value.sumOf { it.quantity } }
             val snapshotByProduct = items.associateBy { it.productId }
-            val alreadyReturned = returnedQuantities(returnDao.getByInvoice(invoiceId))
+            val priorReturnRows = returnDao.getByInvoice(invoiceId)
+            val alreadyReturned = returnedQuantities(priorReturnRows)
+            val priorReturns = priorReturnRows.sumOf { it.total }.toDouble()
 
             val lines = ArrayList<ReturnLine>()
             for ((productId, qty) in quantitiesByProduct) {
@@ -155,6 +194,28 @@ class SalesRepository(private val db: AppDatabase) {
             val total = Math.round(lines.sumOf { it.lineTotal })
             require(total > 0) { "مبلغ المرتجع صفر" }
             val now = System.currentTimeMillis()
+
+            // Owner's rule, enforced before anything is written: a refund first
+            // extinguishes what the customer still owes on THIS invoice; only the
+            // remainder is cash handed back, and that cash part may never exceed
+            // the net cash actually received for the invoice. (Provably implied
+            // by the quantity caps — see computeReturnSplit — this assert is the
+            // rule made executable; tripping it aborts the whole transaction.)
+            if (invoice.customerId != null) {
+                val invoicePayments = paymentDao.totalByInvoice(invoiceId)
+                val split = computeReturnSplit(
+                    invoiceTotal = invoice.total,
+                    invoicePayments = invoicePayments,
+                    priorReturns = priorReturns,
+                    refund = total.toDouble()
+                )
+                val effectivePaid = maxOf(0.0, invoicePayments - priorReturns)
+                if (split.cashBack > effectivePaid + 0.001) {
+                    throw IllegalStateException(
+                        "قيمة المرتجع النقدية (${split.cashBack}) تتجاوز ما دفعه الزبون فعليًا لهذه الفاتورة ($effectivePaid)"
+                    )
+                }
+            }
 
             // (a) the returns row, with invoice-line snapshots
             val itemsJson = JSONArray().apply {

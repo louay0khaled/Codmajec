@@ -158,6 +158,10 @@ interface PaymentDao {
     @Query("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE customerId = :customerId")
     fun observeTotalByCustomer(customerId: Long): Flow<Double>
 
+    /** Σ payments linked to one invoice (sale payments + prior return credits). */
+    @Query("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoiceId = :invoiceId")
+    suspend fun totalByInvoice(invoiceId: Long): Double
+
     @Query("SELECT * FROM payments ORDER BY id ASC")
     suspend fun getAllOnce(): List<PaymentEntity>
 
