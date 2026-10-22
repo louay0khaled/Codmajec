@@ -13,8 +13,8 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.5"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -75,4 +75,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Offline barcode scanning (ZXing embedded — no Google services, no network).
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

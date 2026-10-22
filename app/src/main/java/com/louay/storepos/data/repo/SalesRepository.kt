@@ -4,14 +4,18 @@ import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.DebtEntity
+import com.louay.storepos.data.local.InventoryEntity
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.InvoiceItemEntity
 import com.louay.storepos.data.local.InvoiceWithItems
 import com.louay.storepos.data.local.PaymentEntity
 import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** One cart line at checkout time (product snapshot + chosen quantity). */
 data class CartLine(
@@ -27,6 +31,41 @@ data class CartLine(
 class InsufficientStockException(val productName: String) :
     Exception("الكمية غير كافية للمنتج: $productName")
 
+/** One refunded line, decoded from [ReturnEntity.itemsJson] ({productId, name, qty, price}). */
+data class ReturnLine(
+    val productId: Long,
+    val name: String,
+    val qty: Double,
+    val price: Double
+) {
+    val lineTotal: Double get() = qty * price
+}
+
+/** Decodes a returns row's item snapshots; a corrupt payload degrades to no lines. */
+fun parseReturnItems(itemsJson: String): List<ReturnLine> = runCatching {
+    val array = JSONArray(itemsJson)
+    (0 until array.length()).map { i ->
+        val o = array.getJSONObject(i)
+        ReturnLine(
+            productId = o.getLong("productId"),
+            name = o.optString("name", ""),
+            qty = o.getDouble("qty"),
+            price = o.getDouble("price")
+        )
+    }
+}.getOrDefault(emptyList())
+
+/** Total returned quantity per product across a set of refund rows. */
+fun returnedQuantities(returns: List<ReturnEntity>): Map<Long, Double> {
+    val map = HashMap<Long, Double>()
+    returns.forEach { ret ->
+        parseReturnItems(ret.itemsJson).forEach { line ->
+            map[line.productId] = (map[line.productId] ?: 0.0) + line.qty
+        }
+    }
+    return map
+}
+
 /** Invoices, payments and debts — the money side of the store. */
 class SalesRepository(private val db: AppDatabase) {
 
@@ -36,6 +75,8 @@ class SalesRepository(private val db: AppDatabase) {
     private val debtDao = db.debtDao()
     private val inventoryDao = db.inventoryDao()
     private val settingDao = db.settingDao()
+    private val returnDao = db.returnDao()
+    private val productDao = db.productDao()
 
     fun observeInvoices(): Flow<List<InvoiceEntity>> = invoiceDao.observeAll()
 
@@ -59,6 +100,111 @@ class SalesRepository(private val db: AppDatabase) {
     suspend fun loadInvoice(invoiceId: Long): InvoiceWithItems? {
         val invoice = invoiceDao.getById(invoiceId) ?: return null
         return InvoiceWithItems(invoice, itemDao.getByInvoice(invoiceId))
+    }
+
+    fun observeReturnsByInvoice(invoiceId: Long): Flow<List<ReturnEntity>> =
+        returnDao.observeByInvoice(invoiceId)
+
+    suspend fun loadReturns(invoiceId: Long): List<ReturnEntity> =
+        returnDao.getByInvoice(invoiceId)
+
+    /**
+     * Atomic refund against an existing invoice, all inside ONE Room transaction:
+     *  (a) inserts the returns row (item snapshots as org.json),
+     *  (b) restores stock for every returned line whose product still exists,
+     *  (c) for a registered customer, posts the refund to the payments ledger.
+     *
+     * Ledger convention (mirrors checkout): every balance in the app is derived as
+     * (Σ invoice totals) − (Σ payments) — see [PaymentDao.observeOutstandingTotal] and
+     * CustomerDetailState.balance. A refund therefore enters payments as a POSITIVE
+     * credit note of the refund total with the invoice linked: it reduces the derived
+     * balance by exactly the refund, for full, partial and credit sales alike.
+     * Quantities are re-validated inside the transaction against sold − already
+     * returned, so two partial returns can never over-return a line.
+     * Returns the new returns-row id.
+     */
+    suspend fun processReturn(
+        invoiceId: Long,
+        quantitiesByProduct: Map<Long, Double>
+    ): Long {
+        return db.withTransaction {
+            val invoice = invoiceDao.getById(invoiceId)
+                ?: throw IllegalStateException("الفاتورة غير موجودة")
+            val items = itemDao.getByInvoice(invoiceId)
+            val soldByProduct = items.groupBy { it.productId }
+                .mapValues { entry -> entry.value.sumOf { it.quantity } }
+            val snapshotByProduct = items.associateBy { it.productId }
+            val alreadyReturned = returnedQuantities(returnDao.getByInvoice(invoiceId))
+
+            val lines = ArrayList<ReturnLine>()
+            for ((productId, qty) in quantitiesByProduct) {
+                if (qty <= EPSILON) continue
+                val snapshot = snapshotByProduct[productId]
+                    ?: throw IllegalStateException("بند غير موجود في الفاتورة")
+                val remaining = (soldByProduct[productId] ?: 0.0) -
+                    (alreadyReturned[productId] ?: 0.0)
+                if (qty > remaining + EPSILON) {
+                    throw IllegalStateException(
+                        "الكمية المرجعة أكبر من القابلة للإرجاع للمنتج: ${snapshot.productName}"
+                    )
+                }
+                lines += ReturnLine(productId, snapshot.productName, qty, snapshot.unitPrice)
+            }
+            require(lines.isNotEmpty()) { "اختر منتجًا واحدًا على الأقل للإرجاع" }
+
+            val total = Math.round(lines.sumOf { it.lineTotal })
+            require(total > 0) { "مبلغ المرتجع صفر" }
+            val now = System.currentTimeMillis()
+
+            // (a) the returns row, with invoice-line snapshots
+            val itemsJson = JSONArray().apply {
+                lines.forEach { line ->
+                    put(JSONObject().apply {
+                        put("productId", line.productId)
+                        put("name", line.name)
+                        put("qty", line.qty)
+                        put("price", line.price)
+                    })
+                }
+            }.toString()
+            val returnId = returnDao.insert(
+                ReturnEntity(
+                    invoiceId = invoiceId,
+                    customerId = invoice.customerId,
+                    total = total,
+                    itemsJson = itemsJson,
+                    createdAt = now
+                )
+            )
+
+            // (b) restore stock (skip products deleted since the sale — their
+            // inventory row is gone via FK cascade and must not be resurrected)
+            for (line in lines) {
+                if (productDao.getById(line.productId) != null) {
+                    val current = inventoryDao.getQuantity(line.productId)
+                    if (current == null) {
+                        inventoryDao.upsert(InventoryEntity(line.productId, line.qty))
+                    } else {
+                        inventoryDao.setQuantity(line.productId, current + line.qty)
+                    }
+                }
+            }
+
+            // (c) ledger credit note for registered customers (walk-ins: none)
+            val customerId = invoice.customerId
+            if (customerId != null) {
+                paymentDao.insert(
+                    PaymentEntity(
+                        customerId = customerId,
+                        invoiceId = invoiceId,
+                        amount = total.toDouble(),
+                        createdAt = now,
+                        note = "مرتجع — فاتورة #${invoice.serial}"
+                    )
+                )
+            }
+            returnId
+        }
     }
 
     /**

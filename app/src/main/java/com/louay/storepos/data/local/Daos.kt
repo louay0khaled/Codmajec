@@ -25,6 +25,9 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE id = :id")
     suspend fun getById(id: Long): ProductEntity?
 
+    @Query("SELECT * FROM products WHERE barcode = :barcode LIMIT 1")
+    suspend fun getByBarcode(barcode: String): ProductEntity?
+
     @Query("SELECT * FROM products ORDER BY id DESC")
     fun observeAll(): Flow<List<ProductEntity>>
 
@@ -37,6 +40,7 @@ interface ProductDao {
     @Query(
         "SELECT p.id AS id, p.name AS name, p.unit AS unit, p.purchasePrice AS purchasePrice, " +
             "p.sellPrice AS sellPrice, p.imagePath AS imagePath, p.createdAt AS createdAt, " +
+            "p.barcode AS barcode, " +
             "COALESCE(i.quantity, 0) AS quantity, " +
             "(SELECT COALESCE(SUM(ii.quantity), 0) FROM invoice_items ii WHERE ii.productId = p.id) AS soldQty " +
             "FROM products p LEFT JOIN inventory i ON i.productId = p.id ORDER BY p.id DESC"
@@ -178,6 +182,27 @@ interface DebtDao {
 
     @Query("SELECT * FROM debts ORDER BY id ASC")
     suspend fun getAllOnce(): List<DebtEntity>
+}
+
+@Dao
+interface ReturnDao {
+    @Insert
+    suspend fun insert(ret: ReturnEntity): Long
+
+    @Insert
+    suspend fun insertAll(returns: List<ReturnEntity>): List<Long>
+
+    @Query("SELECT * FROM returns WHERE invoiceId = :invoiceId ORDER BY id ASC")
+    suspend fun getByInvoice(invoiceId: Long): List<ReturnEntity>
+
+    @Query("SELECT * FROM returns WHERE invoiceId = :invoiceId ORDER BY id DESC")
+    fun observeByInvoice(invoiceId: Long): Flow<List<ReturnEntity>>
+
+    @Query("SELECT * FROM returns ORDER BY id ASC")
+    suspend fun getAllOnce(): List<ReturnEntity>
+
+    @Query("SELECT COALESCE(SUM(total), 0) FROM returns")
+    suspend fun sumAllOnce(): Long
 }
 
 @Dao

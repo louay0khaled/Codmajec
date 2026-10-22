@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +44,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.InvoiceWithItems
+import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.PremiumCard
@@ -65,6 +68,7 @@ class InvoiceViewModel(
 ) : ViewModel() {
 
     val data = MutableStateFlow<InvoiceWithItems?>(null)
+    val returns = MutableStateFlow<List<ReturnEntity>>(emptyList())
     val storeName = MutableStateFlow("")
     val storePhone = MutableStateFlow("")
 
@@ -74,6 +78,9 @@ class InvoiceViewModel(
             val session = sessionRepository.session.first()
             storeName.value = session.storeName
             storePhone.value = session.ownerPhone
+        }
+        viewModelScope.launch {
+            salesRepository.observeReturnsByInvoice(invoiceId).collect { returns.value = it }
         }
     }
 
@@ -88,7 +95,8 @@ class InvoiceViewModel(
 fun InvoiceScreen(
     container: AppContainer,
     invoiceId: Long,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onRefund: (Long) -> Unit
 ) {
     val viewModel: InvoiceViewModel = viewModel(factory = viewModelFactory {
         initializer {
@@ -103,6 +111,7 @@ fun InvoiceScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<InvoiceWithItems?>(null) }
+    val returns by viewModel.returns.collectAsStateWithLifecycle()
     var pdfFile by remember { mutableStateOf<File?>(null) }
     val liveStoreName by viewModel.storeName.collectAsStateWithLifecycle()
     val liveStorePhone by viewModel.storePhone.collectAsStateWithLifecycle()
@@ -198,9 +207,66 @@ fun InvoiceScreen(
                 }
             }
 
-            // Actions: print / share PDF / WhatsApp summary
+            // Refunds recorded against this invoice + net amounts
+            if (returns.isNotEmpty()) {
+                val returnsTotal = returns.sumOf { it.total }
+                PremiumCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("المرتجعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        returns.forEach { ret ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    Numbers.formatDateTime(ret.createdAt),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    Numbers.money(ret.total.toDouble()) + " ل.س",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            parseReturnItems(ret.itemsJson).forEach { line ->
+                                Text(
+                                    "‏${line.name} × ${Numbers.qty(line.qty)} — ${Numbers.money(line.lineTotal)} ل.س",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("صافي المجموع بعد المرتجعات", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                Numbers.money(invoice.total - returnsTotal.toDouble()) + " ل.س",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("صافي المدفوع", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                Numbers.money((invoice.paid - returnsTotal.toDouble()).coerceAtLeast(0.0)) + " ل.س",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Actions: refund / print / share PDF / WhatsApp summary
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
+                    TextButton(
+                        onClick = { onRefund(invoiceId) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Undo, contentDescription = null)
+                        Spacer(Modifier.padding(horizontal = 6.dp))
+                        Text("إرجاع منتجات")
+                    }
                     TextButton(
                         onClick = {
                             // Print renders live at the printer's own paper size (no A4 copy).

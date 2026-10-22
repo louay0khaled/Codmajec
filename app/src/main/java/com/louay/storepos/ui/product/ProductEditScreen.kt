@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -54,12 +55,14 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class ProductEditViewModel(
@@ -71,6 +74,10 @@ class ProductEditViewModel(
         val product = storeRepository.getProduct(productId) ?: return null
         return product to storeRepository.stockOf(productId)
     }
+
+    /** The product that already owns [code], for the soft duplicate warning. */
+    suspend fun productByBarcode(code: String): ProductEntity? =
+        storeRepository.getByBarcode(code)
 
     suspend fun saveNew(product: ProductEntity, quantity: Double): Long =
         storeRepository.addProduct(product, quantity)
@@ -99,6 +106,9 @@ fun ProductEditScreen(
 
     var existing by remember { mutableStateOf<ProductEntity?>(null) }
     var name by remember { mutableStateOf("") }
+    var barcode by remember { mutableStateOf("") }
+    var barcodeOwnerName by remember { mutableStateOf<String?>(null) }
+    var showBarcodeScanner by remember { mutableStateOf(false) }
     var unit by remember { mutableStateOf(Units.PIECE) }
     var quantityText by remember { mutableStateOf("") }
     var purchaseText by remember { mutableStateOf("") }
@@ -113,6 +123,7 @@ fun ProductEditScreen(
             viewModel.load(productId)?.let { (product, stock) ->
                 existing = product
                 name = product.name
+                barcode = product.barcode ?: ""
                 unit = product.unit
                 quantityText = Numbers.qty(stock)
                 purchaseText = Numbers.qty(product.purchasePrice)
@@ -139,6 +150,19 @@ fun ProductEditScreen(
         if (uri != null) {
             container.imageStore.importFromGallery(uri)?.let { imagePath = it }
         }
+    }
+
+    // Soft duplicate-barcode warning (never blocks saving): scans resolve to the
+    // first product owning the code, so the owner is warned before it happens.
+    LaunchedEffect(barcode) {
+        val code = barcode.trim()
+        if (code.isBlank()) {
+            barcodeOwnerName = null
+            return@LaunchedEffect
+        }
+        delay(400)
+        val owner = runCatching { viewModel.productByBarcode(code) }.getOrNull()
+        barcodeOwnerName = if (owner != null && owner.id != (productId ?: -1L)) owner.name else null
     }
 
     val purchase = Numbers.parseDecimal(purchaseText)
@@ -196,6 +220,38 @@ fun ProductEditScreen(
             onValueChange = { name = it; error = null },
             label = "اسم المنتج"
         )
+
+        // Barcode: typed (keyboards/HID scanners) or scanned with the camera.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PremiumTextField(
+                value = barcode,
+                onValueChange = { barcode = it; error = null },
+                label = "الباركود (اختياري)",
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { showBarcodeScanner = true }) {
+                Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text("مسح")
+            }
+        }
+        barcodeOwnerName?.let { ownerName ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.WarningAmber, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text(
+                    "تنبيه: هذا الباركود مسجّل للمنتج «$ownerName». يمكنك الحفظ، لكن المسح عند البيع سيجد المنتج الأول المسجّل بهذا الرمز.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PremiumTextField(
@@ -285,7 +341,8 @@ fun ProductEditScreen(
                             viewModel.saveExisting(
                                 base.copy(
                                     name = name.trim(), unit = unit,
-                                    purchasePrice = purchase, sellPrice = sell, imagePath = imagePath
+                                    purchasePrice = purchase, sellPrice = sell, imagePath = imagePath,
+                                    barcode = barcode.trim().ifBlank { null }
                                 ),
                                 qty
                             )
@@ -293,7 +350,8 @@ fun ProductEditScreen(
                             viewModel.saveNew(
                                 ProductEntity(
                                     name = name.trim(), unit = unit,
-                                    purchasePrice = purchase, sellPrice = sell, imagePath = imagePath
+                                    purchasePrice = purchase, sellPrice = sell, imagePath = imagePath,
+                                    barcode = barcode.trim().ifBlank { null }
                                 ),
                                 qty
                             )
@@ -316,6 +374,14 @@ fun ProductEditScreen(
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            continuous = false,
+            onCode = { code -> barcode = code },
+            onDismiss = { showBarcodeScanner = false }
+        )
     }
 
     if (showDeleteConfirm) {

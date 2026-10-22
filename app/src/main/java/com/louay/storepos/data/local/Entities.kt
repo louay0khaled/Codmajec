@@ -35,7 +35,9 @@ data class ProductEntity(
     val purchasePrice: Double,
     val sellPrice: Double,
     val imagePath: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** EAN/UPC code scanned at the till (v1.5); null when the product has none. */
+    val barcode: String? = null
 )
 
 @Entity(
@@ -125,6 +127,22 @@ data class SettingEntity(
     val value: String
 )
 
+/**
+ * One refund event against an existing invoice (v1.5, DB v2 — table #9).
+ * [itemsJson] is an org.json array of {productId, name, qty, price} snapshots taken
+ * from the invoice lines, so a return stays readable even if the product is later
+ * edited or deleted. [total] is whole Syrian pounds (rounded at write time).
+ */
+@Entity(tableName = "returns")
+data class ReturnEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val invoiceId: Long,
+    val customerId: Long? = null,
+    val total: Long,
+    val itemsJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 /** Product joined with its live stock quantity and total sold quantity. */
 data class ProductWithStock(
     val id: Long,
@@ -134,6 +152,7 @@ data class ProductWithStock(
     val sellPrice: Double,
     val imagePath: String?,
     val createdAt: Long,
+    val barcode: String? = null,
     val quantity: Double,
     val soldQty: Double
 )

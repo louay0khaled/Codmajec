@@ -76,6 +76,7 @@ import com.louay.storepos.ui.customers.CustomersScreen
 import com.louay.storepos.ui.dashboard.DashboardScreen
 import com.louay.storepos.ui.inventory.InventoryScreen
 import com.louay.storepos.ui.invoice.InvoiceScreen
+import com.louay.storepos.ui.invoice.ReturnScreen
 import com.louay.storepos.ui.pos.PosScreen
 import com.louay.storepos.ui.product.ProductEditScreen
 import com.louay.storepos.ui.sales.SalesScreen
@@ -94,10 +95,12 @@ object Routes {
     const val PRODUCT_EDIT = "product_edit/{productId}"
     const val CUSTOMER_DETAIL = "customer/{customerId}"
     const val INVOICE = "invoice/{invoiceId}"
+    const val REFUND = "return/{invoiceId}"
 
     fun productEdit(productId: Long = -1L) = "product_edit/$productId"
     fun customerDetail(customerId: Long) = "customer/$customerId"
     fun invoice(invoiceId: Long) = "invoice/$invoiceId"
+    fun refund(invoiceId: Long) = "return/$invoiceId"
 }
 
 /** The 6 main sections living behind the drawer (POS is home). */
@@ -392,7 +395,20 @@ private fun AppNavHost(
             InvoiceScreen(
                 container = container,
                 invoiceId = invoiceId,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onRefund = { id -> navController.navigate(Routes.refund(id)) }
+            )
+        }
+        composable(
+            Routes.REFUND,
+            arguments = listOf(navArgument("invoiceId") { type = NavType.LongType })
+        ) { entry ->
+            val invoiceId = entry.arguments?.getLong("invoiceId") ?: 0L
+            ReturnScreen(
+                container = container,
+                invoiceId = invoiceId,
+                onBack = { navController.popBackStack() },
+                onDone = { navController.popBackStack() }
             )
         }
     }

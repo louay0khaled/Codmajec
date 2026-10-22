@@ -1,0 +1,300 @@
+package com.louay.storepos.ui.invoice
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.InvoiceWithItems
+import com.louay.storepos.data.local.ReturnEntity
+import com.louay.storepos.data.local.Units
+import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.returnedQuantities
+import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+class ReturnViewModel(
+    private val invoiceId: Long,
+    private val salesRepository: SalesRepository
+) : ViewModel() {
+
+    val data = MutableStateFlow<InvoiceWithItems?>(null)
+    val returns = MutableStateFlow<List<ReturnEntity>>(emptyList())
+
+    init {
+        viewModelScope.launch {
+            data.value = salesRepository.loadInvoice(invoiceId)
+            returns.value = salesRepository.loadReturns(invoiceId)
+        }
+    }
+
+    fun confirm(selections: Map<Long, Double>, onResult: (Result<Long>) -> Unit) {
+        viewModelScope.launch {
+            onResult(runCatching { salesRepository.processReturn(invoiceId, selections) })
+        }
+    }
+}
+
+/**
+ * Refund flow for one invoice: per line, sold / already-returned / still-returnable,
+ * steppers bounded by the remainder, live refund total. Confirming runs the atomic
+ * repository transaction (returns row + stock back + ledger credit note).
+ */
+@Composable
+fun ReturnScreen(
+    container: AppContainer,
+    invoiceId: Long,
+    onBack: () -> Unit,
+    onDone: () -> Unit
+) {
+    val viewModel: ReturnViewModel = viewModel(factory = viewModelFactory {
+        initializer { ReturnViewModel(invoiceId, container.salesRepository) }
+    })
+    val context = LocalContext.current
+    val data by viewModel.data.collectAsStateWithLifecycle()
+    val returns by viewModel.returns.collectAsStateWithLifecycle()
+    var selections by remember { mutableStateOf<Map<Long, Double>>(emptyMap()) }
+    var busy by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+            }
+            Text("إرجاع منتجات", style = MaterialTheme.typography.titleLarge)
+        }
+
+        val invoiceData = data
+        if (invoiceData == null) {
+            EmptyState(
+                icon = Icons.Filled.ReceiptLong,
+                title = "الفاتورة غير موجودة",
+                hint = "تعذر تحميل هذه الفاتورة.",
+                modifier = Modifier.weight(1f)
+            )
+            return@Column
+        }
+
+        val invoice = invoiceData.invoice
+        // Sold / already-returned per product, merged defensively by productId.
+        val alreadyReturned = remember(returns) { returnedQuantities(returns) }
+        val lines = remember(invoiceData, alreadyReturned) {
+            invoiceData.items.groupBy { it.productId }.map { (productId, group) ->
+                val first = group.first()
+                val sold = group.sumOf { it.quantity }
+                val returned = alreadyReturned[productId] ?: 0.0
+                ReturnableLine(
+                    productId = productId,
+                    name = first.productName,
+                    unit = first.unit,
+                    unitPrice = first.unitPrice,
+                    sold = sold,
+                    returned = returned
+                )
+            }
+        }
+        val refundRaw = lines.sumOf { line -> (selections[line.productId] ?: 0.0) * line.unitPrice }
+        // Matches the repository's stored total (whole pounds) so screen and ledger agree.
+        val refundTotal = Math.round(refundRaw)
+
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "فاتورة ${invoice.serial} — ${invoice.customerName}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                if (invoice.customerId != null) {
+                    "اختر كمية الإرجاع لكل منتج. ستعود الكميات إلى المخزون وسيُخفَّض رصيد الزبون المستحق بقيمة المرتجع."
+                } else {
+                    "اختر كمية الإرجاع لكل منتج. ستعود الكميات إلى المخزون."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (lines.all { it.remaining <= 0.0 }) {
+                EmptyState(
+                    icon = Icons.Filled.Undo,
+                    title = "لا بنود قابلة للإرجاع",
+                    hint = "كل بنود هذه الفاتورة أُرجعت مسبقًا بالكامل.",
+                    modifier = Modifier.fillMaxWidth().height(220.dp)
+                )
+            } else {
+                lines.forEach { line ->
+                    val selected = selections[line.productId] ?: 0.0
+                    val step = if (line.unit == Units.KILO) 0.5 else 1.0
+                    PremiumCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    line.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    "${Numbers.money(line.unitPrice)} ل.س / ${line.unit}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                "بيعت: ${Numbers.qty(line.sold)} • أُرجع سابقًا: ${Numbers.qty(line.returned)} • " +
+                                    "قابلة للإرجاع: ${Numbers.qty(line.remaining)} ${line.unit}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            val next = (selected - step).coerceAtLeast(0.0)
+                                            selections = selections + (line.productId to next)
+                                        },
+                                        enabled = selected > 0.0,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
+                                    }
+                                    Text(
+                                        Numbers.qty(selected),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val next = (selected + step).coerceAtMost(line.remaining)
+                                            selections = selections + (line.productId to next)
+                                        },
+                                        enabled = selected < line.remaining - 0.0001,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Add, contentDescription = "زيادة")
+                                    }
+                                }
+                                Text(
+                                    "مرتجع: ${Numbers.money(selected * line.unitPrice)} ل.س",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("إجمالي المرتجع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    Numbers.money(refundTotal.toDouble()) + " ل.س",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            GradientButton(
+                text = "تأكيد الإرجاع",
+                icon = Icons.Filled.Undo,
+                enabled = !busy && refundTotal > 0,
+                onClick = {
+                    busy = true
+                    viewModel.confirm(selections) { result ->
+                        busy = false
+                        result
+                            .onSuccess {
+                                Toast.makeText(context, "تم تسجيل المرتجع بنجاح", Toast.LENGTH_SHORT).show()
+                                onDone()
+                            }
+                            .onFailure { e ->
+                                Toast.makeText(
+                                    context,
+                                    "فشل الإرجاع: ${e.message}",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** One invoice line's refund position: what was sold vs what can still come back. */
+private data class ReturnableLine(
+    val productId: Long,
+    val name: String,
+    val unit: String,
+    val unitPrice: Double,
+    val sold: Double,
+    val returned: Double
+) {
+    val remaining: Double get() = (sold - returned).coerceAtLeast(0.0)
+}

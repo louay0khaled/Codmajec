@@ -25,6 +25,10 @@ class StoreRepository(private val db: AppDatabase) {
 
     suspend fun getProduct(id: Long): ProductEntity? = productDao.getById(id)
 
+    /** Exact barcode lookup (POS scan, inventory scan, duplicate-code warning). */
+    suspend fun getByBarcode(barcode: String): ProductEntity? =
+        productDao.getByBarcode(barcode.trim())
+
     /** Creates the product and its linked inventory row atomically. Returns the new product id. */
     suspend fun addProduct(product: ProductEntity, initialQuantity: Double): Long {
         return db.withTransaction {

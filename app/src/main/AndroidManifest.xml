@@ -8,7 +8,12 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
-    <!-- Camera is delegated to the system camera app, so it is optional hardware. -->
+    <!-- In-app barcode scanning (v1.5) uses the camera directly; product photos still
+         go through the system camera app. Runtime permission is requested in Arabic
+         at each scan entry point, and scanning degrades gracefully when denied. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Camera is used for barcode scanning and product photos; still optional hardware. -->
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />

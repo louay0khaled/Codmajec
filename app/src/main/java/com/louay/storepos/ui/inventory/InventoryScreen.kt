@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Sort
@@ -64,6 +65,7 @@ import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
@@ -105,7 +107,13 @@ class InventoryViewModel(
         allProducts, query, unitFilter, lowStockOnly, sort
     ) { all, q, unit, lowOnly, sortBy ->
         var result = all
-        if (q.isNotBlank()) result = result.filter { it.name.contains(q.trim(), ignoreCase = true) }
+        if (q.isNotBlank()) {
+            val qt = q.trim()
+            result = result.filter {
+                it.name.contains(qt, ignoreCase = true) ||
+                    (it.barcode?.contains(qt) == true)
+            }
+        }
         if (unit != null) result = result.filter { it.unit == unit }
         if (lowOnly) result = result.filter { it.quantity < 5.0 }
         result = when (sortBy) {
@@ -138,6 +146,7 @@ fun InventoryScreen(
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
     var sortMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -146,8 +155,13 @@ fun InventoryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { viewModel.query.value = it },
-                placeholder = { Text("ابحث باسم المنتج…") },
+                placeholder = { Text("ابحث باسم المنتج أو الباركود…") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { showScanner = true }) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = "مسح باركود")
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -275,6 +289,14 @@ fun InventoryScreen(
                     .padding(16.dp)
             )
         }
+    }
+
+    if (showScanner) {
+        BarcodeScannerDialog(
+            continuous = false,
+            onCode = { code -> viewModel.query.value = code },
+            onDismiss = { showScanner = false }
+        )
     }
 }
 

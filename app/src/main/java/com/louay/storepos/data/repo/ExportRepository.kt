@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.PaymentModes
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.XlsxCell
@@ -168,7 +169,29 @@ class ExportRepository(
             },
             columnWidths = listOf(16.0, 32.0, 12.0, 12.0, 15.0, 15.0)
         )
-        return listOf(salesSheet, itemsSheet)
+        return listOf(salesSheet, itemsSheet, returnsSheet(invoices))
+    }
+
+    /** المرتجعات sheet: one row per refund event, items summarized from its snapshots. */
+    private suspend fun returnsSheet(invoices: List<InvoiceEntity>): XlsxSheet {
+        val returns = db.returnDao().getAllOnce()
+        val invoiceById = invoices.associateBy { it.id }
+        return XlsxSheet(
+            name = "المرتجعات",
+            headers = listOf("التاريخ", "الفاتورة", "الزبون", "الإجمالي", "البنود المرجعة"),
+            rows = returns.map { ret ->
+                val summary = parseReturnItems(ret.itemsJson)
+                    .joinToString("، ") { line -> "${line.name} × ${Numbers.qty(line.qty)}" }
+                listOf(
+                    XlsxCell.Text(Numbers.formatDateTime(ret.createdAt)),
+                    XlsxCell.Text(invoiceById[ret.invoiceId]?.serial ?: "—"),
+                    XlsxCell.Text(invoiceById[ret.invoiceId]?.customerName ?: "—"),
+                    XlsxCell.Num(ret.total.toDouble(), XlsxNumFormat.MONEY),
+                    XlsxCell.Text(summary)
+                )
+            },
+            columnWidths = listOf(24.0, 16.0, 28.0, 15.0, 60.0)
+        )
     }
 
     /**
@@ -188,6 +211,7 @@ class ExportRepository(
         val customers = db.customerDao().getAllOnce()
         val invoices = db.invoiceDao().getAllOnce()
         val payments = db.paymentDao().getAllOnce()
+        val returnsTotal = db.returnDao().sumAllOnce()
 
         val stockById = inventory.associate { it.productId to it.quantity }
         val stockValue = products.sumOf { product ->
@@ -216,6 +240,11 @@ class ExportRepository(
                 row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
                 row("إجمالي الفواتير", XlsxCell.Num(invoices.size.toDouble())),
                 row("إجمالي المبيعات (ل.س)", XlsxCell.Num(invoices.sumOf { it.total }, XlsxNumFormat.MONEY)),
+                row("إجمالي المرتجعات (ل.س)", XlsxCell.Num(returnsTotal.toDouble(), XlsxNumFormat.MONEY)),
+                row(
+                    "صافي المبيعات (ل.س)",
+                    XlsxCell.Num(invoices.sumOf { it.total } - returnsTotal.toDouble(), XlsxNumFormat.MONEY)
+                ),
                 row("إجمالي المدفوعات (ل.س)", XlsxCell.Num(payments.sumOf { it.amount }, XlsxNumFormat.MONEY)),
                 row("الديون المستحقة الحالية (ل.س)", XlsxCell.Num(outstanding, XlsxNumFormat.MONEY))
             ),

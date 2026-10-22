@@ -2,11 +2,13 @@ package com.louay.storepos.data.backup
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.CustomerEntity
@@ -16,6 +18,7 @@ import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.InvoiceItemEntity
 import com.louay.storepos.data.local.PaymentEntity
 import com.louay.storepos.data.local.ProductEntity
+import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.util.Numbers
 import java.io.File
@@ -38,7 +41,7 @@ class BackupRepository(
     suspend fun buildBackupJson(): String {
         val root = JSONObject()
         root.put("app", "StorePOS")
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
 
         root.put("products", JSONArray().apply {
@@ -48,6 +51,7 @@ class BackupRepository(
                     put("purchasePrice", p.purchasePrice); put("sellPrice", p.sellPrice)
                     put("imageFile", p.imagePath?.let { File(it).name } ?: JSONObject.NULL)
                     put("createdAt", p.createdAt)
+                    put("barcode", p.barcode ?: JSONObject.NULL)
                 })
             }
         })
@@ -104,6 +108,16 @@ class BackupRepository(
                 })
             }
         })
+        root.put("returns", JSONArray().apply {
+            db.returnDao().getAllOnce().forEach { r ->
+                put(JSONObject().apply {
+                    put("id", r.id); put("invoiceId", r.invoiceId)
+                    put("customerId", r.customerId ?: JSONObject.NULL)
+                    put("total", r.total); put("itemsJson", r.itemsJson)
+                    put("createdAt", r.createdAt)
+                })
+            }
+        })
         root.put("settings", JSONArray().apply {
             db.settingDao().getAllOnce().forEach { s ->
                 put(JSONObject().apply { put("key", s.key); put("value", s.value) })
@@ -120,6 +134,29 @@ class BackupRepository(
         }
         root.put("images", images)
         return root.toString(2)
+    }
+
+    /**
+     * Writes the standard backup JSON into cacheDir/shared/ so it can be sent through
+     * the system share sheet (Telegram «الرسائل المحفوظة», Google Drive…) — the app
+     * itself still holds no INTERNET permission; the user's chosen app does the sending.
+     */
+    suspend fun createShareBackupFile(): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val file = File(dir, "backup_${Numbers.todayFileStamp()}.json")
+        file.writeText(buildBackupJson(), Charsets.UTF_8)
+        file
+    }
+
+    /** ACTION_SEND intent for a backup file (FileProvider URI, JSON MIME type). */
+    fun shareIntent(file: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
 
     /** Writes the backup JSON into Downloads/StorePOS and returns a user-facing location label. */
@@ -192,7 +229,11 @@ class BackupRepository(
                         purchasePrice = o.getDouble("purchasePrice"),
                         sellPrice = o.getDouble("sellPrice"),
                         imagePath = imageFile?.let { restoredPaths[it] },
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        // Backups from app ≤1.4 have no barcode key — restore as none.
+                        barcode = if (o.has("barcode") && !o.isNull("barcode")) {
+                            o.getString("barcode").ifBlank { null }
+                        } else null
                     )
                 }
                 if (products.isNotEmpty()) db.productDao().insertAll(products)
@@ -282,6 +323,21 @@ class BackupRepository(
                     )
                 }
                 if (debts.isNotEmpty()) db.debtDao().insertAll(debts)
+            }
+            root.optJSONArray("returns")?.let { arr ->
+                val returns = ArrayList<ReturnEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    returns += ReturnEntity(
+                        id = o.getLong("id"),
+                        invoiceId = o.getLong("invoiceId"),
+                        customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
+                        total = o.getLong("total"),
+                        itemsJson = o.getString("itemsJson"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                }
+                if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
             }
         }
     }

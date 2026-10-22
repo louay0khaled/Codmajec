@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -67,11 +68,14 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
     val themeMode by container.settingsRepository.themeMode
         .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+    val lastCloudBackupAt by container.settingsRepository.lastCloudBackupAt
+        .collectAsStateWithLifecycle(initialValue = 0L)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
     var exportingAll by remember { mutableStateOf(false) }
+    var sendingCloudBackup by remember { mutableStateOf(false) }
 
     var storeName by remember { mutableStateOf("") }
     var ownerPhone by remember { mutableStateOf("") }
@@ -255,6 +259,83 @@ fun SettingsScreen(container: AppContainer) {
                             Spacer(Modifier.padding(horizontal = 4.dp))
                             Text("استيراد نسخة")
                         }
+                    }
+                }
+            }
+
+            // ---- النسخة الاحتياطية السحابية (بالمشاركة) ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "النسخة الاحتياطية السحابية",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "النسخة تبقى عندك: أرسلها إلى تيليجرامك «الرسائل المحفوظة» أو Google Drive؛ " +
+                            "التطبيق نفسه لا يتصل بالإنترنت أبدًا. وعند الحاجة للاستعادة: نزّل الملف على " +
+                            "الجهاز ثم اختر «استيراد نسخة» من بطاقة النسخ الاحتياطي أعلاه.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (lastCloudBackupAt <= 0L) {
+                        Text(
+                            "آخر إرسال: لم تُرسَل بعد",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else {
+                        Text(
+                            "آخر إرسال: ${Numbers.formatDateTime(lastCloudBackupAt)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val ageMs = System.currentTimeMillis() - lastCloudBackupAt
+                        if (ageMs > 7L * 24 * 60 * 60 * 1000) {
+                            Text(
+                                "مرّ أكثر من 7 أيام على آخر نسخة سحابية — أرسل نسخة جديدة الآن.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = com.louay.storepos.ui.theme.AccentAmber
+                            )
+                        }
+                    }
+                    if (sendingCloudBackup) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else {
+                        GradientButton(
+                            text = "إرسال نسخة احتياطية",
+                            icon = Icons.Filled.CloudUpload,
+                            onClick = {
+                                sendingCloudBackup = true
+                                scope.launch {
+                                    runCatching {
+                                        val file = container.backupRepository.createShareBackupFile()
+                                        container.settingsRepository.setLastCloudBackupAt(
+                                            System.currentTimeMillis()
+                                        )
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                container.backupRepository.shareIntent(file),
+                                                "إرسال النسخة الاحتياطية إلى…"
+                                            )
+                                        )
+                                    }.onFailure {
+                                        snackbar.showSnackbar("فشل تجهيز النسخة: ${it.message}")
+                                    }
+                                    sendingCloudBackup = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }

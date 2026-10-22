@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -53,7 +54,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -82,6 +88,7 @@ import com.louay.storepos.data.repo.CartLine
 import com.louay.storepos.data.repo.InsufficientStockException
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
@@ -129,7 +136,13 @@ class PosViewModel(
     /** Live-filtered product grid (filtering lives here, not in composition). */
     val visibleProducts: StateFlow<List<ProductWithStock>> = combine(products, query) { all, q ->
         if (q.isBlank()) all
-        else all.filter { it.name.contains(q.trim(), ignoreCase = true) }
+        else {
+            val needle = q.trim()
+            all.filter {
+                it.name.contains(needle, ignoreCase = true) ||
+                    (it.barcode != null && it.barcode == needle)
+            }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val cart = MutableStateFlow<List<CartLine>>(emptyList())
@@ -228,6 +241,32 @@ fun PosScreen(
     var sheetOpen by remember { mutableStateOf(false) }
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
 
+    // Continuous barcode scanning: decoded codes merge into the cart exactly like
+    // tile taps (same step + stock cap), with a beep per accepted code.
+    val context = LocalContext.current
+    var showScanner by remember { mutableStateOf(false) }
+    var scanFeedback by remember { mutableStateOf<String?>(null) }
+    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }
+    DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
+
+    fun onScanned(code: String) {
+        val product = allProducts.firstOrNull { it.barcode != null && it.barcode == code }
+        if (product == null) {
+            scanFeedback = "منتج غير معروف: $code"
+            Toast.makeText(context, "منتج غير معروف", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val step = viewModel.stepFor(product.unit)
+        val inCart = viewModel.quantityInCart(product.id)
+        if (inCart + step <= product.quantity + 0.0001) {
+            viewModel.addOne(product)
+            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            scanFeedback = "أُضيف: ${product.name} — بالسلة ${Numbers.qty(inCart + step)} ${product.unit}"
+        } else {
+            scanFeedback = "الكمية المتاحة من «${product.name}» لا تكفي"
+        }
+    }
+
     // Checkout state (hoisted so it survives the sheet opening/closing)
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var paymentMode by remember { mutableStateOf(PaymentModes.FULL) }
@@ -244,18 +283,34 @@ fun PosScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // Sticky live search
-            OutlinedTextField(
-                value = query,
-                onValueChange = { viewModel.query.value = it },
-                placeholder = { Text("ابحث عن منتج…") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+            // Sticky live search + continuous-scan entry point. USB/Bluetooth HID
+            // scanners type straight into this field (barcode matches exactly).
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { viewModel.query.value = it },
+                    placeholder = { Text("ابحث عن منتج أو امسح باركود…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                FilledTonalButton(
+                    onClick = { scanFeedback = null; showScanner = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.height(56.dp)
+                ) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.size(6.dp))
+                    Text("مسح")
+                }
+            }
 
             when {
                 allProducts.isEmpty() -> EmptyState(
@@ -360,6 +415,15 @@ fun PosScreen(
             dismissButton = {
                 TextButton(onClick = { qtyEditProduct = null }) { Text("إلغاء") }
             }
+        )
+    }
+
+    if (showScanner) {
+        BarcodeScannerDialog(
+            continuous = true,
+            feedback = scanFeedback,
+            onCode = { code -> onScanned(code) },
+            onDismiss = { showScanner = false; scanFeedback = null }
         )
     }
 
