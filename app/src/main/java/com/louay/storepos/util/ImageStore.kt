@@ -3,6 +3,8 @@ package com.louay.storepos.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.LruCache
 import androidx.core.content.FileProvider
@@ -16,6 +18,10 @@ import java.io.FileOutputStream
  * v1.1 smoothness: every image is downscaled AT SAVE TIME to a max dimension of 1024px and
  * re-encoded as JPEG q85, so files stay small, decoding is cheap, and backups stay light.
  * Display decoding goes through a small in-memory LruCache so lists never re-decode while scrolling.
+ *
+ * v1.7: product photos picked/captured in the product form go through the 3:4
+ * cropper instead (EXIF-normalized decode → crop → [saveCropped] at ≤900×1200,
+ * ≤~250KB). The legacy adopt/import paths remain for fallback use.
  */
 class ImageStore(private val context: Context) {
 
@@ -56,6 +62,121 @@ class ImageStore(private val context: Context) {
         if (path.isNullOrBlank()) return
         runCatching { File(path).delete() }
         evictFromCache(path)
+    }
+
+    // ------------------------------------------------------------------
+    // v1.7 crop pipeline: forced 3:4 product photos.
+    //
+    // The v1.6 pipeline decoded camera/gallery images RAW — BitmapFactory
+    // ignores EXIF, so portrait shots from the system camera (stored rotated
+    // with an EXIF orientation tag) could land sideways. The crop flow below
+    // decodes WITH EXIF normalization, hands the bitmap to the cropper, and
+    // saves the confirmed crop through [saveCropped].
+    // ------------------------------------------------------------------
+
+    /** Decodes a finished camera capture for the cropper: EXIF-normalized, ≤2048px. */
+    fun decodeCameraForCrop(captureFile: File): Bitmap? {
+        if (!captureFile.exists() || captureFile.length() == 0L) return null
+        val orientation = runCatching {
+            ExifInterface(captureFile.absolutePath)
+                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val bitmap = decodeSampledFile(captureFile, CROP_SOURCE_MAX) ?: return null
+        return applyOrientation(bitmap, orientation)
+    }
+
+    /** Decodes a gallery image for the cropper: EXIF-normalized, ≤2048px. */
+    fun decodeGalleryForCrop(uri: Uri): Bitmap? {
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream)
+                    .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            }
+        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        } ?: return null
+        val oriented = applyOrientation(bitmap, orientation)
+        return downscaleTo(oriented, CROP_SOURCE_MAX)
+    }
+
+    /**
+     * Saves a confirmed 3:4 crop into products/: downscaled to at most
+     * 900×1200 and JPEG-encoded at q80, stepping down to q70/q60 until the
+     * file is ≤ ~250KB (a final q60 write happens regardless — a slightly
+     * larger file beats losing the photo). Returns the absolute path.
+     */
+    fun saveCropped(bitmap: Bitmap): String? {
+        val dest = File(productsDir, "img_${System.currentTimeMillis()}.jpg")
+        val scaled = downscaleTo(bitmap, CROPPED_MAX_WIDTH, CROPPED_MAX_HEIGHT)
+        val ok = runCatching {
+            var bytes: ByteArray? = null
+            for (quality in listOf(80, 70, 60)) {
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                bytes = out.toByteArray()
+                if (bytes.size <= TARGET_MAX_BYTES) break
+            }
+            FileOutputStream(dest).use { it.write(bytes ?: ByteArray(0)) }
+            dest.length() > 0
+        }.getOrDefault(false)
+        if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
+        return if (ok) dest.absolutePath else null
+    }
+
+    private fun decodeSampledFile(file: File, maxDimension: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val largest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (largest / sample > maxDimension) sample *= 2
+        return BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+    }
+
+    /** Scales [bitmap] down so its largest side is ≤ [maxDimension] (no-op if already small). */
+    private fun downscaleTo(bitmap: Bitmap, maxDimension: Int): Bitmap =
+        downscaleTo(bitmap, maxDimension, maxDimension)
+
+    private fun downscaleTo(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
+        if (bitmap.width <= maxWidth && bitmap.height <= maxHeight) return bitmap
+        val ratio = minOf(
+            maxWidth.toFloat() / bitmap.width,
+            maxHeight.toFloat() / bitmap.height
+        )
+        val scaled = Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * ratio).toInt().coerceAtLeast(1),
+            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+        if (scaled !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+        return scaled
+    }
+
+    /** Applies an EXIF orientation (rotations + flips) — returns a new bitmap when transformed. */
+    private fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f); matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f); matrix.postScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        if (rotated !== bitmap && !bitmap.isRecycled) bitmap.recycle()
+        return rotated
     }
 
     private fun authority(): String = "${context.packageName}.fileprovider"
@@ -107,6 +228,14 @@ class ImageStore(private val context: Context) {
     companion object {
         private const val MAX_DIMENSION = 1024
         private const val JPEG_QUALITY = 85
+
+        // v1.7 crop pipeline bounds: source decoded at ≤2048px for editing,
+        // crops saved at ≤900×1200 (exact 3:4) targeting ≤250KB per image so
+        // Base64-embedded backups (format v4) stay reasonable.
+        private const val CROP_SOURCE_MAX = 2048
+        private const val CROPPED_MAX_WIDTH = 900
+        private const val CROPPED_MAX_HEIGHT = 1200
+        private const val TARGET_MAX_BYTES = 250 * 1024
 
         /**
          * ~32MB bitmap cache keyed by path + requested size + file mtime,

@@ -100,6 +100,8 @@ fun ReturnScreen(
     val paymentsTotal by viewModel.paymentsTotal.collectAsStateWithLifecycle()
     var selections by remember { mutableStateOf<Map<StockLineKey, Double>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
+    // v1.7: the line whose quantity number was tapped (manual entry dialog).
+    var qtyEditLine by remember { mutableStateOf<ReturnableLine?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -224,11 +226,11 @@ fun ReturnScreen(
                                     ) {
                                         Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
                                     }
-                                    Text(
-                                        Numbers.qty(selected),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    com.louay.storepos.ui.components.TappableQuantityText(
+                                        quantity = selected,
+                                        unit = line.unit,
+                                        onClick = { qtyEditLine = line },
+                                        style = MaterialTheme.typography.titleMedium
                                     )
                                     IconButton(
                                         onClick = {
@@ -347,6 +349,22 @@ fun ReturnScreen(
             )
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    // Manual quantity entry (v1.7): the SHARED dialog — clamped to the line's
+    // returnable remainder, exactly like the stepper's + cap.
+    qtyEditLine?.let { line ->
+        com.louay.storepos.ui.components.QuantityEditorDialog(
+            initial = selections[line.key] ?: 0.0,
+            unit = line.unit,
+            maxQuantity = line.remaining,
+            decimal = line.unit == Units.KILO,
+            onDismiss = { qtyEditLine = null },
+            onConfirm = { qty ->
+                selections = selections + (line.key to qty)
+                qtyEditLine = null
+            }
+        )
     }
 }
 

@@ -19,6 +19,13 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 /**
+ * Visual theme family (v1.7). Orthogonal to [ThemeMode]: the mode decides
+ * light/dark, the theme decides palette, shapes and surface treatments.
+ * TEAL_CLASSIC is the v1.6 look and the default for existing installs.
+ */
+enum class AppTheme { TEAL_CLASSIC, GLASS_PRO, APPLE_CLEAN, DARK_CHARCOAL }
+
+/**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
  * chosen by the owner, the roll width in dots, and the two behavior toggles.
  * [mac] null = no printer configured — thermal printing stays unavailable.
@@ -43,6 +50,8 @@ class SettingsRepository(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_THEME = stringPreferencesKey("app_theme")
+        val THEME_CHOSEN = booleanPreferencesKey("theme_chosen")
         val LAST_CLOUD_BACKUP_AT = longPreferencesKey("last_cloud_backup_at")
         val LOW_STOCK_THRESHOLD = doublePreferencesKey("low_stock_threshold")
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
@@ -69,6 +78,30 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.THEME_MODE] = mode.name }
     }
 
+    /** Chosen visual theme (v1.7); absent = TEAL_CLASSIC (the pre-1.7 look). */
+    val appTheme: Flow<AppTheme> = context.settingsDataStore.data.map { prefs ->
+        runCatching { AppTheme.valueOf(prefs[Keys.APP_THEME] ?: "") }
+            .getOrDefault(AppTheme.TEAL_CLASSIC)
+    }
+
+    /** True once the owner has seen the first-launch theme picker (or skipped it). */
+    val themeChosen: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.THEME_CHOSEN] ?: false
+    }
+
+    /** Applies a theme immediately and marks the picker as done. */
+    suspend fun setAppTheme(theme: AppTheme) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.APP_THEME] = theme.name
+            prefs[Keys.THEME_CHOSEN] = true
+        }
+    }
+
+    /** Dismisses the first-launch picker without changing the current theme. */
+    suspend fun markThemeChosen() {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.THEME_CHOSEN] = true }
+    }
+
     /** When the owner last sent a backup to their own cloud (Telegram/Drive) — 0 = never. */
     val lastCloudBackupAt: Flow<Long> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.LAST_CLOUD_BACKUP_AT] ?: 0L
@@ -78,7 +111,7 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.LAST_CLOUD_BACKUP_AT] = epochMs }
     }
 
-    /** Low-stock alert threshold for the low-stock center + drawer badge (v1.6). */
+    /** Low-stock alert threshold for the dashboard's low-stock section (v1.6; section relocated in v1.7). */
     val lowStockThreshold: Flow<Double> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.LOW_STOCK_THRESHOLD] ?: DEFAULT_LOW_STOCK_THRESHOLD
     }

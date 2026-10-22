@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,7 +20,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -74,6 +77,7 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StatusBadge
+import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -170,6 +174,8 @@ fun InventoryScreen(
     var sortMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
+    // Entrance animation memory (v1.7): product keys that already animated once.
+    val seenProductKeys = remember { mutableSetOf<Any>() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -322,8 +328,15 @@ fun InventoryScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(products, key = { it.id }, contentType = { "product_card" }) { product ->
-                    ProductGridCard(product) { onEditProduct(product.id) }
+                itemsIndexed(
+                    products,
+                    key = { _, p -> p.id },
+                    contentType = { _, _ -> "product_card" }
+                ) { index, product ->
+                    ProductGridCard(
+                        product,
+                        modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
+                    ) { onEditProduct(product.id) }
                 }
             }
             else -> LazyColumn(
@@ -331,8 +344,15 @@ fun InventoryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(products, key = { it.id }, contentType = { "product_row" }) { product ->
-                    ProductListRow(product) { onEditProduct(product.id) }
+                itemsIndexed(
+                    products,
+                    key = { _, p -> p.id },
+                    contentType = { _, _ -> "product_row" }
+                ) { index, product ->
+                    ProductListRow(
+                        product,
+                        modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
+                    ) { onEditProduct(product.id) }
                 }
             }
         }
@@ -359,14 +379,18 @@ fun InventoryScreen(
 }
 
 @Composable
-private fun ProductGridCard(product: ProductWithStock, onClick: () -> Unit) {
-    PremiumCard(onClick = onClick) {
+private fun ProductGridCard(
+    product: ProductWithStock,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    PremiumCard(modifier = modifier, onClick = onClick) {
         Column {
             ProductImage(
                 path = product.imagePath,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(105.dp)
+                    .aspectRatio(3f / 4f)
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
@@ -406,8 +430,12 @@ private fun ProductGridCard(product: ProductWithStock, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ProductListRow(product: ProductWithStock, onClick: () -> Unit) {
-    PremiumCard(onClick = onClick) {
+private fun ProductListRow(
+    product: ProductWithStock,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    PremiumCard(modifier = modifier, onClick = onClick) {
         Row(
             Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -415,7 +443,7 @@ private fun ProductListRow(product: ProductWithStock, onClick: () -> Unit) {
             ProductImage(
                 path = product.imagePath,
                 modifier = Modifier
-                    .width(64.dp)
+                    .width(48.dp)
                     .height(64.dp)
                     .clip(RoundedCornerShape(14.dp)),
                 placeholderIcon = Icons.Filled.Image

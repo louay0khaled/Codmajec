@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,6 +94,7 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.util.ThermalPrinter
+import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
@@ -101,7 +102,10 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StockChip
+import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.ui.theme.LocalAppTheme
+import com.louay.storepos.ui.theme.glassFallbackColor
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.CancellationException
@@ -318,6 +322,14 @@ fun PosScreen(
 
     var sheetOpen by remember { mutableStateOf(false) }
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
+    // Entrance animation memory (v1.7): tile keys that already animated once.
+    val seenTileKeys = remember { mutableSetOf<Any>() }
+    // Frosted sheet surface in the glass theme (v1.7).
+    val sheetContainerColor = if (LocalAppTheme.current == AppTheme.GLASS_PRO) {
+        glassFallbackColor()
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
     var pickerProduct by remember { mutableStateOf<ProductWithStock?>(null) }
 
     // Continuous barcode scanning: decoded codes merge into the cart exactly like
@@ -461,11 +473,16 @@ fun PosScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(products, key = { it.id }, contentType = { "pos_tile" }) { product ->
+                    itemsIndexed(
+                        products,
+                        key = { _, p -> p.id },
+                        contentType = { _, _ -> "pos_tile" }
+                    ) { index, product ->
                         val inCartQty = cartQtyByProduct[product.id] ?: 0.0
                         PosTile(
                             product = product,
                             inCartQty = inCartQty,
+                            modifier = Modifier.entranceRise(product.id, index, seenTileKeys),
                             onTap = {
                                 if (product.hasVariants) {
                                     pickerProduct = product
@@ -504,49 +521,19 @@ fun PosScreen(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
     }
 
-    // Precise quantity entry (e.g. 2.75 kg) — tap the quantity on a tile stepper.
+    // Precise quantity entry (e.g. 2.75 kg) — tap the quantity on a tile
+    // stepper. v1.7: the SHARED QuantityEditorDialog (same component as the
+    // returns screen); it clamps to live stock exactly like the stepper caps.
     qtyEditProduct?.let { product ->
-        var qtyText by remember(product.id) {
-            mutableStateOf(Numbers.qty(viewModel.quantityInCart(product.id)))
-        }
-        var qtyError by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
-            onDismissRequest = { qtyEditProduct = null },
-            title = { Text(product.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "المتاح في المخزون: ${Numbers.qty(product.quantity)} ${product.unit}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    PremiumTextField(
-                        value = qtyText,
-                        onValueChange = { qtyText = Numbers.sanitizeDecimal(it); qtyError = null },
-                        label = "الكمية (${product.unit})",
-                        keyboardType = KeyboardType.Decimal
-                    )
-                    qtyError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val qty = Numbers.parseDecimal(qtyText)
-                    when {
-                        qty < 0.0 -> qtyError = "كمية غير صحيحة"
-                        qty > product.quantity + 0.0001 ->
-                            qtyError = "لا يمكن بيع أكثر من المتوفر (${Numbers.qty(product.quantity)})"
-                        else -> {
-                            viewModel.setQuantity(product, null, qty)
-                            qtyEditProduct = null
-                        }
-                    }
-                }) { Text("حفظ") }
-            },
-            dismissButton = {
-                TextButton(onClick = { qtyEditProduct = null }) { Text("إلغاء") }
+        com.louay.storepos.ui.components.QuantityEditorDialog(
+            initial = viewModel.quantityInCart(product.id),
+            unit = product.unit,
+            maxQuantity = product.quantity,
+            decimal = product.unit == Units.KILO,
+            onDismiss = { qtyEditProduct = null },
+            onConfirm = { qty ->
+                viewModel.setQuantity(product, null, qty)
+                qtyEditProduct = null
             }
         )
     }
@@ -567,7 +554,8 @@ fun PosScreen(
         val productVariants = variantsByProduct[product.id].orEmpty()
         ModalBottomSheet(
             onDismissRequest = { pickerProduct = null },
-            sheetState = sheetState
+            sheetState = sheetState,
+            containerColor = sheetContainerColor
         ) {
             Column(
                 modifier = Modifier
@@ -643,7 +631,8 @@ fun PosScreen(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { sheetOpen = false },
-            sheetState = sheetState
+            sheetState = sheetState,
+            containerColor = sheetContainerColor
         ) {
             CheckoutSheetContent(
                 cart = cart,
@@ -730,11 +719,13 @@ private fun PosTile(
     onTap: () -> Unit,
     onPlus: () -> Unit,
     onMinus: () -> Unit,
-    onQtyTap: () -> Unit
+    onQtyTap: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val inCart = inCartQty > 0.0
     Card(
         onClick = onTap,
+        modifier = modifier,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -748,7 +739,7 @@ private fun PosTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f),
+                    .aspectRatio(3f / 4f),
                 contentAlignment = Alignment.Center
             ) {
                 if (product.imagePath.isNullOrBlank()) {
@@ -835,15 +826,11 @@ private fun PosTile(
                     IconButton(onClick = onMinus, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
                     }
-                    Text(
-                        "${Numbers.qty(inCartQty)} ${product.unit}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onQtyTap)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    com.louay.storepos.ui.components.TappableQuantityText(
+                        quantity = inCartQty,
+                        unit = product.unit,
+                        onClick = onQtyTap,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     IconButton(onClick = onPlus, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Filled.Add, contentDescription = "زيادة")

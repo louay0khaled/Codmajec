@@ -52,7 +52,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.ThemeMode
+import com.louay.storepos.ui.theme.ThemeOptionCard
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.rememberAppVersionName
@@ -76,6 +78,8 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
     val themeMode by container.settingsRepository.themeMode
         .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+    val appTheme by container.settingsRepository.appTheme
+        .collectAsStateWithLifecycle(initialValue = AppTheme.TEAL_CLASSIC)
     val lastCloudBackupAt by container.settingsRepository.lastCloudBackupAt
         .collectAsStateWithLifecycle(initialValue = 0L)
     val scope = rememberCoroutineScope()
@@ -232,6 +236,29 @@ fun SettingsScreen(container: AppContainer) {
                             )
                             Text(label, style = MaterialTheme.typography.bodyLarge)
                         }
+                    }
+                }
+            }
+
+            // ---- الثيمات (v1.7) ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("الثيمات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "اختر مظهر التطبيق — يُطبَّق فورًا دون إعادة تشغيل.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AppTheme.entries.forEach { theme ->
+                        ThemeOptionCard(
+                            theme = theme,
+                            selected = appTheme == theme,
+                            onSelect = {
+                                scope.launch { container.settingsRepository.setAppTheme(theme) }
+                            },
+                            compact = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }

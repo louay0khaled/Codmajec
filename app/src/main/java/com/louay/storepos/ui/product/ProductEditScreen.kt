@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,8 +70,10 @@ import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One editable variant row in the product form (v1.6). Numeric fields are kept
@@ -235,22 +238,45 @@ fun ProductEditScreen(
 
     LaunchedEffect(productId) { viewModel.init(productId) }
 
-    // Camera: system app writes into our FileProvider file; we then adopt it into products/.
+    // Camera/gallery (v1.7): every new photo routes through the forced-3:4
+    // cropper. The source is decoded EXIF-normalized first (the old pipeline
+    // decoded raw, so portrait camera shots could land sideways); if decoding
+    // for the cropper fails, we fall back to the legacy adopt/import path.
     var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var cropBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
         val capture = pendingCapture
-        if (success && capture != null) {
-            container.imageStore.adoptCameraCapture(capture)?.let { form.imagePath = it }
-        }
         pendingCapture = null
+        if (success && capture != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    container.imageStore.decodeCameraForCrop(capture)
+                }
+                if (bmp != null) {
+                    capture.delete()
+                    cropBitmap = bmp
+                } else {
+                    container.imageStore.adoptCameraCapture(capture)?.let { form.imagePath = it }
+                }
+            }
+        }
     }
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            container.imageStore.importFromGallery(uri)?.let { form.imagePath = it }
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    container.imageStore.decodeGalleryForCrop(uri)
+                }
+                if (bmp != null) {
+                    cropBitmap = bmp
+                } else {
+                    container.imageStore.importFromGallery(uri)?.let { form.imagePath = it }
+                }
+            }
         }
     }
 
@@ -288,12 +314,13 @@ fun ProductEditScreen(
             )
         }
 
-        // Photo picker
+        // Photo picker — preview shows the stored 3:4 frame (v1.7).
         ProductImage(
             path = form.imagePath,
             modifier = Modifier
-                .fillMaxWidth()
-                .height(170.dp)
+                .align(Alignment.CenterHorizontally)
+                .fillMaxWidth(0.62f)
+                .aspectRatio(3f / 4f)
                 .clip(RoundedCornerShape(18.dp)),
             placeholderIcon = Icons.Filled.Image
         )
@@ -625,6 +652,24 @@ fun ProductEditScreen(
             continuous = false,
             onCode = { code -> form.barcode = code },
             onDismiss = { showBarcodeScanner = false }
+        )
+    }
+
+    // Forced-3:4 crop step (v1.7): confirming saves the crop through
+    // ImageStore.saveCropped (≤900×1200, ≤~250KB) and links it to the form.
+    cropBitmap?.let { source ->
+        com.louay.storepos.ui.components.ImageCropDialog(
+            bitmap = source,
+            onConfirm = { cropped ->
+                cropBitmap = null
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) {
+                        container.imageStore.saveCropped(cropped)
+                    }
+                    if (path != null) form.imagePath = path
+                }
+            },
+            onDismiss = { cropBitmap = null }
         )
     }
 

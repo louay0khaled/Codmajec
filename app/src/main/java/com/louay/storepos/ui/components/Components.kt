@@ -1,5 +1,7 @@
 package com.louay.storepos.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -45,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +58,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.theme.AccentAmber
+import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.PrimaryTeal
@@ -63,11 +68,16 @@ import com.louay.storepos.ui.theme.PrimaryTealDeep
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Design v2 card: surface color, 18dp radius, 1dp hairline outline, NO elevation.
- * Only hero elements (drawer header, POS checkout) may use elevation/gradient.
+ * Design v2/v3 card: surface color, 1dp hairline outline. Radius/elevation
+ * follow the theme family (v1.7): 18dp + flat in TEAL_CLASSIC/DARK_CHARCOAL,
+ * 20dp + a whisper of elevation (1dp, Apple-flat) in GLASS_PRO/APPLE_CLEAN.
+ * Cards deliberately stay opaque even in GLASS_PRO — only bars, sheets, the
+ * drawer and hero headers sample the backdrop blur (per-card blur nodes would
+ * tax scrolling for no visible gain).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,10 +86,12 @@ fun PremiumCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    val appleStyle = LocalAppTheme.current == AppTheme.GLASS_PRO ||
+        LocalAppTheme.current == AppTheme.APPLE_CLEAN
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val elevation = CardDefaults.cardElevation(defaultElevation = if (appleStyle) 1.dp else 0.dp)
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(if (appleStyle) 20.dp else 18.dp)
     if (onClick != null) {
         Card(
             modifier = modifier, shape = shape, colors = colors, elevation = elevation,
@@ -110,7 +122,12 @@ fun rememberAppVersionName(fallback: String = "1.3"): String {
     }
 }
 
-/** Full-width solid primary button (14dp radius, 52dp height). */
+/**
+ * Full-width solid primary button (52dp height). Radius follows the theme
+ * (v1.7): 14dp in TEAL_CLASSIC/DARK_CHARCOAL, a full Apple pill in
+ * GLASS_PRO/APPLE_CLEAN. Press feedback is color-only in every theme
+ * (Material's tonal shift) — no scale or shadow jumps, per the design study.
+ */
 @Composable
 fun GradientButton(
     text: String,
@@ -119,11 +136,13 @@ fun GradientButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
+    val pill = LocalAppTheme.current == AppTheme.GLASS_PRO ||
+        LocalAppTheme.current == AppTheme.APPLE_CLEAN
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = if (pill) RoundedCornerShape(50) else RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -340,6 +359,31 @@ fun ProductImage(
                 modifier = Modifier.size(30.dp)
             )
         }
+    }
+}
+
+/**
+ * Apple-grade entrance (v1.7): fade + a 24dp rise, 600ms ease-out, staggered
+ * ~30ms per index. Fires ONCE per [itemKey] per screen (tracked by the
+ * caller-owned [seen] set), never on scroll-back or recomposition, and only
+ * for the first ~12 items so long grids (POS!) stay instant-feeling.
+ */
+@Composable
+fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modifier {
+    val firstComposition = remember(itemKey) { !seen.contains(itemKey) }
+    if (!firstComposition || index >= 12) {
+        if (firstComposition) seen += itemKey
+        return this
+    }
+    val progress = remember(itemKey) { Animatable(0f) }
+    LaunchedEffect(itemKey) {
+        seen += itemKey
+        if (index > 0) delay(index * 30L)
+        progress.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+    }
+    return this.graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * 24.dp.toPx()
     }
 }
 

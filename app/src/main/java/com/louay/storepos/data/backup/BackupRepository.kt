@@ -36,6 +36,14 @@ import org.json.JSONObject
  * Format version 3 (app v1.6) adds categories, product_variants, the product
  * category link and invoice-item variant snapshots; import stays backward
  * compatible with v1/v2 files (absent keys decode as empty/null).
+ *
+ * Format version 4 (app v1.7): each product now carries its photo INLINE as
+ * `imageData` (Base64 NO_WRAP of the stored JPEG) instead of the old shared
+ * top-level "images" map — one copy of the bytes, traveling with its product
+ * through every export path (Downloads, share-sheet, cloud share, all built
+ * on [buildBackupJson]). Backups therefore grow by the images' size; that is
+ * intended (photos are ≤ ~250KB each since v1.7). Import still honors the
+ * legacy "images" map so v1–v3 files restore exactly as before.
  * Uses org.json only; no serialization library.
  */
 class BackupRepository(
@@ -46,7 +54,7 @@ class BackupRepository(
     suspend fun buildBackupJson(): String {
         val root = JSONObject()
         root.put("app", "StorePOS")
-        root.put("version", 3)
+        root.put("version", 4)
         root.put("exportedAt", System.currentTimeMillis())
 
         root.put("categories", JSONArray().apply {
@@ -62,6 +70,15 @@ class BackupRepository(
                     put("id", p.id); put("name", p.name); put("unit", p.unit)
                     put("purchasePrice", p.purchasePrice); put("sellPrice", p.sellPrice)
                     put("imageFile", p.imagePath?.let { File(it).name } ?: JSONObject.NULL)
+                    // v4: the photo itself, inline (Base64 NO_WRAP) when the
+                    // file exists — the restore writes these exact bytes back.
+                    val imageData = p.imagePath?.let { path ->
+                        val file = File(path)
+                        if (file.exists()) {
+                            Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
+                        } else null
+                    }
+                    put("imageData", imageData ?: JSONObject.NULL)
                     put("createdAt", p.createdAt)
                     put("barcode", p.barcode ?: JSONObject.NULL)
                     put("categoryId", p.categoryId ?: JSONObject.NULL)
@@ -150,15 +167,8 @@ class BackupRepository(
             }
         })
 
-        // Images keyed by plain file name so they can be re-homed on any device.
-        val images = JSONObject()
-        db.productDao().getAllOnce().mapNotNull { it.imagePath }.distinct().forEach { path ->
-            val file = File(path)
-            if (file.exists()) {
-                images.put(file.name, Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
-            }
-        }
-        root.put("images", images)
+        // v4: no top-level "images" map anymore — photos travel inline per
+        // product (see `imageData` above), so the bytes exist exactly once.
         return root.toString(2)
     }
 
@@ -225,6 +235,9 @@ class BackupRepository(
         // Restore images first so product rows can point at real local paths.
         val productsDir = File(context.filesDir, "products").apply { mkdirs() }
         val restoredPaths = HashMap<String, String>()
+        // v4: names → paths for photos written from inline `imageData` during
+        // THIS import (kept separate from the legacy map so the two never mix).
+        val embeddedImagePaths = HashMap<String, String>()
         val images = root.optJSONObject("images") ?: JSONObject()
         val imageNames = images.keys()
         while (imageNames.hasNext()) {
@@ -261,13 +274,20 @@ class BackupRepository(
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
                     val imageFile = if (o.isNull("imageFile")) null else o.getString("imageFile")
+                    // v4: the photo embedded inline in the file wins; v1–v3
+                    // backups (no imageData key) use the legacy name map.
+                    val embeddedImage =
+                        if (o.has("imageData") && !o.isNull("imageData")) o.getString("imageData") else null
+                    val restoredImagePath = embeddedImage?.let {
+                        restoreEmbeddedImage(productsDir, it, imageFile, embeddedImagePaths)
+                    } ?: imageFile?.let { restoredPaths[it] }
                     products += ProductEntity(
                         id = o.getLong("id"),
                         name = o.getString("name"),
                         unit = o.getString("unit"),
                         purchasePrice = o.getDouble("purchasePrice"),
                         sellPrice = o.getDouble("sellPrice"),
-                        imagePath = imageFile?.let { restoredPaths[it] },
+                        imagePath = restoredImagePath,
                         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                         // Backups from app ≤1.4 have no barcode key — restore as none.
                         barcode = if (o.has("barcode") && !o.isNull("barcode")) {
@@ -410,5 +430,43 @@ class BackupRepository(
                 if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
             }
         }
+    }
+
+    /**
+     * Writes one v4 inline photo ([base64]) into the products dir, returning
+     * its absolute path. The recorded file name is kept when free; if a stale
+     * file already owns it, a `_1`, `_2`… suffix keeps the restore lossless
+     * (nothing is silently overwritten). A name already written during THIS
+     * import (two products sharing one photo) is reused via [registry].
+     * Round-trip guarantee: the bytes written are exactly the bytes the
+     * exporter read from the source file.
+     */
+    private fun restoreEmbeddedImage(
+        productsDir: File,
+        base64: String,
+        recordedName: String?,
+        registry: MutableMap<String, String>
+    ): String? {
+        val bytes = runCatching { Base64.decode(base64, Base64.NO_WRAP) }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) return null
+        val name = recordedName?.let { File(it).name }?.takeIf { it.isNotBlank() }
+            ?: "img_restored_${System.nanoTime()}.jpg"
+        registry[name]?.let { return it }
+        var candidate = File(productsDir, name)
+        if (candidate.exists()) {
+            val stem = name.substringBeforeLast('.')
+            val ext = name.substringAfterLast('.', "jpg")
+            var n = 1
+            while (candidate.exists()) {
+                candidate = File(productsDir, "${stem}_$n.$ext")
+                n++
+            }
+        }
+        val written = runCatching {
+            candidate.writeBytes(bytes)
+            candidate.absolutePath
+        }.getOrNull()
+        if (written != null) registry[name] = written
+        return written
     }
 }
