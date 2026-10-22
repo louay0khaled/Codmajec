@@ -241,7 +241,10 @@ private fun MainShell(container: AppContainer) {
         gesturesEnabled = onSection,
         drawerContent = {
             ModalDrawerSheet(
-                containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
+                // Material3 names this `drawerContainerColor` (NOT `containerColor`
+                // like Scaffold/TopAppBar) — the wrong name failed overload
+                // resolution for the whole call in v1.7's first CI runs.
+                drawerContainerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
                 modifier = if (glass) {
                     Modifier.glassSurface(RoundedCornerShape(16.dp))
                 } else {
