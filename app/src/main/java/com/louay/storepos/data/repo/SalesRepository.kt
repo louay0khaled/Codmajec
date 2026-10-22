@@ -17,6 +17,7 @@ import com.louay.storepos.data.local.PeriodFigures
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.TopProductRow
+import com.louay.storepos.util.DataChangeBus
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -114,7 +115,13 @@ fun returnedQuantities(returns: List<ReturnEntity>): Map<StockLineKey, Double> {
 }
 
 /** Invoices, payments and debts — the money side of the store. */
-class SalesRepository(private val db: AppDatabase) {
+class SalesRepository(
+    private val db: AppDatabase,
+    private val dataChangeBus: DataChangeBus? = null
+) {
+
+    /** v1.10: every successful mutation pings the auto-backup trigger. */
+    private fun changed() = dataChangeBus?.ping()
 
     private val invoiceDao = db.invoiceDao()
     private val itemDao = db.invoiceItemDao()
@@ -364,7 +371,7 @@ class SalesRepository(private val db: AppDatabase) {
                 )
             }
             returnId
-        }
+        }.also { changed() }
     }
 
     /**
@@ -477,7 +484,7 @@ class SalesRepository(private val db: AppDatabase) {
                 }
             }
             invoiceId
-        }
+        }.also { changed() }
     }
 
     /** Records a debt-settlement payment ("تسديد دفعة") for a customer. */
@@ -486,6 +493,7 @@ class SalesRepository(private val db: AppDatabase) {
         paymentDao.insert(
             PaymentEntity(customerId = customerId, invoiceId = null, amount = amount, note = "تسديد دفعة")
         )
+        changed()
     }
 
     /** Must only be called inside a transaction: reads and bumps the invoice counter in `settings`. */

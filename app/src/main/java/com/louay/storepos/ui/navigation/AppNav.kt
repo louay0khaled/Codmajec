@@ -73,7 +73,14 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
+import com.louay.storepos.ui.components.LocalAnimationsEnabled
+import com.louay.storepos.ui.components.LocalSoundEffects
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.rememberAppVersionName
@@ -158,6 +165,8 @@ fun AppRoot(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = false)
     val securityEnabled by container.settingsRepository.securityEnabled
         .collectAsStateWithLifecycle(initialValue = false)
+    val animationsEnabled by container.settingsRepository.animationsEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
     val unlockedInProcess by container.sessionRepository.unlockedInProcess
         .collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -171,7 +180,13 @@ fun AppRoot(container: AppContainer) {
 
     Box(Modifier.fillMaxSize()) {
         GlassBackdrop(state = hazeState, modifier = Modifier.fillMaxSize())
-        CompositionLocalProvider(LocalHazeState provides hazeState) {
+        CompositionLocalProvider(
+            LocalHazeState provides hazeState,
+            // v1.10: the shared motion/sound system roots here — wrappers
+            // app-wide read the owner's masters + the sound sink from these.
+            LocalAnimationsEnabled provides animationsEnabled,
+            LocalSoundEffects provides { event -> container.soundManager.play(event) }
+        ) {
             when {
                 current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -309,8 +324,19 @@ private fun MainShell(container: AppContainer) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                val sounds = LocalSoundEffects.current
                 SECTIONS.forEach { item ->
                     val selected = currentRoute == item.route
+                    // v1.10: the selected chip springs to full size (state
+                    // transition), and navigation taps play the CLICK sound.
+                    val chipScale by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0.9f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "drawerChip"
+                    )
                     NavigationDrawerItem(
                         icon = {
                             // Icon chip: filled primary when selected, soft container otherwise.
@@ -327,7 +353,8 @@ private fun MainShell(container: AppContainer) {
                                 Icon(
                                     item.icon,
                                     contentDescription = null,
-                                    modifier = Modifier.size(19.dp),
+                                    modifier = Modifier.size(19.dp)
+                                        .graphicsLayer { scaleX = chipScale; scaleY = chipScale },
                                     tint = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -336,6 +363,7 @@ private fun MainShell(container: AppContainer) {
                         label = { Text(item.label) },
                         selected = selected,
                         onClick = {
+                            sounds(com.louay.storepos.util.SoundEvent.CLICK)
                             scope.launch { drawerState.close() }
                             navController.navigateToSection(item.route)
                         },
@@ -370,13 +398,13 @@ private fun MainShell(container: AppContainer) {
                             Modifier
                         },
                         navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            AnimatedIconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(Icons.Filled.Menu, contentDescription = "القائمة")
                             }
                         },
                         actions = {
                             if (section.route != Routes.CALCULATOR) {
-                                IconButton(
+                                AnimatedIconButton(
                                     onClick = { navController.navigateToSection(Routes.CALCULATOR) }
                                 ) {
                                     Icon(Icons.Filled.Calculate, contentDescription = "الآلة الحاسبة")

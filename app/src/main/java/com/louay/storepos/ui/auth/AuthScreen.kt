@@ -106,6 +106,7 @@ fun AuthScreen(container: AppContainer) {
     ) { result ->
         promptInFlight = false
         if (result.resultCode == Activity.RESULT_OK) {
+            container.soundManager.play(com.louay.storepos.util.SoundEvent.UNLOCK)
             scope.launch { sessionRepository.unlock() }
         } else {
             result.data?.getStringExtra(BiometricPromptActivity.EXTRA_ERROR_MESSAGE)
@@ -240,7 +241,9 @@ fun AuthScreen(container: AppContainer) {
                             onClick = {
                                 if (current.pin.isNotEmpty() && enteredPin != current.pin) {
                                     error = "رمز PIN غير صحيح"
+                                    container.soundManager.play(com.louay.storepos.util.SoundEvent.ERROR)
                                 } else {
+                                    container.soundManager.play(com.louay.storepos.util.SoundEvent.UNLOCK)
                                     scope.launch { sessionRepository.unlock() }
                                 }
                             },

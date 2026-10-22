@@ -73,7 +73,18 @@ class SettingsRepository(private val context: Context) {
         val PRINTER_DRAWER = booleanPreferencesKey("printer_drawer")
         val SECURITY_ENABLED = booleanPreferencesKey("security_enabled")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        // v1.10 — automatic backup (SAF folder) + sound/animation masters.
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val AUTO_BACKUP_TREE_URI = stringPreferencesKey("auto_backup_tree_uri")
+        val AUTO_BACKUP_FOLDER_NAME = stringPreferencesKey("auto_backup_folder_name")
+        val AUTO_BACKUP_LAST_AT = longPreferencesKey("auto_backup_last_at")
+        val AUTO_BACKUP_STATUS = intPreferencesKey("auto_backup_status")
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
     }
+
+    /** Per-event sound variant key (v1.10): variant index, or -1 = «بدون صوت». */
+    private fun soundVariantKey(eventName: String) = intPreferencesKey("sound_variant_$eventName")
 
     companion object {
         /** The threshold the stock chips have always used (LOW below 5) — the default. */
@@ -195,6 +206,92 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.BIOMETRIC_ENABLED] = enabled }
+    }
+
+    // ------------------------------------------------------------------
+    // v1.10 — automatic backup (owner: «حفظ تلقائي عند أي تعديل»)
+    // ------------------------------------------------------------------
+
+    /** Auto-backup master switch — ON by default; the internal copy is always refreshed. */
+    val autoBackupEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_BACKUP_ENABLED] ?: true
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.AUTO_BACKUP_ENABLED] = enabled }
+    }
+
+    /** Persisted SAF tree URI of the owner's chosen folder; "" = none chosen. */
+    val autoBackupTreeUri: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_BACKUP_TREE_URI] ?: ""
+    }
+
+    /** Display name of the chosen folder (captured at pick time); "" = none. */
+    val autoBackupFolderName: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_BACKUP_FOLDER_NAME] ?: ""
+    }
+
+    suspend fun setAutoBackupFolder(treeUri: String, folderName: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_TREE_URI] = treeUri
+            prefs[Keys.AUTO_BACKUP_FOLDER_NAME] = folderName
+        }
+    }
+
+    /** When the last auto-backup write VERIFIED successfully — 0 = never. */
+    val lastAutoBackupAt: Flow<Long> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_BACKUP_LAST_AT] ?: 0L
+    }
+
+    /**
+     * Destination status of the last auto-backup attempt:
+     * 0 = internal copy only (no folder chosen / feature never ran),
+     * 1 = folder copy written + verified, 2 = folder problem (needs re-pick).
+     */
+    val autoBackupStatus: Flow<Int> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_BACKUP_STATUS] ?: 0
+    }
+
+    suspend fun setAutoBackupResult(atMs: Long, status: Int) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_LAST_AT] = atMs
+            prefs[Keys.AUTO_BACKUP_STATUS] = status
+        }
+    }
+
+    suspend fun setAutoBackupStatus(status: Int) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.AUTO_BACKUP_STATUS] = status }
+    }
+
+    // ------------------------------------------------------------------
+    // v1.10 — sounds & motion masters + per-event variants
+    // ------------------------------------------------------------------
+
+    /** Master sound switch (default ON); per-event variants live under it. */
+    val soundEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.SOUND_ENABLED] ?: true
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.SOUND_ENABLED] = enabled }
+    }
+
+    /** Master animation switch (default ON) — the calm/accessibility mode. */
+    val animationsEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ANIMATIONS_ENABLED] ?: true
+    }
+
+    suspend fun setAnimationsEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.ANIMATIONS_ENABLED] = enabled }
+    }
+
+    /** Chosen variant for one sound event; -1 = «بدون صوت», absent = 0 (first variant). */
+    fun soundVariant(eventName: String): Flow<Int> = context.settingsDataStore.data.map { prefs ->
+        prefs[soundVariantKey(eventName)] ?: 0
+    }
+
+    suspend fun setSoundVariant(eventName: String, variant: Int) {
+        context.settingsDataStore.edit { prefs -> prefs[soundVariantKey(eventName)] = variant }
     }
 
     suspend fun setThermalPrinter(settings: ThermalPrinterSettings) {

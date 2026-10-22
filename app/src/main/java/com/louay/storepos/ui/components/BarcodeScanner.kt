@@ -70,6 +70,7 @@ fun BarcodeScannerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val sounds = LocalSoundEffects.current
     var granted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -131,6 +132,10 @@ fun BarcodeScannerDialog(
                         ScannerView(
                             continuous = continuous,
                             onBarcode = { code ->
+                                // v1.10: the accepted decode beeps here —
+                                // the single choke point both modes share
+                                // (deduplicated upstream in continuous mode).
+                                sounds(com.louay.storepos.util.SoundEvent.SCAN)
                                 onCode(code)
                                 if (!continuous) onDismiss()
                             }

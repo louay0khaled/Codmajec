@@ -1,6 +1,7 @@
 package com.louay.storepos
 
 import android.app.Application
+import com.louay.storepos.data.backup.AutoBackupManager
 import com.louay.storepos.data.backup.BackupRepository
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.repo.ExportRepository
@@ -9,20 +10,39 @@ import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.util.CrashTrap
+import com.louay.storepos.util.DataChangeBus
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.InvoicePdfGenerator
+import com.louay.storepos.util.SoundManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 /** Manual dependency container (no Hilt — deliberately simple and transparent). */
 class AppContainer(application: Application) {
     val database: AppDatabase = AppDatabase.get(application)
     val sessionRepository: SessionRepository = SessionRepository(application)
     val settingsRepository: SettingsRepository = SettingsRepository(application)
-    val storeRepository: StoreRepository = StoreRepository(database)
-    val salesRepository: SalesRepository = SalesRepository(database)
+
+    /** v1.10: repositories ping this after every mutation; the auto-backup manager listens. */
+    val dataChangeBus: DataChangeBus = DataChangeBus()
+
+    /** Application-lifetime scope for background systems (auto-backup, sound settings). */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val storeRepository: StoreRepository = StoreRepository(database, dataChangeBus)
+    val salesRepository: SalesRepository = SalesRepository(database, dataChangeBus)
     val backupRepository: BackupRepository = BackupRepository(application, database)
     val exportRepository: ExportRepository = ExportRepository(application, database)
     val imageStore: ImageStore = ImageStore(application)
     val pdfGenerator: InvoicePdfGenerator = InvoicePdfGenerator(application)
+
+    /** v1.10: synthesized operation sounds (SoundPool, fire-and-forget). */
+    val soundManager: SoundManager = SoundManager(application, settingsRepository, appScope)
+
+    /** v1.10: debounced atomic+verified auto-backup (SAF folder + internal copy). */
+    val autoBackupManager: AutoBackupManager =
+        AutoBackupManager(application, backupRepository, settingsRepository, dataChangeBus, appScope)
 }
 
 class StorePosApp : Application() {

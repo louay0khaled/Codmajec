@@ -56,8 +56,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -96,6 +94,7 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.util.ThermalPrinter
+import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
@@ -106,6 +105,8 @@ import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.ui.components.rememberPulseScale
+import androidx.compose.ui.graphics.graphicsLayer
 import com.louay.storepos.ui.theme.glassFallbackColor
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
@@ -345,8 +346,18 @@ fun PosScreen(
     val context = LocalContext.current
     var showScanner by remember { mutableStateOf(false) }
     var scanFeedback by remember { mutableStateOf<String?>(null) }
-    val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }
-    DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
+    // v1.10: ADD_TO_CART fires from ONE place — whenever the cart TOTAL
+    // grows, whichever path added it (tile tap, stepper, scan, variant
+    // picker, quantity editor). The old ToneGenerator beep is retired:
+    // the scanner dialog plays SCAN, this plays the add "pop".
+    var lastCartTotal by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(total) {
+        val previous = lastCartTotal
+        lastCartTotal = total
+        if (previous != null && total > previous) {
+            container.soundManager.play(com.louay.storepos.util.SoundEvent.ADD_TO_CART)
+        }
+    }
 
     fun tryAdd(product: ProductWithStock, variant: ProductVariantEntity?) {
         val step = viewModel.stepFor(product.unit)
@@ -354,7 +365,6 @@ fun PosScreen(
         val available = variant?.quantity ?: product.quantity
         if (inCart + step <= available + 0.0001) {
             viewModel.addOne(product, variant)
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
             val label = variant?.let { "${product.name} — ${it.name}" } ?: product.name
             scanFeedback = "أُضيف: $label — بالسلة ${Numbers.qty(inCart + step)} ${product.unit}"
         } else {
@@ -679,6 +689,10 @@ fun PosScreen(
                                 busy = false
                                 result
                                     .onSuccess { invoiceId ->
+                                        // v1.10: the cash-register sound — the sale is real now.
+                                        container.soundManager.play(
+                                            com.louay.storepos.util.SoundEvent.SALE_COMPLETE
+                                        )
                                         sheetOpen = false
                                         selectedCustomer = null
                                         paidText = ""
@@ -704,6 +718,9 @@ fun PosScreen(
                                         onCheckoutDone(invoiceId)
                                     }
                                     .onFailure { e ->
+                                        container.soundManager.play(
+                                            com.louay.storepos.util.SoundEvent.ERROR
+                                        )
                                         checkoutError = when (e) {
                                             is InsufficientStockException ->
                                                 "الكمية غير كافية في المخزون للمنتج: ${e.productName}"
@@ -813,7 +830,9 @@ private fun PosTile(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onMinus, modifier = Modifier.size(36.dp)) {
+                    AnimatedIconButton(
+                        onClick = onMinus, modifier = Modifier.size(36.dp), playClick = false
+                    ) {
                         Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
                     }
                     com.louay.storepos.ui.components.TappableQuantityText(
@@ -822,7 +841,9 @@ private fun PosTile(
                         onClick = onQtyTap,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    IconButton(onClick = onPlus, modifier = Modifier.size(36.dp)) {
+                    AnimatedIconButton(
+                        onClick = onPlus, modifier = Modifier.size(36.dp), playClick = false
+                    ) {
                         Icon(Icons.Filled.Add, contentDescription = "زيادة")
                     }
                 }
@@ -878,11 +899,14 @@ private fun CartSummaryBar(
                     .padding(horizontal = 22.dp, vertical = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
+                // v1.10: the cart icon pulses whenever the count grows.
+                val cartPulse = rememberPulseScale(itemCount)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.ShoppingCart, contentDescription = null,
                         tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
+                            .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
@@ -968,7 +992,11 @@ private fun CheckoutSheetContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    IconButton(onClick = { onRemoveLine(line) }, modifier = Modifier.size(36.dp)) {
+                    AnimatedIconButton(
+                        onClick = { onRemoveLine(line) },
+                        modifier = Modifier.size(36.dp),
+                        playClick = false
+                    ) {
                         Icon(
                             Icons.Filled.Delete, contentDescription = "حذف من السلة",
                             tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)
@@ -1005,7 +1033,9 @@ private fun CheckoutSheetContent(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { onSelectCustomer(null) }, modifier = Modifier.size(32.dp)) {
+                AnimatedIconButton(
+                    onClick = { onSelectCustomer(null) }, modifier = Modifier.size(32.dp)
+                ) {
                     Icon(Icons.Filled.Close, contentDescription = "إزالة الزبون")
                 }
             }

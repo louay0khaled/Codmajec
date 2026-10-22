@@ -72,7 +72,10 @@ import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.StoreRepository
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BarcodeScannerDialog
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
@@ -189,7 +192,7 @@ fun InventoryScreen(
                 placeholder = { Text("ابحث باسم المنتج أو الباركود…") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
-                    IconButton(onClick = { showScanner = true }) {
+                    AnimatedIconButton(onClick = { showScanner = true }) {
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = "مسح باركود")
                     }
                 },
@@ -263,7 +266,7 @@ fun InventoryScreen(
                 if (exporting) {
                     CircularProgressIndicator(Modifier.size(24.dp))
                 } else {
-                    IconButton(onClick = {
+                    AnimatedIconButton(onClick = {
                         exporting = true
                         scope.launch {
                             runCatching { viewModel.exportInventory() }
@@ -286,7 +289,7 @@ fun InventoryScreen(
                     }
                 }
                 Box {
-                    IconButton(onClick = { sortMenuOpen = true }) {
+                    AnimatedIconButton(onClick = { sortMenuOpen = true }) {
                         Icon(Icons.Filled.Sort, contentDescription = "ترتيب")
                     }
                     DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
@@ -301,7 +304,7 @@ fun InventoryScreen(
                         }
                     }
                 }
-                IconButton(onClick = { viewModel.gridMode.value = !gridMode }) {
+                AnimatedIconButton(onClick = { viewModel.gridMode.value = !gridMode }) {
                     Icon(
                         if (gridMode) Icons.Filled.ViewList else Icons.Filled.GridView,
                         contentDescription = "تبديل العرض"
@@ -377,15 +380,19 @@ fun InventoryScreen(
         // floats over the content, so it survives scrolling, both view modes
         // (grid/list) and any active filter/search state.
         if (allProducts.isNotEmpty()) {
+            // v1.10: the FAB joins the shared press-bounce system.
+            val fabInteraction = remember { MutableInteractionSource() }
             ExtendedFloatingActionButton(
                 onClick = onAddProduct,
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("منتج جديد") },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
+                interactionSource = fabInteraction,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
+                    .animatedPress(fabInteraction, pressedScale = 0.94f)
             )
         }
     }

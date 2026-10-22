@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Restore
@@ -58,6 +59,8 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.ui.theme.ThemeOptionCard
+import androidx.compose.material3.FilterChip
+import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
@@ -94,6 +97,19 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = false)
     val lastCloudBackupAt by container.settingsRepository.lastCloudBackupAt
         .collectAsStateWithLifecycle(initialValue = 0L)
+    // v1.10 — auto-backup + sound/motion settings state.
+    val autoBackupEnabled by container.settingsRepository.autoBackupEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
+    val autoBackupFolderName by container.settingsRepository.autoBackupFolderName
+        .collectAsStateWithLifecycle(initialValue = "")
+    val lastAutoBackupAt by container.settingsRepository.lastAutoBackupAt
+        .collectAsStateWithLifecycle(initialValue = 0L)
+    val autoBackupStatus by container.settingsRepository.autoBackupStatus
+        .collectAsStateWithLifecycle(initialValue = 0)
+    val soundEnabled by container.settingsRepository.soundEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
+    val animationsEnabled by container.settingsRepository.animationsEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -134,6 +150,9 @@ fun SettingsScreen(container: AppContainer) {
             }
             ShopShortcut.update(context, name, bmp)
         }
+        // v1.10: name/logo changes are data changes — the auto-backup
+        // snapshot (which carries the profile + logo) refreshes too.
+        container.dataChangeBus.ping()
     }
     fun pinShopShortcut() {
         val name = session?.storeName.orEmpty()
@@ -184,6 +203,31 @@ fun SettingsScreen(container: AppContainer) {
         if (uri != null) {
             pendingImportUri = uri
             showImportConfirm = true
+        }
+    }
+
+    // v1.10: SAF folder picker for the automatic backup. ONE pick grants a
+    // persistable read/write permission on that folder only — the app
+    // requests NO broad storage permission for this feature.
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    context.contentResolver.takePersistableUriPermission(uri, flags)
+                    val name = androidx.documentfile.provider.DocumentFile
+                        .fromTreeUri(context, uri)?.name ?: "مجلد مختار"
+                    container.settingsRepository.setAutoBackupFolder(uri.toString(), name)
+                    // Produce a first auto-backup in the new folder right away.
+                    container.dataChangeBus.ping()
+                    snackbar.showSnackbar("تم اختيار المجلد — النسخ التلقائية ستُحفظ فيه")
+                }.onFailure {
+                    snackbar.showSnackbar("تعذّر اعتماد هذا المجلد: ${it.message}")
+                }
+            }
         }
     }
 
@@ -538,6 +582,9 @@ fun SettingsScreen(container: AppContainer) {
                             scope.launch {
                                 runCatching { container.backupRepository.exportToDownloads() }
                                     .onSuccess { location ->
+                                        container.soundManager.play(
+                                            com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                        )
                                         snackbar.showSnackbar("تم حفظ النسخة الاحتياطية في $location")
                                     }
                                     .onFailure { snackbar.showSnackbar("فشل التصدير: ${it.message}") }
@@ -553,6 +600,95 @@ fun SettingsScreen(container: AppContainer) {
                             Text("استيراد نسخة")
                         }
                     }
+                }
+            }
+
+            // ---- النسخ الاحتياطي التلقائي (v1.10) ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "النسخ الاحتياطي التلقائي",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "بعد أي تعديل — منتج أو زبون أو فاتورة أو دفعة أو مرتجع أو إعدادات — " +
+                            "يكتب التطبيق نسخة محدّثة بصمت بعد ثوانٍ، دون أن يبطئ عملك. الكتابة " +
+                            "ذرّية ومتحقّق منها: تُكتب أولًا في ملف مؤقت يُقرأ ويُفحص، ولا تحلّ " +
+                            "محلّ النسخة الجيدة إلا بعد نجاح الفحص — نسخة سليمة لا تفسد أبدًا.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("التشغيل التلقائي", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "يُبقي دائمًا آخر نسخة داخل التطبيق، وفي مجلدك إن اخترت واحدًا.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoBackupEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch {
+                                    container.settingsRepository.setAutoBackupEnabled(enabled)
+                                }
+                                if (enabled) container.dataChangeBus.ping()
+                            }
+                        )
+                    }
+                    Text(
+                        if (autoBackupFolderName.isBlank()) {
+                            "المجلد الخارجي: لم يُختر بعد — اختر مجلدًا مرة واحدة ليحفظ التطبيق النسخ فيه."
+                        } else {
+                            "المجلد الخارجي: $autoBackupFolderName"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(onClick = { folderPickerLauncher.launch(null) }) {
+                        Icon(Icons.Filled.Backup, contentDescription = null)
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text(if (autoBackupFolderName.isBlank()) "اختيار مجلد النسخ" else "تغيير المجلد")
+                    }
+                    when {
+                        lastAutoBackupAt <= 0L -> Text(
+                            "آخر نسخة تلقائية: لم تُكتب بعد — ستُكتب بعد أول تعديل.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        autoBackupStatus == 2 -> Text(
+                            "آخر نسخة تلقائية: ${Numbers.formatDateTime(lastAutoBackupAt)} — " +
+                                "تنبيه: المجلد المختار غير متاح (حُذف أو سُحب إذنه)؛ النسخة الداخلية " +
+                                "محدّثة، وأعد اختيار المجلد لاستئناف النسخ الخارجي.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = com.louay.storepos.ui.theme.AccentAmber
+                        )
+                        autoBackupStatus == 1 -> Text(
+                            "آخر نسخة تلقائية: ${Numbers.formatDateTime(lastAutoBackupAt)} — في المجلد المختار.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        else -> Text(
+                            "آخر نسخة تلقائية: ${Numbers.formatDateTime(lastAutoBackupAt)} — داخل التطبيق.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "يحتفظ المجلد بأحدث 10 نسخ تلقائية (بأسماء مؤرّخة) وتُحذف الأقدم تلقائيًا — " +
+                            "ولا يُمسّ أي ملف آخر فيه أبدًا.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -587,7 +723,15 @@ fun SettingsScreen(container: AppContainer) {
                             fontWeight = FontWeight.SemiBold
                         )
                         val ageMs = System.currentTimeMillis() - lastCloudBackupAt
-                        if (ageMs > 7L * 24 * 60 * 60 * 1000) {
+                        // v1.10: the nag respects the AUTOMATIC backup —
+                        // when it is on, healthy (folder verified) and
+                        // recent, the data is already protected off-device
+                        // and there is nothing to nag about.
+                        val autoHealthy = autoBackupEnabled &&
+                            autoBackupStatus == 1 &&
+                            lastAutoBackupAt > 0L &&
+                            System.currentTimeMillis() - lastAutoBackupAt <= 7L * 24 * 60 * 60 * 1000
+                        if (ageMs > 7L * 24 * 60 * 60 * 1000 && !autoHealthy) {
                             Text(
                                 "مرّ أكثر من 7 أيام على آخر نسخة سحابية — أرسل نسخة جديدة الآن.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -621,6 +765,9 @@ fun SettingsScreen(container: AppContainer) {
                                                 "إرسال النسخة الاحتياطية إلى…"
                                             )
                                         )
+                                        container.soundManager.play(
+                                            com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                        )
                                     }.onFailure {
                                         snackbar.showSnackbar("فشل تجهيز النسخة: ${it.message}")
                                     }
@@ -629,6 +776,65 @@ fun SettingsScreen(container: AppContainer) {
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                }
+            }
+
+            // ---- الأصوات والحركات (v1.10) ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "الأصوات والحركات",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "أصوات قصيرة بأسلوب الأصوات الشهيرة (الكاشير عند البيع، العملة عند " +
+                            "التسديد، بيب الماسح) — مُصنّعة داخل التطبيق نفسه، وليست تسجيلات " +
+                            "تجارية. اختر نغمة كل عملية أو أسكتها، وجرّبها قبل الاعتماد.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("أصوات العمليات", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = soundEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch { container.settingsRepository.setSoundEnabled(enabled) }
+                            }
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("حركات الأيقونات والأزرار", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "ارتداد نابض عند الضغط ونبضة سلة الشراء — أوقفها لوضع هادئ تمامًا.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = animationsEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
+                            }
+                        )
+                    }
+                    if (soundEnabled) {
+                        com.louay.storepos.util.SoundEvent.entries.forEach { event ->
+                            SoundEventRow(
+                                container = container,
+                                event = event,
+                                onPickVariant = { variant ->
+                                    scope.launch {
+                                        container.settingsRepository.setSoundVariant(event.name, variant)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -807,6 +1013,7 @@ fun SettingsScreen(container: AppContainer) {
                         enabled = thermal.configured && !testingPrinter,
                         onClick = {
                             testingPrinter = true
+                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
                             scope.launch {
                                 ThermalPrinter.printTest(
                                     context, thermal, session?.storeName ?: "متجري"
@@ -979,7 +1186,15 @@ fun SettingsScreen(container: AppContainer) {
                     if (uri != null) {
                         scope.launch {
                             runCatching { container.backupRepository.importFrom(uri) }
-                                .onSuccess { snackbar.showSnackbar("تم استيراد النسخة الاحتياطية بنجاح") }
+                                .onSuccess {
+                                    container.soundManager.play(
+                                        com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                    )
+                                    // The restored data is itself a change:
+                                    // snapshot it with the auto-backup too.
+                                    container.dataChangeBus.ping()
+                                    snackbar.showSnackbar("تم استيراد النسخة الاحتياطية بنجاح")
+                                }
                                 .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
                         }
                     }
@@ -989,6 +1204,59 @@ fun SettingsScreen(container: AppContainer) {
                 TextButton(onClick = { showImportConfirm = false }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+/**
+ * One sound event's Settings row (v1.10): the Arabic event label, a
+ * preview button for the currently chosen variant, and the variant
+ * chips — «النغمة 1..N» from [com.louay.storepos.util.SoundCatalog] plus
+ * «بدون صوت» (-1). Extracted as its own composable so the per-event
+ * variant flow is collected at a stable call site.
+ */
+@Composable
+private fun SoundEventRow(
+    container: AppContainer,
+    event: com.louay.storepos.util.SoundEvent,
+    onPickVariant: (Int) -> Unit
+) {
+    val chosen by container.settingsRepository.soundVariant(event.name)
+        .collectAsStateWithLifecycle(initialValue = 0)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                event.label,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f)
+            )
+            AnimatedIconButton(
+                onClick = {
+                    container.soundManager.preview(event, if (chosen >= 0) chosen else 0)
+                },
+                playClick = false
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = "تجربة الصوت",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val count = com.louay.storepos.util.SoundCatalog.variantCount(event)
+            for (index in 0 until count) {
+                FilterChip(
+                    selected = chosen == index,
+                    onClick = { onPickVariant(index) },
+                    label = { Text("النغمة ${index + 1}") }
+                )
+            }
+            FilterChip(
+                selected = chosen < 0,
+                onClick = { onPickVariant(-1) },
+                label = { Text("بدون صوت") }
+            )
+        }
     }
 }
 

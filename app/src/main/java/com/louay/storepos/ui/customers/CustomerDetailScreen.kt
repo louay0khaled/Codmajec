@@ -412,6 +412,10 @@ fun CustomerDetailScreen(
                         amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
                         else -> {
                             viewModel.recordPayment(amount)
+                            // v1.10: money received — the coin sound.
+                            container.soundManager.play(
+                                com.louay.storepos.util.SoundEvent.PAYMENT
+                            )
                             showPayDialog = false
                         }
                     }

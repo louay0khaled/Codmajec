@@ -687,6 +687,7 @@ fun ProductEditScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
+                    container.soundManager.play(com.louay.storepos.util.SoundEvent.DELETE)
                     scope.launch {
                         form.existing?.let { viewModel.delete(it) }
                         onDone()

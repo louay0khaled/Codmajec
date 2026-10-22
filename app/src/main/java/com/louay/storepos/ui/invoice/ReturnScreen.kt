@@ -415,10 +415,17 @@ fun ReturnScreen(
                         busy = false
                         result
                             .onSuccess {
+                                // v1.10: a return moves money/credit — the payment sound.
+                                container.soundManager.play(
+                                    com.louay.storepos.util.SoundEvent.PAYMENT
+                                )
                                 Toast.makeText(context, "تم تسجيل المرتجع بنجاح", Toast.LENGTH_SHORT).show()
                                 onDone()
                             }
                             .onFailure { e ->
+                                container.soundManager.play(
+                                    com.louay.storepos.util.SoundEvent.ERROR
+                                )
                                 Toast.makeText(
                                     context,
                                     "فشل الإرجاع: ${e.message}",

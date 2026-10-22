@@ -6,6 +6,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -91,9 +92,13 @@ fun PremiumCard(
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     val shape = RoundedCornerShape(20.dp)
     if (onClick != null) {
+        // v1.10: clickable cards everywhere get the shared bouncy press
+        // scale (Motion.kt) — one adoption point, app-wide coverage.
+        val interaction = remember { MutableInteractionSource() }
         Card(
-            modifier = modifier, shape = shape, colors = colors, elevation = elevation,
-            border = border, onClick = onClick
+            modifier = modifier.animatedPress(interaction, pressedScale = 0.97f),
+            shape = shape, colors = colors, elevation = elevation,
+            border = border, onClick = onClick, interactionSource = interaction
         ) { content() }
     } else {
         Card(
@@ -170,10 +175,13 @@ fun GradientButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
+    // v1.10: the primary button gets the shared bouncy press scale too.
+    val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
+        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,

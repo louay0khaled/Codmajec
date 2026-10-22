@@ -226,6 +226,7 @@ fun CustomersScreen(
             },
             onDelete = editing?.let { customer ->
                 {
+                    container.soundManager.play(com.louay.storepos.util.SoundEvent.DELETE)
                     viewModel.delete(customer)
                     showDialog = false
                 }

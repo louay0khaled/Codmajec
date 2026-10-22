@@ -325,6 +325,7 @@ fun InvoiceScreen(
                         onClick = {
                             // Print renders live at the printer's own paper size (no A4 copy),
                             // with the screen's truthful remaining (v1.8.1 parity).
+                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
                             container.pdfGenerator.print(
                                 context, invoiceData, liveStoreName, liveStorePhone, liveRemaining,
                                 logo = logoBitmap
@@ -339,6 +340,7 @@ fun InvoiceScreen(
                     // Thermal (ESC/POS) print — v1.6, alongside the PDF path above.
                     TextButton(
                         onClick = {
+                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
                             scope.launch {
                                 val settings = container.settingsRepository.thermalPrinter.first()
                                 ThermalPrinter.printInvoice(
