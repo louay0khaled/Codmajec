@@ -74,6 +74,14 @@ class InvoiceViewModel(
     val storeName = MutableStateFlow("")
     val storePhone = MutableStateFlow("")
 
+    /**
+     * Truthful remaining of THIS invoice under the shared ledger (v1.8.1):
+     * for a registered customer, the ledger's FIFO figure (returns + later
+     * payments applied); for a walk-in, total − paid − its returns. Null
+     * until computed — the screen falls back to the sale-time snapshot.
+     */
+    val remaining = MutableStateFlow<Double?>(null)
+
     init {
         viewModelScope.launch {
             data.value = salesRepository.loadInvoice(invoiceId)
@@ -83,6 +91,23 @@ class InvoiceViewModel(
         }
         viewModelScope.launch {
             salesRepository.observeReturnsByInvoice(invoiceId).collect { returns.value = it }
+        }
+        viewModelScope.launch {
+            val loaded = salesRepository.loadInvoice(invoiceId) ?: return@launch
+            val customerId = loaded.invoice.customerId
+            if (customerId != null) {
+                salesRepository.observeCustomerLedger(customerId).collect { ledger ->
+                    remaining.value = ledger.remainingFor(invoiceId)
+                }
+            } else {
+                val invoice = loaded.invoice
+                salesRepository.observeReturnsByInvoice(invoiceId).collect { rets ->
+                    remaining.value = maxOf(
+                        0.0,
+                        invoice.total - invoice.paid - rets.sumOf { it.total.toDouble() }
+                    )
+                }
+            }
         }
     }
 
@@ -114,6 +139,7 @@ fun InvoiceScreen(
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<InvoiceWithItems?>(null) }
     val returns by viewModel.returns.collectAsStateWithLifecycle()
+    val liveRemaining by viewModel.remaining.collectAsStateWithLifecycle()
     var pdfFile by remember { mutableStateOf<File?>(null) }
     val liveStoreName by viewModel.storeName.collectAsStateWithLifecycle()
     val liveStorePhone by viewModel.storePhone.collectAsStateWithLifecycle()
@@ -198,11 +224,16 @@ fun InvoiceScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("المتبقي", style = MaterialTheme.typography.bodyMedium)
+                        // v1.8.1: the truthful remaining from the shared
+                        // ledger once computed (returns and later payments
+                        // applied) — the invoice's stored snapshot is only
+                        // the pre-computation fallback.
+                        val displayRemaining = liveRemaining ?: invoice.remaining
                         Text(
-                            Numbers.money(invoice.remaining) + " ل.س",
+                            Numbers.money(displayRemaining) + " ل.س",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (invoice.remaining > 0) MaterialTheme.colorScheme.error
+                            color = if (displayRemaining > 0) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -248,9 +279,13 @@ fun InvoiceScreen(
                             )
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("صافي المدفوع", style = MaterialTheme.typography.bodyMedium)
+                            Text("المردود نقدًا للزبون", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                Numbers.money((invoice.paid - returnsTotal.toDouble()).coerceAtLeast(0.0)) + " ل.س",
+                                // v1.8.1: the persisted cash half of this
+                                // invoice's returns — what was physically
+                                // handed back. The rest of the returns
+                                // extinguished debt or stayed as credit.
+                                Numbers.money(returns.sumOf { it.cashRefunded }) + " ل.س",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }

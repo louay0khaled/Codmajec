@@ -187,7 +187,19 @@ data class ReturnEntity(
     val customerId: Long? = null,
     val total: Long,
     val itemsJson: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Cash physically handed back to the customer for this return (v1.8.1, DB v4).
+     * This column is the durable record of the return split: at confirm time the
+     * refund decomposes into A = debt it extinguishes and B = the excess over the
+     * customer's remaining debt, and the cashier CHOOSES how B settles —
+     * «ردّ نقدي للزبون الآن» stores B here; «إبقاؤها رصيدًا دائنًا للزبون» stores 0
+     * and the shared balance (see CustomerLedger) then carries the −B credit.
+     * No separate choice column exists: this value IS the choice, persisted.
+     * Rows written before v1.8.1 (and rows restored from older backups) default
+     * to 0 — legacy returns land on the visible-credit branch, never hidden.
+     */
+    @ColumnInfo(defaultValue = "0") val cashRefunded: Double = 0.0
 )
 
 /**
@@ -251,6 +263,18 @@ data class TopProductRow(
 
 /** One customer who still owes the shop money, biggest debtor first. */
 data class DebtorRow(
+    val customerId: Long,
+    val name: String,
+    val balance: Double
+)
+
+/**
+ * One customer's SIGNED balance under the shared v1.8.1 ledger model
+ * (see data.repo.CustomerLedger): positive = the customer owes the shop,
+ * negative = the shop owes the customer (رصيد دائن لصالح الزبون). Computed by
+ * ONE SQL aggregate in the DAOs; consumers split it into debts vs credits.
+ */
+data class CustomerBalanceRow(
     val customerId: Long,
     val name: String,
     val balance: Double

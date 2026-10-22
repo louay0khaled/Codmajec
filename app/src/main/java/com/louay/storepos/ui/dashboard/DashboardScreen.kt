@@ -77,7 +77,10 @@ import kotlinx.coroutines.launch
 data class DashboardStats(
     val productCount: Int,
     val customerCount: Int,
-    val outstandingDebts: Double
+    /** Σ POSITIVE customer balances only (v1.8.1 shared ledger model). */
+    val outstandingDebts: Double,
+    /** Σ |NEGATIVE customer balances| — money the shop owes its customers. */
+    val customerCredits: Double = 0.0
 )
 
 /** Filter for the dashboard's low-stock section (moved here with it in v1.7). */
@@ -132,12 +135,22 @@ class DashboardViewModel(
     private val weekBounds = bounds(StudyPeriod.WEEK)
     private val monthBounds = bounds(StudyPeriod.MONTH)
 
+    // Debts vs customer credits (v1.8.1): the two signed sides of the shared
+    // per-customer balances (PaymentDao.observeCustomerBalances — returns
+    // deducted, lump مرتجع rows excluded, refunded cash added back). Debts
+    // sum the POSITIVE balances only; credits sum the absolute NEGATIVE
+    // ones. No single clamped figure anywhere.
     val stats: StateFlow<DashboardStats?> = combine(
         storeRepository.observeProductCount(),
         storeRepository.observeCustomerCount(),
-        salesRepository.observeOutstandingTotal()
-    ) { products, customers, outstanding ->
-        DashboardStats(products, customers, outstanding.coerceAtLeast(0.0))
+        salesRepository.observeCustomerBalances()
+    ) { products, customers, balances ->
+        DashboardStats(
+            productCount = products,
+            customerCount = customers,
+            outstandingDebts = balances.sumOf { maxOf(0.0, it.balance) },
+            customerCredits = balances.sumOf { maxOf(0.0, -it.balance) }
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val session = sessionRepository.session
@@ -158,7 +171,7 @@ class DashboardViewModel(
         salesRepository.observeTopProducts(monthBounds.from, monthBounds.to)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Biggest debtors across all time (balance = invoices − payments). */
+    /** Biggest debtors across all time (shared ledger balances, v1.8.1). */
     val topDebtors: StateFlow<List<DebtorRow>> = salesRepository.observeTopDebtors()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -362,6 +375,17 @@ fun DashboardScreen(
                 value = "${Numbers.money(stats?.outstandingDebts ?: 0.0)} ل.س",
                 valueColor = AccentRed
             )
+            // v1.8.1: the other side of the ledger — credits customers hold
+            // with the shop (overpayments and returns kept as credit). Shown
+            // only when such money actually exists.
+            val customerCredits = stats?.customerCredits ?: 0.0
+            if (customerCredits > 0.0) {
+                FigureRow(
+                    label = "أرصدة دائنة للزبائن",
+                    value = "${Numbers.money(customerCredits)} ل.س",
+                    valueColor = MaterialTheme.colorScheme.primary
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Text(
                 "أكبر المدينين",

@@ -1,6 +1,7 @@
 package com.louay.storepos.ui.invoice
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,20 +63,34 @@ class ReturnViewModel(
     val data = MutableStateFlow<InvoiceWithItems?>(null)
     val returns = MutableStateFlow<List<ReturnEntity>>(emptyList())
 
-    /** Σ payments linked to this invoice — feeds the pre-confirm refund split. */
-    val paymentsTotal = MutableStateFlow(0.0)
+    /**
+     * The customer's SIGNED balance before this return (shared ledger model,
+     * v1.8.1) — feeds the pre-confirm refund split. Null for walk-in invoices.
+     */
+    val customerBalance = MutableStateFlow<Double?>(null)
 
     init {
         viewModelScope.launch {
-            data.value = salesRepository.loadInvoice(invoiceId)
+            val loaded = salesRepository.loadInvoice(invoiceId)
+            data.value = loaded
             returns.value = salesRepository.loadReturns(invoiceId)
-            paymentsTotal.value = salesRepository.invoicePaymentsTotal(invoiceId)
+            loaded?.invoice?.customerId?.let { customerId ->
+                customerBalance.value = salesRepository.customerBalanceBefore(customerId)
+            }
         }
     }
 
-    fun confirm(selections: Map<StockLineKey, Double>, onResult: (Result<Long>) -> Unit) {
+    fun confirm(
+        selections: Map<StockLineKey, Double>,
+        settleExcessAsCash: Boolean,
+        onResult: (Result<Long>) -> Unit
+    ) {
         viewModelScope.launch {
-            onResult(runCatching { salesRepository.processReturn(invoiceId, selections) })
+            onResult(
+                runCatching {
+                    salesRepository.processReturn(invoiceId, selections, settleExcessAsCash)
+                }
+            )
         }
     }
 }
@@ -97,9 +113,13 @@ fun ReturnScreen(
     val context = LocalContext.current
     val data by viewModel.data.collectAsStateWithLifecycle()
     val returns by viewModel.returns.collectAsStateWithLifecycle()
-    val paymentsTotal by viewModel.paymentsTotal.collectAsStateWithLifecycle()
+    val customerBalance by viewModel.customerBalance.collectAsStateWithLifecycle()
     var selections by remember { mutableStateOf<Map<StockLineKey, Double>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
+    // v1.8.1 amendment: how the return's excess (B) settles when B > 0 —
+    // cash back now (the default) vs kept as customer credit. The choice is
+    // persisted as the return's cashRefunded (B or 0); no separate field.
+    var excessAsCash by remember { mutableStateOf(true) }
     // v1.7: the line whose quantity number was tapped (manual entry dialog).
     var qtyEditLine by remember { mutableStateOf<ReturnableLine?>(null) }
 
@@ -269,20 +289,15 @@ fun ReturnScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-            // Where the refund goes, shown BEFORE confirming: the part that
-            // extinguishes this invoice's remaining debt vs the cash physically
-            // handed back (never more than the customer actually paid — the
-            // repository asserts the same numbers inside the transaction).
+            // Where the refund goes, shown BEFORE confirming (v1.8.1): the
+            // split is computed against the customer's shared-model balance —
+            // A extinguishes debt still owed, B is the excess over that debt.
+            // The repository recomputes and asserts the same numbers inside
+            // the transaction.
             if (refundTotal > 0) {
                 if (invoice.customerId != null) {
-                    val priorReturnsTotal = returns.sumOf { it.total }.toDouble()
-                    val split = remember(refundTotal, paymentsTotal, priorReturnsTotal, invoice.total) {
-                        computeReturnSplit(
-                            invoiceTotal = invoice.total,
-                            invoicePayments = paymentsTotal,
-                            priorReturns = priorReturnsTotal,
-                            refund = refundTotal.toDouble()
-                        )
+                    val split = remember(refundTotal, customerBalance) {
+                        computeReturnSplit(customerBalance ?: 0.0, refundTotal.toDouble())
                     }
                     Row(
                         Modifier.fillMaxWidth(),
@@ -301,12 +316,79 @@ fun ReturnScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("يُعاد نقدًا للزبون", style = MaterialTheme.typography.bodyLarge)
+                        Text("فائض للزبون فوق الدين", style = MaterialTheme.typography.bodyLarge)
                         Text(
                             Numbers.money(split.cashBack) + " ل.س",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    if (split.cashBack > 0.001) {
+                        // Owner's amendment: when a return leaves an excess
+                        // for the customer, the system ASKS how he prefers to
+                        // settle it — impossible to miss, right in the summary.
+                        // The choice is persisted as the return's
+                        // cashRefunded: B for cash now, 0 for kept credit.
+                        PremiumCard(Modifier.fillMaxWidth()) {
+                            Column(
+                                Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "كيف تفضّل تسوية هذا الفائض؟",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { excessAsCash = true }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = excessAsCash,
+                                        onClick = { excessAsCash = true }
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "ردّ نقدي للزبون الآن",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "يُدفع الفائض نقدًا ويُسجَّل «مردودًا نقدًا» في حساب الزبون.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { excessAsCash = false }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = !excessAsCash,
+                                        onClick = { excessAsCash = false }
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "إبقاؤها رصيدًا دائنًا للزبون",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "يبقى الفائض «رصيدًا دائنًا لصالح الزبون» في ملفه، ويُحتسب تلقائيًا في مشترياته القادمة.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
                     Row(
@@ -329,7 +411,7 @@ fun ReturnScreen(
                 enabled = !busy && refundTotal > 0,
                 onClick = {
                     busy = true
-                    viewModel.confirm(selections) { result ->
+                    viewModel.confirm(selections, excessAsCash) { result ->
                         busy = false
                         result
                             .onSuccess {

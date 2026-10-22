@@ -218,11 +218,11 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE customerId = :customerId ORDER BY id DESC")
     fun observeByCustomer(customerId: Long): Flow<List<InvoiceEntity>>
 
+    @Query("SELECT * FROM invoices WHERE customerId = :customerId ORDER BY id ASC")
+    suspend fun getByCustomer(customerId: Long): List<InvoiceEntity>
+
     @Query("SELECT * FROM invoices ORDER BY id ASC")
     suspend fun getAllOnce(): List<InvoiceEntity>
-
-    @Query("SELECT COALESCE(SUM(total), 0) FROM invoices WHERE customerId = :customerId")
-    fun observeTotalByCustomer(customerId: Long): Flow<Double>
 
     @Query("SELECT COUNT(*) FROM invoices WHERE customerId = :customerId")
     fun observeCountByCustomer(customerId: Long): Flow<Int>
@@ -240,8 +240,12 @@ interface InvoiceDao {
             "WHERE createdAt >= :from AND createdAt < :to) AS revenue, " +
             "(SELECT COUNT(*) FROM invoices " +
             "WHERE createdAt >= :from AND createdAt < :to) AS invoiceCount, " +
+            // Cash collected = CASH payments only (v1.8.1): the lump مرتجع
+            // credit rows a return posts into payments are bookkeeping, not
+            // cash through the till, so the note prefix excludes them (the
+            // same discriminator CustomerLedger uses on the Kotlin side).
             "(SELECT COALESCE(SUM(amount), 0) FROM payments " +
-            "WHERE createdAt >= :from AND createdAt < :to) AS paymentsCollected, " +
+            "WHERE createdAt >= :from AND createdAt < :to AND note NOT LIKE 'مرتجع%') AS paymentsCollected, " +
             "(SELECT COALESCE(SUM(total), 0) FROM returns " +
             "WHERE createdAt >= :from AND createdAt < :to) AS returnsTotal, " +
             "(SELECT COALESCE(SUM(ii.lineTotal - ii.quantity * " +
@@ -298,36 +302,36 @@ interface PaymentDao {
     @Query("SELECT * FROM payments WHERE customerId = :customerId ORDER BY id DESC")
     fun observeByCustomer(customerId: Long): Flow<List<PaymentEntity>>
 
-    @Query("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE customerId = :customerId")
-    fun observeTotalByCustomer(customerId: Long): Flow<Double>
+    @Query("SELECT * FROM payments WHERE customerId = :customerId ORDER BY id ASC")
+    suspend fun getByCustomer(customerId: Long): List<PaymentEntity>
 
-    /** Σ payments linked to one invoice (sale payments + prior return credits). */
-    @Query("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoiceId = :invoiceId")
-    suspend fun totalByInvoice(invoiceId: Long): Double
+    @Query("SELECT * FROM payments ORDER BY id ASC")
+    fun observeAll(): Flow<List<PaymentEntity>>
 
     @Query("SELECT * FROM payments ORDER BY id ASC")
     suspend fun getAllOnce(): List<PaymentEntity>
 
-    /** Total outstanding debt across all customers: their invoice totals minus all their payments. */
-    @Query(
-        "SELECT (SELECT COALESCE(SUM(total), 0) FROM invoices WHERE customerId IS NOT NULL) - " +
-            "(SELECT COALESCE(SUM(amount), 0) FROM payments)"
-    )
-    fun observeOutstandingTotal(): Flow<Double>
-
     /**
-     * Biggest debtors (v1.8): per-customer balance = their invoice totals minus
-     * their payments (the app's ledger convention — return credits are positive
-     * payments, so they reduce the balance), top 5, computed in SQL.
+     * Every customer's SIGNED balance under the shared v1.8.1 ledger model
+     * (see data.repo.CustomerLedger — this SQL is the same formula):
+     *   balance = Σ invoices − Σ returns − Σ CASH payments + Σ returns.cashRefunded
+     * The lump مرتجع credit rows a return posts into payments are NOT cash, so
+     * the note prefix excludes them from the payments sum (the discriminator
+     * is the exact note convention SalesRepository.processReturn writes;
+     * CustomerLedger.RETURN_CREDIT_NOTE_PREFIX is the same literal on the
+     * Kotlin side — keep the two in step). Positive = debtor, negative =
+     * the shop owes the customer (رصيد دائن). NOT clamped, by design.
      */
     @Query(
-        "SELECT customerId, name, balance FROM (" +
-            "SELECT c.id AS customerId, c.name AS name, " +
+        "SELECT c.id AS customerId, c.name AS name, " +
             "(SELECT COALESCE(SUM(i.total), 0) FROM invoices i WHERE i.customerId = c.id) - " +
-            "(SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.customerId = c.id) AS balance " +
-            "FROM customers c) WHERE balance > 0.01 ORDER BY balance DESC LIMIT 5"
+            "(SELECT COALESCE(SUM(r.total), 0) FROM returns r WHERE r.customerId = c.id) - " +
+            "(SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.customerId = c.id " +
+            "AND p.note NOT LIKE 'مرتجع%') + " +
+            "(SELECT COALESCE(SUM(r2.cashRefunded), 0) FROM returns r2 WHERE r2.customerId = c.id) " +
+            "AS balance FROM customers c ORDER BY c.name ASC"
     )
-    fun observeTopDebtors(): Flow<List<DebtorRow>>
+    fun observeCustomerBalances(): Flow<List<CustomerBalanceRow>>
 }
 
 @Dao
@@ -358,6 +362,15 @@ interface ReturnDao {
 
     @Query("SELECT * FROM returns WHERE invoiceId = :invoiceId ORDER BY id DESC")
     fun observeByInvoice(invoiceId: Long): Flow<List<ReturnEntity>>
+
+    @Query("SELECT * FROM returns WHERE customerId = :customerId ORDER BY id ASC")
+    fun observeByCustomer(customerId: Long): Flow<List<ReturnEntity>>
+
+    @Query("SELECT * FROM returns WHERE customerId = :customerId ORDER BY id ASC")
+    suspend fun getByCustomer(customerId: Long): List<ReturnEntity>
+
+    @Query("SELECT * FROM returns ORDER BY id ASC")
+    fun observeAll(): Flow<List<ReturnEntity>>
 
     @Query("SELECT * FROM returns ORDER BY id ASC")
     suspend fun getAllOnce(): List<ReturnEntity>

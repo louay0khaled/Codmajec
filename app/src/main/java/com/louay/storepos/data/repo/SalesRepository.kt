@@ -2,6 +2,7 @@ package com.louay.storepos.data.repo
 
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.CustomerBalanceRow
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.DayRevenueRow
 import com.louay.storepos.data.local.DebtEntity
@@ -18,6 +19,8 @@ import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.TopProductRow
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -89,34 +92,12 @@ fun parseReturnItems(itemsJson: String): List<ReturnLine> = runCatching {
 }.getOrDefault(emptyList())
 
 /**
- * How one refund splits for the cashier: part of it extinguishes debt the
- * customer still owes on the invoice, the rest is cash physically handed back.
+ * The refund split ([ReturnSplit] / [computeReturnSplit]) lives in
+ * CustomerLedger.kt since v1.8.1: it is computed against the customer's
+ * shared-model balance, not against one invoice's linked payments — debt
+ * payments are customer-level money, so an invoice-local split understated
+ * the excess a return owes back to the customer.
  */
-data class ReturnSplit(val debtExtinguished: Double, val cashBack: Double)
-
-/**
- * Decomposes a refund of [refund] against one invoice.
- * [invoicePayments] = Σ payments.amount linked to the invoice (the sale-time
- * payments PLUS the credit notes of any prior returns); [priorReturns] = Σ of
- * earlier returns' totals on the same invoice.
- * remainingDebt = max(0, T − invoicePayments) — what the customer still owes.
- * effectivePaid  = max(0, invoicePayments − priorReturns) — net cash the shop
- * actually received for this invoice. debtExtinguished = min(R, remainingDebt)
- * and cashBack = R − debtExtinguished, which can never exceed effectivePaid:
- * total returns are quantity-capped at the invoice total, so
- * R + priorReturns ≤ T, hence R − max(0, T − invoicePayments) ≤
- * invoicePayments − priorReturns whenever the debt term binds.
- */
-fun computeReturnSplit(
-    invoiceTotal: Double,
-    invoicePayments: Double,
-    priorReturns: Double,
-    refund: Double
-): ReturnSplit {
-    val remainingDebt = maxOf(0.0, invoiceTotal - invoicePayments)
-    val debtExtinguished = minOf(refund, remainingDebt)
-    return ReturnSplit(debtExtinguished = debtExtinguished, cashBack = refund - debtExtinguished)
-}
 
 /**
  * Total returned quantity per stock pool (product + variant) across a set of
@@ -153,16 +134,37 @@ class SalesRepository(private val db: AppDatabase) {
     fun observePaymentsByCustomer(customerId: Long): Flow<List<PaymentEntity>> =
         paymentDao.observeByCustomer(customerId)
 
-    fun observeInvoicesTotalByCustomer(customerId: Long): Flow<Double> =
-        invoiceDao.observeTotalByCustomer(customerId)
-
-    fun observePaymentsTotalByCustomer(customerId: Long): Flow<Double> =
-        paymentDao.observeTotalByCustomer(customerId)
-
     fun observeInvoiceCountByCustomer(customerId: Long): Flow<Int> =
         invoiceDao.observeCountByCustomer(customerId)
 
-    fun observeOutstandingTotal(): Flow<Double> = paymentDao.observeOutstandingTotal()
+    // ---- Shared customer ledger (v1.8.1) — the ONE balance model, see
+    // CustomerLedger.kt. Every surface reads balances from here (or from the
+    // matching SQL in PaymentDao.observeCustomerBalances).
+
+    /** Live ledger for one customer, rebuilt from their invoices/payments/returns. */
+    fun observeCustomerLedger(customerId: Long): Flow<CustomerLedger> = combine(
+        invoiceDao.observeByCustomer(customerId),
+        paymentDao.observeByCustomer(customerId),
+        returnDao.observeByCustomer(customerId)
+    ) { invoices, payments, returns -> buildCustomerLedger(invoices, payments, returns) }
+
+    /** One-shot ledger for one customer (return flow, detail loads). */
+    suspend fun loadCustomerLedger(customerId: Long): CustomerLedger = buildCustomerLedger(
+        invoiceDao.getByCustomer(customerId),
+        paymentDao.getByCustomer(customerId),
+        returnDao.getByCustomer(customerId)
+    )
+
+    /** Every customer's signed balance (SQL aggregate — Dashboard debts/credits). */
+    fun observeCustomerBalances(): Flow<List<CustomerBalanceRow>> =
+        paymentDao.observeCustomerBalances()
+
+    /** Truthful remaining per invoice id across ALL invoices (sales register). */
+    fun observeInvoiceRemaining(): Flow<Map<Long, Double>> = combine(
+        invoiceDao.observeAll(),
+        paymentDao.observeAll(),
+        returnDao.observeAll()
+    ) { invoices, payments, returns -> computeInvoiceRemainingMap(invoices, payments, returns) }
 
     // Dashboard economic study (v1.8) — all SQL aggregates, see the DAOs.
     fun observePeriodFigures(from: Long, to: Long): Flow<PeriodFigures> =
@@ -174,7 +176,18 @@ class SalesRepository(private val db: AppDatabase) {
     fun observeTopProducts(from: Long, to: Long): Flow<List<TopProductRow>> =
         itemDao.observeTopProducts(from, to)
 
-    fun observeTopDebtors(): Flow<List<DebtorRow>> = paymentDao.observeTopDebtors()
+    /**
+     * Biggest debtors (v1.8.1): the positive side of the shared balances —
+     * a customer in credit (negative balance) can never appear here, and the
+     * figures now deduct returns and refunded cash like every other surface.
+     */
+    fun observeTopDebtors(): Flow<List<DebtorRow>> =
+        observeCustomerBalances().map { balances ->
+            balances.filter { it.balance > 0.01 }
+                .sortedByDescending { it.balance }
+                .take(5)
+                .map { DebtorRow(it.customerId, it.name, it.balance) }
+        }
 
     suspend fun loadInvoice(invoiceId: Long): InvoiceWithItems? {
         val invoice = invoiceDao.getById(invoiceId) ?: return null
@@ -187,31 +200,36 @@ class SalesRepository(private val db: AppDatabase) {
     suspend fun loadReturns(invoiceId: Long): List<ReturnEntity> =
         returnDao.getByInvoice(invoiceId)
 
-    /** Σ payments linked to one invoice — input for the refund split shown pre-confirm. */
-    suspend fun invoicePaymentsTotal(invoiceId: Long): Double =
-        paymentDao.totalByInvoice(invoiceId)
+    /** The customer's signed balance BEFORE any new return — the refund split's input. */
+    suspend fun customerBalanceBefore(customerId: Long): Double =
+        loadCustomerLedger(customerId).balance
 
     /**
      * Atomic refund against an existing invoice, all inside ONE Room transaction:
-     *  (a) inserts the returns row (item snapshots as org.json),
+     *  (a) inserts the returns row (item snapshots as org.json) WITH the split's
+     *      cash half persisted on it ([ReturnEntity.cashRefunded]),
      *  (b) restores stock for every returned line whose product still exists,
-     *  (c) for a registered customer, posts the refund to the payments ledger.
+     *  (c) for a registered customer, posts the refund to the payments ledger as
+     *      a lump «مرتجع» credit note — a HISTORY entry: since v1.8.1 the shared
+     *      balance (CustomerLedger.kt) never counts it as cash; balances derive
+     *      from the returns table and the cash-only payments instead.
      *
-     * Ledger convention (mirrors checkout): every balance in the app is derived as
-     * (Σ invoice totals) − (Σ payments) — see [PaymentDao.observeOutstandingTotal] and
-     * CustomerDetailState.balance. A refund therefore enters payments as a POSITIVE
-     * credit note of the refund total with the invoice linked: it reduces the derived
-     * balance by exactly the refund, for full, partial and credit sales alike.
+     * The split (see [computeReturnSplit]) is computed against the customer's
+     * signed balance BEFORE this return: A extinguishes debt still owed, B is
+     * the excess. [settleExcessAsCash] is the cashier's explicit choice in the
+     * return flow (only meaningful when B > 0): true → B is handed back now
+     * and persisted as cashRefunded = B; false → B stays as customer credit
+     * (cashRefunded = 0, the balance carries −B). The owner's rule is asserted
+     * before anything is written: cash handed back never exceeds the net cash
+     * the shop actually holds from this customer.
      * Quantities are re-validated inside the transaction against sold − already
      * returned, so two partial returns can never over-return a line.
-     * The refund is also decomposed (see [computeReturnSplit]) and asserted against
-     * the owner's rule: the cash-handed-back part never exceeds the net cash the
-     * customer actually paid toward this invoice.
      * Returns the new returns-row id.
      */
     suspend fun processReturn(
         invoiceId: Long,
-        quantities: Map<StockLineKey, Double>
+        quantities: Map<StockLineKey, Double>,
+        settleExcessAsCash: Boolean = true
     ): Long {
         return db.withTransaction {
             val invoice = invoiceDao.getById(invoiceId)
@@ -224,7 +242,6 @@ class SalesRepository(private val db: AppDatabase) {
             val snapshotByKey = items.associateBy { StockLineKey(it.productId, it.variantId) }
             val priorReturnRows = returnDao.getByInvoice(invoiceId)
             val alreadyReturned = returnedQuantities(priorReturnRows)
-            val priorReturns = priorReturnRows.sumOf { it.total }.toDouble()
 
             val lines = ArrayList<ReturnLine>()
             for ((key, qty) in quantities) {
@@ -253,26 +270,34 @@ class SalesRepository(private val db: AppDatabase) {
             require(total > 0) { "مبلغ المرتجع صفر" }
             val now = System.currentTimeMillis()
 
-            // Owner's rule, enforced before anything is written: a refund first
-            // extinguishes what the customer still owes on THIS invoice; only the
-            // remainder is cash handed back, and that cash part may never exceed
-            // the net cash actually received for the invoice. (Provably implied
-            // by the quantity caps — see computeReturnSplit — this assert is the
-            // rule made executable; tripping it aborts the whole transaction.)
-            if (invoice.customerId != null) {
-                val invoicePayments = paymentDao.totalByInvoice(invoiceId)
-                val split = computeReturnSplit(
-                    invoiceTotal = invoice.total,
-                    invoicePayments = invoicePayments,
-                    priorReturns = priorReturns,
-                    refund = total.toDouble()
-                )
-                val effectivePaid = maxOf(0.0, invoicePayments - priorReturns)
-                if (split.cashBack > effectivePaid + 0.001) {
-                    throw IllegalStateException(
-                        "قيمة المرتجع النقدية (${split.cashBack}) تتجاوز ما دفعه الزبون فعليًا لهذه الفاتورة ($effectivePaid)"
-                    )
+            // The split, against the customer's shared-model balance BEFORE
+            // this return is written (the ledger load below reads only rows
+            // that already exist, inside this same transaction). The cashier's
+            // settlement choice decides what persists as cashRefunded.
+            val customerId = invoice.customerId
+            val cashRefunded: Double = if (customerId != null) {
+                val ledgerBefore = loadCustomerLedger(customerId)
+                val split = computeReturnSplit(ledgerBefore.balance, total.toDouble())
+                if (settleExcessAsCash) {
+                    // Owner's rule, made executable: cash handed back may
+                    // never exceed the net cash the shop actually holds from
+                    // this customer (cash paid minus cash already refunded).
+                    val netCashHeld = maxOf(0.0, ledgerBefore.cashPaid - ledgerBefore.cashRefunded)
+                    if (split.cashBack > netCashHeld + 0.001) {
+                        throw IllegalStateException(
+                            "قيمة المرتجع النقدية (${split.cashBack}) تتجاوز صافي ما دفعه الزبون فعليًا ($netCashHeld)"
+                        )
+                    }
+                    split.cashBack
+                } else {
+                    // Kept as customer credit: nothing is handed back, and the
+                    // shared balance carries the −B credit on its own.
+                    0.0
                 }
+            } else {
+                // Walk-in sale: no account exists to hold a credit — the whole
+                // refund is physically handed back at the till.
+                total.toDouble()
             }
 
             // (a) the returns row, with invoice-line snapshots
@@ -294,7 +319,8 @@ class SalesRepository(private val db: AppDatabase) {
                     customerId = invoice.customerId,
                     total = total,
                     itemsJson = itemsJson,
-                    createdAt = now
+                    createdAt = now,
+                    cashRefunded = cashRefunded
                 )
             )
 
@@ -320,8 +346,12 @@ class SalesRepository(private val db: AppDatabase) {
                 }
             }
 
-            // (c) ledger credit note for registered customers (walk-ins: none)
-            val customerId = invoice.customerId
+            // (c) lump credit note in the payments ledger for registered
+            // customers (walk-ins: none). KEPT as a history entry — the
+            // customer's file shows the return happened here — but since
+            // v1.8.1 no balance anywhere sums it as cash (see
+            // RETURN_CREDIT_NOTE_PREFIX); the money truth lives in the
+            // returns row above (total + cashRefunded).
             if (customerId != null) {
                 paymentDao.insert(
                     PaymentEntity(

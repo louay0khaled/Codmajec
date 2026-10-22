@@ -93,30 +93,53 @@ class ExportRepository(
         val invoices = db.invoiceDao().getAllOnce()
         val payments = db.paymentDao().getAllOnce()
         val debts = db.debtDao().getAllOnce()
+        val returns = db.returnDao().getAllOnce()
 
         val customerName = customers.associate { it.id to it.name }
         val invoiceSerial = invoices.associate { it.id to it.serial }
-        val invoicedByCustomer = invoices.filter { it.customerId != null }
+        // v1.8.1: balances come from the ONE shared ledger model
+        // (buildCustomerLedger) — returns are their own column (never folded
+        // into «paid»), cash paid excludes the lump مرتجع credit rows, cash
+        // handed back is its own column, and the balance is exported SIGNED:
+        // a negative is marked «رصيد دائن لصالح الزبون», never clamped to 0.
+        val invoicesByCustomer = invoices.filter { it.customerId != null }
             .groupBy { it.customerId!! }
-            .mapValues { entry -> entry.value.sumOf { it.total } }
-        val paidByCustomer = payments.groupBy { it.customerId }
-            .mapValues { entry -> entry.value.sumOf { it.amount } }
+        val paymentsByCustomer = payments.groupBy { it.customerId }
+        val returnsByCustomer = returns.filter { it.customerId != null }
+            .groupBy { it.customerId!! }
+        val ledgerByCustomer = customers.associate { customer ->
+            customer.id to buildCustomerLedger(
+                invoicesByCustomer[customer.id].orEmpty(),
+                paymentsByCustomer[customer.id].orEmpty(),
+                returnsByCustomer[customer.id].orEmpty()
+            )
+        }
 
         val balanceSheet = XlsxSheet(
             name = "الزبائن",
-            headers = listOf("الاسم", "الهاتف", "إجمالي الفواتير", "إجمالي المدفوعات", "الرصيد المستحق"),
+            headers = listOf(
+                "الاسم", "الهاتف", "إجمالي المشتريات", "إجمالي المرتجعات",
+                "المدفوع نقدًا", "المردود نقدًا", "الرصيد", "حالة الرصيد"
+            ),
             rows = customers.map { customer ->
-                val invoiced = invoicedByCustomer[customer.id] ?: 0.0
-                val paid = paidByCustomer[customer.id] ?: 0.0
+                val ledger = ledgerByCustomer.getValue(customer.id)
+                val status = when {
+                    ledger.balance > 0.01 -> "دين على الزبون"
+                    ledger.balance < -0.01 -> "رصيد دائن لصالح الزبون"
+                    else -> "مسدد بالكامل"
+                }
                 listOf(
                     XlsxCell.Text(customer.name),
                     XlsxCell.Text(customer.phone),
-                    XlsxCell.Num(invoiced, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(paid, XlsxNumFormat.MONEY),
-                    XlsxCell.Num((invoiced - paid).coerceAtLeast(0.0), XlsxNumFormat.MONEY)
+                    XlsxCell.Num(ledger.totalPurchases, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(ledger.totalReturns, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(ledger.cashPaid, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(ledger.cashRefunded, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(ledger.balance, XlsxNumFormat.MONEY),
+                    XlsxCell.Text(status)
                 )
             },
-            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0)
+            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 24.0)
         )
         val paymentsSheet = XlsxSheet(
             name = "المدفوعات",
@@ -156,7 +179,12 @@ class ExportRepository(
     private suspend fun salesSheets(): List<XlsxSheet> {
         val invoices = db.invoiceDao().getAllOnce()
         val items = db.invoiceItemDao().getAllOnce()
+        val payments = db.paymentDao().getAllOnce()
+        val returns = db.returnDao().getAllOnce()
         val serialById = invoices.associate { it.id to it.serial }
+        // v1.8.1: «المتبقي» is the truthful shared-model figure (after returns
+        // and FIFO-allocated later payments), not the sale-time snapshot.
+        val remainingByInvoice = computeInvoiceRemainingMap(invoices, payments, returns)
 
         val salesSheet = XlsxSheet(
             name = "المبيعات",
@@ -168,7 +196,7 @@ class ExportRepository(
                     XlsxCell.Text(invoice.customerName),
                     XlsxCell.Num(invoice.total, XlsxNumFormat.MONEY),
                     XlsxCell.Num(invoice.paid, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(invoice.remaining, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(remainingByInvoice[invoice.id] ?: invoice.remaining, XlsxNumFormat.MONEY),
                     XlsxCell.Text(PaymentModes.label(invoice.paymentMode))
                 )
             },
@@ -198,7 +226,7 @@ class ExportRepository(
         val invoiceById = invoices.associateBy { it.id }
         return XlsxSheet(
             name = "المرتجعات",
-            headers = listOf("التاريخ", "الفاتورة", "الزبون", "الإجمالي", "البنود المرجعة"),
+            headers = listOf("التاريخ", "الفاتورة", "الزبون", "الإجمالي", "المردود نقدًا", "البنود المرجعة"),
             rows = returns.map { ret ->
                 val summary = parseReturnItems(ret.itemsJson)
                     .joinToString("، ") { line -> "${line.name} × ${Numbers.qty(line.qty)}" }
@@ -207,10 +235,11 @@ class ExportRepository(
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.serial ?: "—"),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.customerName ?: "—"),
                     XlsxCell.Num(ret.total.toDouble(), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(ret.cashRefunded, XlsxNumFormat.MONEY),
                     XlsxCell.Text(summary)
                 )
             },
-            columnWidths = listOf(24.0, 16.0, 28.0, 15.0, 60.0)
+            columnWidths = listOf(24.0, 16.0, 28.0, 15.0, 18.0, 60.0)
         )
     }
 
@@ -244,37 +273,50 @@ class ExportRepository(
                 (stockById[product.id] ?: 0.0) * product.purchasePrice
             }
         }
-        val invoicedByCustomer = invoices.filter { it.customerId != null }
+        // v1.8.1 shared model (buildCustomerLedger): outstanding debts are
+        // the POSITIVE side of the per-customer balances, customer credits
+        // the negative side, and «paid» is cash only — the lump مرتجع credit
+        // rows in payments never counted (they used to inflate this figure).
+        val returns = db.returnDao().getAllOnce()
+        val invoicesByCustomer = invoices.filter { it.customerId != null }
             .groupBy { it.customerId!! }
-            .mapValues { entry -> entry.value.sumOf { it.total } }
-        val paidByCustomer = payments.groupBy { it.customerId }
-            .mapValues { entry -> entry.value.sumOf { it.amount } }
-        // Outstanding = the same per-customer balance rule as the الزبائن sheet.
-        val outstanding = customers.sumOf { customer ->
-            val invoiced = invoicedByCustomer[customer.id] ?: 0.0
-            val paid = paidByCustomer[customer.id] ?: 0.0
-            (invoiced - paid).coerceAtLeast(0.0)
+        val paymentsByCustomer = payments.groupBy { it.customerId }
+        val returnsByCustomer = returns.filter { it.customerId != null }
+            .groupBy { it.customerId!! }
+        val ledgers = customers.map { customer ->
+            buildCustomerLedger(
+                invoicesByCustomer[customer.id].orEmpty(),
+                paymentsByCustomer[customer.id].orEmpty(),
+                returnsByCustomer[customer.id].orEmpty()
+            )
         }
+        val outstanding = ledgers.sumOf { it.debtAmount }
+        val customerCredits = ledgers.sumOf { it.creditAmount }
+        val cashCollected = ledgers.sumOf { it.cashPaid }
 
         fun row(label: String, value: XlsxCell) = listOf(XlsxCell.Text(label), value)
+        val summaryRows = mutableListOf(
+            row("تاريخ التقرير", XlsxCell.Text(Numbers.formatDateTime(System.currentTimeMillis()))),
+            row("عدد المنتجات", XlsxCell.Num(products.size.toDouble())),
+            row("قيمة المخزون بسعر الشراء (ل.س)", XlsxCell.Num(stockValue, XlsxNumFormat.MONEY)),
+            row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
+            row("إجمالي الفواتير", XlsxCell.Num(invoices.size.toDouble())),
+            row("إجمالي المبيعات (ل.س)", XlsxCell.Num(invoices.sumOf { it.total }, XlsxNumFormat.MONEY)),
+            row("إجمالي المرتجعات (ل.س)", XlsxCell.Num(returnsTotal.toDouble(), XlsxNumFormat.MONEY)),
+            row(
+                "صافي المبيعات (ل.س)",
+                XlsxCell.Num(invoices.sumOf { it.total } - returnsTotal.toDouble(), XlsxNumFormat.MONEY)
+            ),
+            row("إجمالي المدفوع نقدًا (ل.س)", XlsxCell.Num(cashCollected, XlsxNumFormat.MONEY)),
+            row("الديون المستحقة الحالية (ل.س)", XlsxCell.Num(outstanding, XlsxNumFormat.MONEY))
+        )
+        if (customerCredits > 0.0) {
+            summaryRows += row("أرصدة دائنة للزبائن (ل.س)", XlsxCell.Num(customerCredits, XlsxNumFormat.MONEY))
+        }
         val sheet = XlsxSheet(
             name = "ملخص",
             headers = listOf("البند", "القيمة"),
-            rows = listOf(
-                row("تاريخ التقرير", XlsxCell.Text(Numbers.formatDateTime(System.currentTimeMillis()))),
-                row("عدد المنتجات", XlsxCell.Num(products.size.toDouble())),
-                row("قيمة المخزون بسعر الشراء (ل.س)", XlsxCell.Num(stockValue, XlsxNumFormat.MONEY)),
-                row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
-                row("إجمالي الفواتير", XlsxCell.Num(invoices.size.toDouble())),
-                row("إجمالي المبيعات (ل.س)", XlsxCell.Num(invoices.sumOf { it.total }, XlsxNumFormat.MONEY)),
-                row("إجمالي المرتجعات (ل.س)", XlsxCell.Num(returnsTotal.toDouble(), XlsxNumFormat.MONEY)),
-                row(
-                    "صافي المبيعات (ل.س)",
-                    XlsxCell.Num(invoices.sumOf { it.total } - returnsTotal.toDouble(), XlsxNumFormat.MONEY)
-                ),
-                row("إجمالي المدفوعات (ل.س)", XlsxCell.Num(payments.sumOf { it.amount }, XlsxNumFormat.MONEY)),
-                row("الديون المستحقة الحالية (ل.س)", XlsxCell.Num(outstanding, XlsxNumFormat.MONEY))
-            ),
+            rows = summaryRows,
             columnWidths = listOf(36.0, 24.0)
         )
         return listOf(sheet)

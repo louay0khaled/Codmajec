@@ -76,6 +76,11 @@ class SalesViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Truthful remaining per invoice id (shared ledger model, v1.8.1). */
+    val remainingByInvoice: StateFlow<Map<Long, Double>> =
+        salesRepository.observeInvoiceRemaining()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     suspend fun exportSales(): ExportedFile = exportRepository.exportSales()
 }
 
@@ -88,6 +93,7 @@ fun SalesScreen(
         initializer { SalesViewModel(container.salesRepository, container.exportRepository) }
     })
     val invoices by viewModel.invoices.collectAsStateWithLifecycle()
+    val remainingByInvoice by viewModel.remainingByInvoice.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -154,7 +160,10 @@ fun SalesScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 items(invoices, key = { it.id }, contentType = { "invoice_row" }) { invoice ->
-                    InvoiceRow(invoice) { onOpenInvoice(invoice.id) }
+                    InvoiceRow(
+                        invoice,
+                        remaining = remainingByInvoice[invoice.id] ?: invoice.remaining
+                    ) { onOpenInvoice(invoice.id) }
                 }
             }
         }
@@ -162,7 +171,7 @@ fun SalesScreen(
 }
 
 @Composable
-private fun InvoiceRow(invoice: InvoiceEntity, onClick: () -> Unit) {
+private fun InvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: () -> Unit) {
     PremiumCard(onClick = onClick) {
         Column(
             Modifier.padding(16.dp),
@@ -195,8 +204,12 @@ private fun InvoiceRow(invoice: InvoiceEntity, onClick: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AmountChip("المدفوع: ${Numbers.money(invoice.paid)}")
-                if (invoice.remaining > 0.0) {
-                    AmountChip("المتبقي: ${Numbers.money(invoice.remaining)}", debt = true)
+                // v1.8.1: the remaining chip is the shared-ledger figure
+                // (returns + later payments applied), not the invoice's
+                // sale-time snapshot — a settled invoice reads مسددة here
+                // even when its stored snapshot still shows a remainder.
+                if (remaining > 0.0) {
+                    AmountChip("المتبقي: ${Numbers.money(remaining)}", debt = true)
                 } else {
                     AmountChip("مسددة بالكامل")
                 }

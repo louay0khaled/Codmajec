@@ -48,6 +48,7 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.PaymentEntity
+import com.louay.storepos.data.repo.CustomerLedger
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.EmptyState
@@ -67,11 +68,14 @@ data class CustomerDetailState(
     val customer: CustomerEntity? = null,
     val invoices: List<InvoiceEntity> = emptyList(),
     val payments: List<PaymentEntity> = emptyList(),
-    val totalPurchases: Double = 0.0,
-    val totalPaid: Double = 0.0
+    /** The shared ledger (v1.8.1) — the ONLY source of balance figures here. */
+    val ledger: CustomerLedger? = null
 ) {
-    /** Outstanding balance = invoice totals − payments, always computed from the tables. */
-    val balance: Double get() = (totalPurchases - totalPaid).coerceAtLeast(0.0)
+    /** Signed balance: positive = debt on the customer, negative = credit in his favour. NEVER clamped. */
+    val balance: Double get() = ledger?.balance ?: 0.0
+
+    /** What the customer still owes (0 while he holds a credit). */
+    val debtAmount: Double get() = ledger?.debtAmount ?: 0.0
     val invoiceCount: Int get() = invoices.size
 }
 
@@ -128,25 +132,14 @@ class CustomerDetailViewModel(
                         }
                 }
                 launch {
-                    salesRepository.observeInvoicesTotalByCustomer(customerId)
+                    salesRepository.observeCustomerLedger(customerId)
                         .catch { e ->
                             if (e is CancellationException) throw e
-                            CrashTrap.recordNonFatal(e, "customer_invoices_total")
-                            emit(0.0)
+                            CrashTrap.recordNonFatal(e, "customer_ledger")
+                            emit(CustomerLedger(0.0, 0.0, 0.0, 0.0, emptyMap()))
                         }
-                        .collect { total ->
-                            state.value = state.value.copy(totalPurchases = total)
-                        }
-                }
-                launch {
-                    salesRepository.observePaymentsTotalByCustomer(customerId)
-                        .catch { e ->
-                            if (e is CancellationException) throw e
-                            CrashTrap.recordNonFatal(e, "customer_payments_total")
-                            emit(0.0)
-                        }
-                        .collect { total ->
-                            state.value = state.value.copy(totalPaid = total)
+                        .collect { ledger ->
+                            state.value = state.value.copy(ledger = ledger)
                         }
                 }
             }
@@ -233,39 +226,81 @@ fun CustomerDetailScreen(
                             )
                         }
                         Spacer(Modifier.height(14.dp))
-                        Text(
-                            "الرصيد المستحق (الدين)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
-                        Text(
-                            Numbers.money(state.balance) + " ل.س",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                        val headerLedger = state.ledger
+                        if (headerLedger != null && headerLedger.balance < -0.001) {
+                            // Customer credit (v1.8.1): the shop owes HIM money.
+                            // Its own label, an amber amount and an explanation —
+                            // a negative balance is a real state and is never
+                            // silently clamped to «0.00» again.
+                            Text(
+                                "رصيد دائن لصالح الزبون",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                Numbers.money(headerLedger.creditAmount) + " ل.س",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = Color(0xFFFFD54F),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "مبلغ مستحق لهذا الزبون لدى المحل — يُحتسب تلقائيًا في مشترياته القادمة.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        } else {
+                            Text(
+                                "الرصيد المستحق (الدين)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                            Text(
+                                Numbers.money(state.debtAmount) + " ل.س",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PremiumCard(Modifier.weight(1f)) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("إجمالي المشتريات", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(Numbers.money(state.totalPurchases) + " ل.س", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
+                // Ledger cards (v1.8.1): purchases / returns / CASH paid are
+                // three separate figures — a return is never folded into
+                // «paid» again. «المردود نقدًا» appears only when cash was
+                // actually handed back for some return.
+                val ledger = state.ledger
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LedgerStatCard(
+                            "إجمالي المشتريات",
+                            Numbers.money(ledger?.totalPurchases ?: 0.0) + " ل.س",
+                            Modifier.weight(1f)
+                        )
+                        LedgerStatCard(
+                            "إجمالي المرتجعات",
+                            Numbers.money(ledger?.totalReturns ?: 0.0) + " ل.س",
+                            Modifier.weight(1f)
+                        )
                     }
-                    PremiumCard(Modifier.weight(1f)) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("عدد الفواتير", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(Numbers.int(state.invoiceCount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LedgerStatCard(
+                            "إجمالي المدفوع نقدًا",
+                            Numbers.money(ledger?.cashPaid ?: 0.0) + " ل.س",
+                            Modifier.weight(1f)
+                        )
+                        LedgerStatCard(
+                            "عدد الفواتير",
+                            Numbers.int(state.invoiceCount),
+                            Modifier.weight(1f)
+                        )
                     }
-                    PremiumCard(Modifier.weight(1f)) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("إجمالي المدفوع", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(Numbers.money(state.totalPaid) + " ل.س", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
+                    if ((ledger?.cashRefunded ?: 0.0) > 0.0) {
+                        LedgerStatCard(
+                            "المردود نقدًا للزبون",
+                            Numbers.money(ledger?.cashRefunded ?: 0.0) + " ل.س",
+                            Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -275,7 +310,7 @@ fun CustomerDetailScreen(
                     icon = Icons.Filled.Payments,
                     onClick = { showPayDialog = true },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = state.balance > 0.0
+                    enabled = state.debtAmount > 0.0
                 )
             }
             item {
@@ -303,7 +338,11 @@ fun CustomerDetailScreen(
                                 )
                             }
                             Text(
-                                "المجموع ${Numbers.money(invoice.total)} • المدفوع ${Numbers.money(invoice.paid)} • المتبقي ${Numbers.money(invoice.remaining)} ل.س",
+                                // v1.8.1: المتبقي is the truthful figure from
+                                // the shared ledger (after this invoice's
+                                // returns and FIFO-allocated later payments),
+                                // not the sale-time snapshot on the invoice.
+                                "المجموع ${Numbers.money(invoice.total)} • المدفوع ${Numbers.money(invoice.paid)} • المتبقي ${Numbers.money(state.ledger?.remainingFor(invoice.id) ?: invoice.remaining)} ل.س",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -353,7 +392,7 @@ fun CustomerDetailScreen(
             title = { Text("تسديد دفعة") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("الدين الحالي: ${Numbers.money(state.balance)} ل.س")
+                    Text("الدين الحالي: ${Numbers.money(state.debtAmount)} ل.س")
                     PremiumTextField(
                         value = amountText,
                         onValueChange = { amountText = Numbers.sanitizeDecimal(it); payError = null },
@@ -370,7 +409,7 @@ fun CustomerDetailScreen(
                     val amount = Numbers.parseDecimal(amountText)
                     when {
                         amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
-                        amount > state.balance + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
+                        amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
                         else -> {
                             viewModel.recordPayment(amount)
                             showPayDialog = false
@@ -382,5 +421,20 @@ fun CustomerDetailScreen(
                 TextButton(onClick = { showPayDialog = false }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+/** One labelled figure of the customer's ledger cards (v1.8.1). */
+@Composable
+private fun LedgerStatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    PremiumCard(modifier) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
     }
 }

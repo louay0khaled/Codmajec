@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CategoryEntity::class,
         ProductVariantEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -104,12 +104,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3 → v4 (app v1.8.1): `returns` gains `cashRefunded` — the cash part of
+         * a return that was physically handed back to the customer, i.e. the
+         * persisted half of the return split (see [ReturnEntity.cashRefunded]).
+         * A pure ADD COLUMN with DEFAULT 0: every pre-existing return reads as
+         * «no cash was handed back», which is exactly the accounting-fix model
+         * for legacy data (their lump مرتجع credit rows stay in payments as
+         * history and are excluded from cash-paid by the ledger). No data is
+         * touched, so the upgrade is lossless by construction.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE returns ADD COLUMN `cashRefunded` REAL NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "storepos.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }

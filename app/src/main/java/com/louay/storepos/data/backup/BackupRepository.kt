@@ -158,6 +158,10 @@ class BackupRepository(
                     put("customerId", r.customerId ?: JSONObject.NULL)
                     put("total", r.total); put("itemsJson", r.itemsJson)
                     put("createdAt", r.createdAt)
+                    // v1.8.1 (DB v4): the return split's persisted cash half.
+                    // Additive field — older readers ignore it, and restores
+                    // of older backups default it to 0 on the way in.
+                    put("cashRefunded", r.cashRefunded)
                 })
             }
         })
@@ -424,7 +428,11 @@ class BackupRepository(
                         customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
                         total = o.getLong("total"),
                         itemsJson = o.getString("itemsJson"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        // Backups written before v1.8.1 have no such key: the
+                        // return then reads as legacy (no cash handed back),
+                        // exactly like a pre-v4 database row.
+                        cashRefunded = o.optDouble("cashRefunded", 0.0)
                     )
                 }
                 if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
