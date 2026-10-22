@@ -64,7 +64,7 @@ class SettingsRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val APP_THEME = stringPreferencesKey("app_theme")
         val THEME_CHOSEN = booleanPreferencesKey("theme_chosen")
-        val LAST_CLOUD_BACKUP_AT = longPreferencesKey("last_cloud_backup_at")
+        val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
         val LOW_STOCK_THRESHOLD = doublePreferencesKey("low_stock_threshold")
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
@@ -141,13 +141,22 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.THEME_CHOSEN] = true }
     }
 
-    /** When the owner last sent a backup to their own cloud (Telegram/Drive) — 0 = never. */
-    val lastCloudBackupAt: Flow<Long> = context.settingsDataStore.data.map { prefs ->
-        prefs[Keys.LAST_CLOUD_BACKUP_AT] ?: 0L
+    /**
+     * True once the owner has been through the cinematic first-launch
+     * onboarding (commercial v1.1.1). Absent on every pre-1.1.1 install —
+     * but the onboarding gate ALSO requires «no profile yet», and any
+     * pre-existing install already has a profile, so upgraders never see
+     * it; only genuine fresh installs do. (The old cloud-share backup
+     * timestamp key that lived here was removed with that card in 1.1.1;
+     * the orphaned stored value, if any, is simply never read again.)
+     */
+    val onboardingSeen: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ONBOARDING_SEEN] ?: false
     }
 
-    suspend fun setLastCloudBackupAt(epochMs: Long) {
-        context.settingsDataStore.edit { prefs -> prefs[Keys.LAST_CLOUD_BACKUP_AT] = epochMs }
+    /** Marks the onboarding as seen — it never shows again on this install. */
+    suspend fun markOnboardingSeen() {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.ONBOARDING_SEEN] = true }
     }
 
     /** Low-stock alert threshold for the dashboard's low-stock section (v1.6; section relocated in v1.7). */

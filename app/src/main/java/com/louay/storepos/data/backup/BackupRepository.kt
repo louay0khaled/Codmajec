@@ -2,13 +2,11 @@ package com.louay.storepos.data.backup
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
-import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.CategoryEntity
@@ -44,8 +42,8 @@ import org.json.JSONObject
  * Format version 4 (app v1.7): each product now carries its photo INLINE as
  * `imageData` (Base64 NO_WRAP of the stored JPEG) instead of the old shared
  * top-level "images" map — one copy of the bytes, traveling with its product
- * through every export path (Downloads, share-sheet, cloud share, all built
- * on [buildBackupJson]). Backups therefore grow by the images' size; that is
+ * through every export path (Downloads export, the automatic folder backup,
+ * all built on [buildBackupJson]). Backups therefore grow by the images' size; that is
  * intended (photos are ≤ ~250KB each since v1.7). Import still honors the
  * legacy "images" map so v1–v3 files restore exactly as before.
  * Uses org.json only; no serialization library.
@@ -206,29 +204,6 @@ class BackupRepository(
         // v4: no top-level "images" map anymore — photos travel inline per
         // product (see `imageData` above), so the bytes exist exactly once.
         return root.toString(2)
-    }
-
-    /**
-     * Writes the standard backup JSON into cacheDir/shared/ so it can be sent through
-     * the system share sheet (Telegram «الرسائل المحفوظة», Google Drive…) — the app
-     * itself still holds no INTERNET permission; the user's chosen app does the sending.
-     */
-    suspend fun createShareBackupFile(): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-        val file = File(dir, "backup_${Numbers.todayFileStamp()}.json")
-        file.writeText(buildBackupJson(), Charsets.UTF_8)
-        file
-    }
-
-    /** ACTION_SEND intent for a backup file (FileProvider URI, JSON MIME type). */
-    fun shareIntent(file: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        return Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, file.name)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
     }
 
     /** Writes the backup JSON into Downloads/StorePOS and returns a user-facing location label. */

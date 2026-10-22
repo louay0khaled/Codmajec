@@ -164,6 +164,8 @@ fun AppRoot(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
     val themeChosen by container.settingsRepository.themeChosen
         .collectAsStateWithLifecycle(initialValue = false)
+    val onboardingSeen by container.settingsRepository.onboardingSeen
+        .collectAsStateWithLifecycle(initialValue = false)
     val securityEnabled by container.settingsRepository.securityEnabled
         .collectAsStateWithLifecycle(initialValue = false)
     val animationsEnabled by container.settingsRepository.animationsEnabled
@@ -192,6 +194,20 @@ fun AppRoot(container: AppContainer) {
                 current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
+                // Cinematic onboarding (commercial v1.1.1): a genuine fresh
+                // install — no profile yet and the intro never seen — meets
+                // the presentation FIRST; finishing or skipping it lands on
+                // the profile setup below, then the theme picker, then POS.
+                // The gate needs «no profile», so returning/upgrading users
+                // (who always have one) can never reach it, and the lock
+                // branches are untouched (onboarding precedes any PIN by
+                // construction).
+                current != null && !current.hasProfile && !onboardingSeen ->
+                    com.louay.storepos.ui.onboarding.OnboardingScreen(
+                        onFinished = {
+                            scope.launch { container.settingsRepository.markOnboardingSeen() }
+                        }
+                    )
                 needsSetup || lockedByFlag || lockedBySecurity -> AuthScreen(container)
                 // One-time picker: AFTER login (no store data is shown in it —
                 // only identity previews), exactly once; «لاحقًا» keeps the

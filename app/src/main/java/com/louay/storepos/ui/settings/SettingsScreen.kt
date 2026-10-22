@@ -1,7 +1,11 @@
 package com.louay.storepos.ui.settings
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,28 +21,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,38 +57,66 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.ThemeMode
-import com.louay.storepos.ui.theme.ThemeOptionCard
-import androidx.compose.material3.FilterChip
+import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.rememberAppVersionName
+import com.louay.storepos.ui.theme.ThemeOptionCard
+import com.louay.storepos.ui.theme.displayDescription
+import com.louay.storepos.ui.theme.displayName
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.ShopShortcut
-import kotlinx.coroutines.launch
-import android.Manifest
-import android.bluetooth.BluetoothAdapter
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.compose.material3.Switch
-import androidx.core.content.ContextCompat
-import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.util.ThermalPrinter
+import kotlinx.coroutines.launch
 
 private enum class PinAction { SET, CHANGE, REMOVE }
+
+/**
+ * Settings, reorganized (commercial v1.1.1, owner: the page was «عشوائية
+ * جدًا وغير منتظمة»). The screen is now seven calm, ordered sections —
+ * المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة، حول التطبيق —
+ * each introduced by a [SettingsSectionHeader] and built from the same
+ * PremiumCards as before. EVERY control from the old flat page survives
+ * in its new home; the ONLY removal is the v1.5 cloud-share backup card
+ * (Telegram/Drive share-sheet), superseded by the automatic folder backup
+ * — manual file export/import stays, it is the restore path.
+ */
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Row(
+        modifier = Modifier.padding(start = 2.dp, top = 10.dp, bottom = 0.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(width = 4.dp, height = 22.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(MaterialTheme.colorScheme.primary)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
 
 @Composable
 fun SettingsScreen(container: AppContainer) {
@@ -95,8 +130,6 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = false)
     val biometricEnabled by container.settingsRepository.biometricEnabled
         .collectAsStateWithLifecycle(initialValue = false)
-    val lastCloudBackupAt by container.settingsRepository.lastCloudBackupAt
-        .collectAsStateWithLifecycle(initialValue = 0L)
     // v1.10 — auto-backup + sound/motion settings state.
     val autoBackupEnabled by container.settingsRepository.autoBackupEnabled
         .collectAsStateWithLifecycle(initialValue = true)
@@ -110,12 +143,14 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = true)
     val animationsEnabled by container.settingsRepository.animationsEnabled
         .collectAsStateWithLifecycle(initialValue = true)
+    val thermal by container.settingsRepository.thermalPrinter
+        .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
     var exportingAll by remember { mutableStateOf(false) }
-    var sendingCloudBackup by remember { mutableStateOf(false) }
+    var themesExpanded by remember { mutableStateOf(false) }
 
     var storeName by remember { mutableStateOf("") }
     var ownerPhone by remember { mutableStateOf("") }
@@ -231,6 +266,37 @@ fun SettingsScreen(container: AppContainer) {
         }
     }
 
+    // ---- Thermal printer picker (v1.6) ----
+    var showPrinterPicker by remember { mutableStateOf(false) }
+    var testingPrinter by remember { mutableStateOf(false) }
+    fun persistThermal(updated: ThermalPrinterSettings) {
+        scope.launch { container.settingsRepository.setThermalPrinter(updated) }
+    }
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showPrinterPicker = true
+        } else {
+            Toast.makeText(
+                context,
+                "يلزم منح إذن البلوتوث لاختيار الطابعة الحرارية",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    fun openPrinterPicker() {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.BLUETOOTH_CONNECT
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        } else {
+            showPrinterPicker = true
+        }
+    }
+
     val current = session
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -238,8 +304,11 @@ fun SettingsScreen(container: AppContainer) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // ================= ١) المحل =================
+            SettingsSectionHeader("المحل")
+
             // ---- بيانات المحل ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
@@ -307,7 +376,7 @@ fun SettingsScreen(container: AppContainer) {
                                 path = logoPath,
                                 modifier = Modifier
                                     .size(72.dp)
-                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                             Spacer(Modifier.padding(horizontal = 8.dp))
                             Column {
@@ -367,13 +436,13 @@ fun SettingsScreen(container: AppContainer) {
                                 path = logoPath,
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                             )
                         } else {
                             Box(
                                 modifier = Modifier
                                     .size(56.dp)
-                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(androidx.compose.ui.graphics.Color(0xFF0C0C0F)),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -420,13 +489,114 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
+            // ================= ٢) المظهر =================
+            SettingsSectionHeader("المظهر")
+
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // الهوية البصرية الحالية + تغييرها (قائمة الثيمات مطوية
+                    // افتراضيًا — هدوء الصفحة أولًا، والتفاصيل عند الطلب).
+                    Text("الهوية البصرية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "الثيم الحالي: ${appTheme.displayName()}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                appTheme.displayDescription(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { themesExpanded = !themesExpanded }) {
+                            Text(if (themesExpanded) "إغلاق القائمة" else "تغيير الثيم")
+                        }
+                    }
+                    if (themesExpanded) {
+                        AppTheme.entries.forEach { theme ->
+                            ThemeOptionCard(
+                                theme = theme,
+                                selected = appTheme == theme,
+                                onSelect = {
+                                    scope.launch { container.settingsRepository.setAppTheme(theme) }
+                                    themesExpanded = false
+                                },
+                                compact = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // وضع العرض (فاتح / داكن / حسب النظام).
+                    Text("وضع العرض", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    ThemeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            ThemeMode.LIGHT -> "فاتح"
+                            ThemeMode.DARK -> "داكن"
+                            ThemeMode.SYSTEM -> "حسب النظام"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    scope.launch { container.settingsRepository.setThemeMode(mode) }
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = {
+                                    scope.launch { container.settingsRepository.setThemeMode(mode) }
+                                }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // مفتاح الحركات الرئيسي (كان في بطاقة الأصوات قبل إعادة
+                    // التنظيم — مكانه الطبيعي هنا، مع المظهر).
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("حركات الأيقونات والأزرار", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "ارتداد نابض عند الضغط ونبضة سلة الشراء — أوقفها لوضع هادئ تمامًا.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = animationsEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
+                            }
+                        )
+                    }
+                }
+            }
+
+            // ================= ٣) الأمان =================
+            SettingsSectionHeader("الأمان")
+
             // ---- الأمان (v1.9: مفتاح رئيسي + بصمة؛ v1.9.2: القفل عند الإغلاق فقط) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("الأمان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("قفل التطبيق والرقم السري", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -511,97 +681,50 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ---- المظهر ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("المظهر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    ThemeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            ThemeMode.LIGHT -> "فاتح"
-                            ThemeMode.DARK -> "داكن"
-                            ThemeMode.SYSTEM -> "حسب النظام"
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch { container.settingsRepository.setThemeMode(mode) }
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = themeMode == mode,
-                                onClick = {
-                                    scope.launch { container.settingsRepository.setThemeMode(mode) }
-                                }
-                            )
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            }
+            // ================= ٤) الأصوات =================
+            SettingsSectionHeader("الأصوات")
 
-            // ---- الثيمات (v1.7) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("الثيمات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "اختر مظهر التطبيق — يُطبَّق فورًا دون إعادة تشغيل.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AppTheme.entries.forEach { theme ->
-                        ThemeOptionCard(
-                            theme = theme,
-                            selected = appTheme == theme,
-                            onSelect = {
-                                scope.launch { container.settingsRepository.setAppTheme(theme) }
-                            },
-                            compact = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            // ---- النسخ الاحتياطي ----
+            // ---- الأصوات (v1.10) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("النسخ الاحتياطي", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("أصوات العمليات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "بيانات متجرك محفوظة على هذا الجهاز فقط. صدّر نسخة احتياطية بانتظام واحتفظ بها في مكان آمن.",
+                        "أصوات قصيرة بأسلوب الأصوات الشهيرة (الكاشير عند البيع، العملة عند " +
+                            "التسديد، بيب الماسح) — مُصنّعة داخل التطبيق نفسه، وليست تسجيلات " +
+                            "تجارية. اختر نغمة كل عملية أو أسكتها، وجرّبها قبل الاعتماد.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                runCatching { container.backupRepository.exportToDownloads() }
-                                    .onSuccess { location ->
-                                        container.soundManager.play(
-                                            com.louay.storepos.util.SoundEvent.BACKUP_DONE
-                                        )
-                                        snackbar.showSnackbar("تم حفظ النسخة الاحتياطية في $location")
-                                    }
-                                    .onFailure { snackbar.showSnackbar("فشل التصدير: ${it.message}") }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("تشغيل الأصوات", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = soundEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch { container.settingsRepository.setSoundEnabled(enabled) }
                             }
-                        }) {
-                            Icon(Icons.Filled.Backup, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
-                            Text("تصدير نسخة احتياطية")
-                        }
-                        TextButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
-                            Icon(Icons.Filled.Restore, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
-                            Text("استيراد نسخة")
+                        )
+                    }
+                    if (soundEnabled) {
+                        com.louay.storepos.util.SoundEvent.entries.forEach { event ->
+                            SoundEventRow(
+                                container = container,
+                                event = event,
+                                onPickVariant = { variant ->
+                                    scope.launch {
+                                        container.settingsRepository.setSoundVariant(event.name, variant)
+                                    }
+                                }
+                            )
                         }
                     }
                 }
             }
+
+            // ================= ٥) النسخ الاحتياطي =================
+            SettingsSectionHeader("النسخ الاحتياطي")
 
             // ---- النسخ الاحتياطي التلقائي (v1.10) ----
             PremiumCard(Modifier.fillMaxWidth()) {
@@ -692,148 +815,39 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ---- النسخة الاحتياطية السحابية (بالمشاركة) ----
+            // ---- النسخ الاحتياطي اليدوي (تصدير / استيراد) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Text("نسخة يدوية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "النسخة الاحتياطية السحابية",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "النسخة تبقى عندك: أرسلها إلى تيليجرامك «الرسائل المحفوظة» أو Google Drive؛ " +
-                            "التطبيق نفسه لا يتصل بالإنترنت أبدًا. وعند الحاجة للاستعادة: نزّل الملف على " +
-                            "الجهاز ثم اختر «استيراد نسخة» من بطاقة النسخ الاحتياطي أعلاه.",
+                        "بيانات متجرك محفوظة على هذا الجهاز فقط. صدّر نسخة احتياطية بانتظام واحتفظ بها في مكان آمن.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (lastCloudBackupAt <= 0L) {
-                        Text(
-                            "آخر إرسال: لم تُرسَل بعد",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    } else {
-                        Text(
-                            "آخر إرسال: ${Numbers.formatDateTime(lastCloudBackupAt)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        val ageMs = System.currentTimeMillis() - lastCloudBackupAt
-                        // v1.10: the nag respects the AUTOMATIC backup —
-                        // when it is on, healthy (folder verified) and
-                        // recent, the data is already protected off-device
-                        // and there is nothing to nag about.
-                        val autoHealthy = autoBackupEnabled &&
-                            autoBackupStatus == 1 &&
-                            lastAutoBackupAt > 0L &&
-                            System.currentTimeMillis() - lastAutoBackupAt <= 7L * 24 * 60 * 60 * 1000
-                        if (ageMs > 7L * 24 * 60 * 60 * 1000 && !autoHealthy) {
-                            Text(
-                                "مرّ أكثر من 7 أيام على آخر نسخة سحابية — أرسل نسخة جديدة الآن.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = com.louay.storepos.ui.theme.AccentAmber
-                            )
-                        }
-                    }
-                    if (sendingCloudBackup) {
-                        Box(
-                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    } else {
-                        GradientButton(
-                            text = "إرسال نسخة احتياطية",
-                            icon = Icons.Filled.CloudUpload,
-                            onClick = {
-                                sendingCloudBackup = true
-                                scope.launch {
-                                    runCatching {
-                                        val file = container.backupRepository.createShareBackupFile()
-                                        container.settingsRepository.setLastCloudBackupAt(
-                                            System.currentTimeMillis()
-                                        )
-                                        context.startActivity(
-                                            Intent.createChooser(
-                                                container.backupRepository.shareIntent(file),
-                                                "إرسال النسخة الاحتياطية إلى…"
-                                            )
-                                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { container.backupRepository.exportToDownloads() }
+                                    .onSuccess { location ->
                                         container.soundManager.play(
                                             com.louay.storepos.util.SoundEvent.BACKUP_DONE
                                         )
-                                    }.onFailure {
-                                        snackbar.showSnackbar("فشل تجهيز النسخة: ${it.message}")
+                                        snackbar.showSnackbar("تم حفظ النسخة الاحتياطية في $location")
                                     }
-                                    sendingCloudBackup = false
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            // ---- الأصوات والحركات (v1.10) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        "الأصوات والحركات",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "أصوات قصيرة بأسلوب الأصوات الشهيرة (الكاشير عند البيع، العملة عند " +
-                            "التسديد، بيب الماسح) — مُصنّعة داخل التطبيق نفسه، وليست تسجيلات " +
-                            "تجارية. اختر نغمة كل عملية أو أسكتها، وجرّبها قبل الاعتماد.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("أصوات العمليات", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = soundEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.settingsRepository.setSoundEnabled(enabled) }
+                                    .onFailure { snackbar.showSnackbar("فشل التصدير: ${it.message}") }
                             }
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("حركات الأيقونات والأزرار", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "ارتداد نابض عند الضغط ونبضة سلة الشراء — أوقفها لوضع هادئ تمامًا.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        }) {
+                            Icon(Icons.Filled.Backup, contentDescription = null)
+                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Text("تصدير نسخة احتياطية")
                         }
-                        Switch(
-                            checked = animationsEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
-                            }
-                        )
-                    }
-                    if (soundEnabled) {
-                        com.louay.storepos.util.SoundEvent.entries.forEach { event ->
-                            SoundEventRow(
-                                container = container,
-                                event = event,
-                                onPickVariant = { variant ->
-                                    scope.launch {
-                                        container.settingsRepository.setSoundVariant(event.name, variant)
-                                    }
-                                }
-                            )
+                        TextButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
+                            Icon(Icons.Filled.Restore, contentDescription = null)
+                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Text("استيراد نسخة")
                         }
                     }
                 }
@@ -893,38 +907,10 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
+            // ================= ٦) الطابعة =================
+            SettingsSectionHeader("الطابعة")
+
             // ---- الطابعة الحرارية (بلوتوث ESC/POS) — v1.6 ----
-            val thermal by container.settingsRepository.thermalPrinter
-                .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
-            var showPrinterPicker by remember { mutableStateOf(false) }
-            var testingPrinter by remember { mutableStateOf(false) }
-            fun persistThermal(updated: ThermalPrinterSettings) {
-                scope.launch { container.settingsRepository.setThermalPrinter(updated) }
-            }
-            val btPermissionLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { granted ->
-                if (granted) {
-                    showPrinterPicker = true
-                } else {
-                    Toast.makeText(
-                        context,
-                        "يلزم منح إذن البلوتوث لاختيار الطابعة الحرارية",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-            fun openPrinterPicker() {
-                if (Build.VERSION.SDK_INT >= 31 &&
-                    ContextCompat.checkSelfPermission(
-                        context, Manifest.permission.BLUETOOTH_CONNECT
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                } else {
-                    showPrinterPicker = true
-                }
-            }
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الطابعة الحرارية (بلوتوث)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1041,67 +1027,10 @@ fun SettingsScreen(container: AppContainer) {
                     }
                 }
             }
-            if (showPrinterPicker) {
-                val devices = remember(showPrinterPicker) {
-                    runCatching {
-                        @Suppress("DEPRECATION")
-                        BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.toList().orEmpty()
-                    }.getOrDefault(emptyList())
-                }
-                AlertDialog(
-                    onDismissRequest = { showPrinterPicker = false },
-                    title = { Text("اختر الطابعة المقترنة") },
-                    text = {
-                        Column {
-                            if (devices.isEmpty()) {
-                                Text(
-                                    "لا توجد أجهزة بلوتوث مقترنة. اقرن الطابعة من إعدادات البلوتوث في الهاتف أولًا ثم عُد إلى هنا.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                            devices.forEach { device ->
-                                val deviceName = runCatching { device.name }.getOrNull()
-                                    ?: "جهاز بلوتوث"
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            persistThermal(
-                                                thermal.copy(mac = device.address, name = deviceName)
-                                            )
-                                            showPrinterPicker = false
-                                        }
-                                        .padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(deviceName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            device.address,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                            if (thermal.configured) {
-                                TextButton(onClick = {
-                                    persistThermal(thermal.copy(mac = null, name = null))
-                                    showPrinterPicker = false
-                                }) {
-                                    Text("إلغاء اختيار الطابعة", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {},
-                    dismissButton = {
-                        TextButton(onClick = { showPrinterPicker = false }) { Text("إغلاق") }
-                    }
-                )
-            }
 
-            // ---- حول + خروج ----
+            // ================= ٧) حول التطبيق =================
+            SettingsSectionHeader("حول التطبيق")
+
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1124,7 +1053,7 @@ fun SettingsScreen(container: AppContainer) {
             OutlinedButton(
                 onClick = { scope.launch { container.sessionRepository.logout() } },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Filled.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.padding(horizontal = 6.dp))
@@ -1133,6 +1062,66 @@ fun SettingsScreen(container: AppContainer) {
             Spacer(Modifier.height(8.dp))
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+    }
+
+    if (showPrinterPicker) {
+        val devices = remember(showPrinterPicker) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.toList().orEmpty()
+            }.getOrDefault(emptyList())
+        }
+        AlertDialog(
+            onDismissRequest = { showPrinterPicker = false },
+            title = { Text("اختر الطابعة المقترنة") },
+            text = {
+                Column {
+                    if (devices.isEmpty()) {
+                        Text(
+                            "لا توجد أجهزة بلوتوث مقترنة. اقرن الطابعة من إعدادات البلوتوث في الهاتف أولًا ثم عُد إلى هنا.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    devices.forEach { device ->
+                        val deviceName = runCatching { device.name }.getOrNull()
+                            ?: "جهاز بلوتوث"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    persistThermal(
+                                        thermal.copy(mac = device.address, name = deviceName)
+                                    )
+                                    showPrinterPicker = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(deviceName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    device.address,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (thermal.configured) {
+                        TextButton(onClick = {
+                            persistThermal(thermal.copy(mac = null, name = null))
+                            showPrinterPicker = false
+                        }) {
+                            Text("إلغاء اختيار الطابعة", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPrinterPicker = false }) { Text("إغلاق") }
+            }
+        )
     }
 
     pinAction?.let { action ->
