@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,13 +59,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.data.local.CustomerEntity
-import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.theme.AccentAmber
+import com.louay.storepos.ui.theme.BrandIdentities
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
-import com.louay.storepos.ui.theme.PrimaryTeal
-import com.louay.storepos.ui.theme.PrimaryTealDeep
+import com.louay.storepos.ui.theme.mixColors
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.Dispatchers
@@ -72,12 +72,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Design card: surface color, 1dp hairline outline. Radius/elevation follow
- * the theme family: 18dp + flat in TEAL_CLASSIC, 20dp + a whisper of
- * elevation (1dp, Apple-flat) in APPLE_GLASS.
- * Cards deliberately stay opaque even in APPLE_GLASS — only bars, sheets, the
- * drawer and hero headers sample the backdrop blur (per-card blur nodes would
- * tax scrolling for no visible gain).
+ * Design card: surface color, 1dp hairline outline, 20dp radius and a
+ * whisper of elevation (1dp — flat, flagship-style). One treatment for ALL
+ * eight identities since v1.9; identities change colors, not geometry.
+ * Cards deliberately stay opaque — only bars, sheets, the drawer and hero
+ * headers sample the backdrop blur (per-card blur nodes would tax scrolling
+ * for no visible gain).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,11 +86,10 @@ fun PremiumCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val appleStyle = LocalAppTheme.current == AppTheme.APPLE_GLASS
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    val elevation = CardDefaults.cardElevation(defaultElevation = if (appleStyle) 1.dp else 0.dp)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    val shape = RoundedCornerShape(if (appleStyle) 20.dp else 18.dp)
+    val shape = RoundedCornerShape(20.dp)
     if (onClick != null) {
         Card(
             modifier = modifier, shape = shape, colors = colors, elevation = elevation,
@@ -103,11 +102,47 @@ fun PremiumCard(
     }
 }
 
-/** The only gradient in the app: a subtle two-stop in the primary teal family. */
+/**
+ * The brand gradient (drawer header band): for INSTAGRAM it IS the famous
+ * five-stop gradient; for every other identity it is the identity's own
+ * primary deepened toward black — one gradient language, eight colors.
+ */
 @Composable
-fun primaryGradient(): Brush = Brush.linearGradient(
-    colors = listOf(PrimaryTeal, PrimaryTealDeep)
-)
+fun primaryGradient(): Brush {
+    val gradient = BrandIdentities[LocalAppTheme.current]?.gradient
+    val primary = MaterialTheme.colorScheme.primary
+    return if (gradient != null) {
+        Brush.linearGradient(gradient)
+    } else {
+        Brush.linearGradient(listOf(primary, mixColors(primary, Color.Black, 0.28f)))
+    }
+}
+
+/**
+ * The owner's shop logo (v1.9), decoded off the main thread through the
+ * ImageStore cache and fitted inside [modifier]'s bounds. Renders nothing
+ * while loading or when the file is gone — callers pair it with a brand-mark
+ * fallback if they need a guaranteed visual.
+ */
+@Composable
+fun LogoImage(
+    path: String,
+    modifier: Modifier = Modifier,
+    maxSizePx: Int = 256
+) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { ImageStore.decodeSampled(path, maxSizePx) }
+    }
+    val bmp = bitmap
+    if (bmp != null) {
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = null,
+            modifier = modifier,
+            contentScale = ContentScale.Fit
+        )
+    }
+}
 
 /** The real versionName from the package manager (never a hardcoded string). */
 @Composable
@@ -122,9 +157,9 @@ fun rememberAppVersionName(fallback: String = "1.3"): String {
 }
 
 /**
- * Full-width solid primary button (52dp height). Radius follows the theme:
- * 14dp in TEAL_CLASSIC, a full Apple pill in APPLE_GLASS. Press feedback is
- * color-only in every theme (Material's tonal shift) — no scale or shadow
+ * Full-width solid primary button (52dp height), always a full pill since
+ * v1.9 (the flagship treatment is universal across identities). Press
+ * feedback is color-only (Material's tonal shift) — no scale or shadow
  * jumps, per the design study.
  */
 @Composable
@@ -135,12 +170,11 @@ fun GradientButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
-    val pill = LocalAppTheme.current == AppTheme.APPLE_GLASS
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(52.dp),
-        shape = if (pill) RoundedCornerShape(50) else RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,

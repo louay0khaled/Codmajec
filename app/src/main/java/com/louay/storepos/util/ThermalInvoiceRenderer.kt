@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -27,7 +28,8 @@ object ThermalInvoiceRenderer {
         storeName: String,
         storePhone: String,
         widthDots: Int,
-        remainingOverride: Double? = null
+        remainingOverride: Double? = null,
+        logo: Bitmap? = null
     ): Bitmap {
         val invoice = data.invoice
         // v1.8.1 outputs audit: «المتبقي» prints the truthful shared-ledger
@@ -57,7 +59,9 @@ object ThermalInvoiceRenderer {
         val totalPaint = textPaint(27f, bold = true)
 
         // Estimate, then crop: generous per-item allowance (wrapped name + detail).
-        val estHeight = ((760f + data.items.size * 118f) * s).toInt().coerceIn(400, 16000)
+        // A logo adds its fitted height (≤170·s) plus breathing room.
+        val logoAllowance = if (logo != null) 200f else 0f
+        val estHeight = ((760f + logoAllowance + data.items.size * 118f) * s).toInt().coerceIn(400, 16000)
         val bitmap = Bitmap.createBitmap(widthDots, estHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
@@ -121,6 +125,28 @@ object ThermalInvoiceRenderer {
             by += layout.height.toFloat()
         }
         y = bandH + 8 * s
+
+        // ---- Owner logo (v1.9): centered under the identity band, fitted to
+        // at most half the roll width and 170·s tall, aspect preserved. It is
+        // drawn onto this same bitmap, so the printer's monochrome raster
+        // threshold treats it exactly like everything else; transparent
+        // areas show the receipt's white. No logo → identical layout. ----
+        if (logo != null && logo.width > 0 && logo.height > 0) {
+            val fit = minOf(
+                (contentW * 0.5f) / logo.width,
+                (170f * s) / logo.height
+            ).coerceAtLeast(0.01f)
+            val dstW = logo.width * fit
+            val dstH = logo.height * fit
+            val dstX = (widthDots - dstW) / 2f
+            val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(
+                logo, null,
+                RectF(dstX, y, dstX + dstW, y + dstH),
+                logoPaint
+            )
+            y += dstH + 8 * s
+        }
 
         // ---- Serial / date / customer ----
         row("رقم الفاتورة:", invoice.serial, boldPaint)

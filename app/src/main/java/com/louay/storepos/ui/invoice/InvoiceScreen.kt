@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,13 +113,14 @@ class InvoiceViewModel(
     }
 
     /** (Re)generates the invoice PDF with the current shop identity. Returns the file. */
-    suspend fun buildPdf(): File? = withContext(Dispatchers.IO) {
+    suspend fun buildPdf(logo: android.graphics.Bitmap? = null): File? = withContext(Dispatchers.IO) {
         val invoice = data.value ?: return@withContext null
         // v1.8.1: the PDF carries the same truthful remaining as the screen
         // (the live ledger figure once computed; the print / thermal /
         // WhatsApp actions read the state at tap time, so they are always
         // current even if this early cached file predates the computation).
-        pdfGenerator.generate(invoice, storeName.value, storePhone.value, remaining.value)
+        // v1.9: [logo] is the owner's shop logo for the header band.
+        pdfGenerator.generate(invoice, storeName.value, storePhone.value, remaining.value, logo)
     }
 }
 
@@ -147,13 +149,24 @@ fun InvoiceScreen(
     var pdfFile by remember { mutableStateOf<File?>(null) }
     val liveStoreName by viewModel.storeName.collectAsStateWithLifecycle()
     val liveStorePhone by viewModel.storePhone.collectAsStateWithLifecycle()
+    // Owner logo (v1.9) for every output of this screen: PDF, framework
+    // print, and the thermal receipt. Decoded off-thread; null = no logo.
+    val session by container.sessionRepository.session
+        .collectAsStateWithLifecycle(initialValue = null)
+    val logoBitmap by produceState<android.graphics.Bitmap?>(null, session?.logoPath) {
+        val path = session?.logoPath
+        value = if (path.isNullOrBlank()) null
+        else withContext(Dispatchers.IO) { container.imageStore.loadLogoBitmap(path) }
+    }
 
     LaunchedEffect(invoiceId) {
         viewModel.data.collect { data = it }
     }
-    LaunchedEffect(data) {
-        if (data != null && pdfFile == null) {
-            pdfFile = runCatching { viewModel.buildPdf() }.getOrNull()
+    // Keyed on the logo too: a logo decoded a beat after the invoice must
+    // still land in the pre-generated share PDF.
+    LaunchedEffect(data, logoBitmap) {
+        if (data != null) {
+            pdfFile = runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
         }
     }
 
@@ -313,7 +326,8 @@ fun InvoiceScreen(
                             // Print renders live at the printer's own paper size (no A4 copy),
                             // with the screen's truthful remaining (v1.8.1 parity).
                             container.pdfGenerator.print(
-                                context, invoiceData, liveStoreName, liveStorePhone, liveRemaining
+                                context, invoiceData, liveStoreName, liveStorePhone, liveRemaining,
+                                logo = logoBitmap
                             )
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -329,7 +343,7 @@ fun InvoiceScreen(
                                 val settings = container.settingsRepository.thermalPrinter.first()
                                 ThermalPrinter.printInvoice(
                                     context, settings, invoiceData, liveStoreName, liveStorePhone,
-                                    liveRemaining
+                                    liveRemaining, logo = logoBitmap
                                 ).onSuccess {
                                     Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
                                 }.onFailure { e ->
@@ -346,7 +360,7 @@ fun InvoiceScreen(
                     TextButton(
                         onClick = {
                             scope.launch {
-                                val file = pdfFile ?: runCatching { viewModel.buildPdf() }.getOrNull()
+                                val file = pdfFile ?: runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
                                 if (file != null) {
                                     val intent = container.pdfGenerator.shareIntent(file)
                                     context.startActivity(Intent.createChooser(intent, "مشاركة الفاتورة"))

@@ -7,16 +7,20 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import android.graphics.BitmapFactory
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.XlsxCell
+import com.louay.storepos.util.XlsxImage
 import com.louay.storepos.util.XlsxNumFormat
 import com.louay.storepos.util.XlsxSheet
 import com.louay.storepos.util.XlsxWriter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** A generated export: the cache file (for sharing) and its user-facing Downloads location. */
@@ -332,11 +336,34 @@ class ExportRepository(
         }
     }
 
+    /**
+     * The owner's logo as an embeddable image (v1.9): the stored PNG's bytes
+     * + pixel size, or null when no logo is set / the file is unreadable —
+     * in which case every workbook is EXACTLY the pre-v1.9 file.
+     */
+    private suspend fun logoImage(): XlsxImage? = runCatching {
+        val path = SessionRepository(context).session.first().logoPath
+        if (path.isBlank()) return null
+        val file = File(path)
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        XlsxImage(file.readBytes(), bounds.outWidth, bounds.outHeight)
+    }.getOrNull()
+
     /** Writes the workbook into filesDir/exports/ and mirrors it into Downloads/StorePOS. */
-    private fun writeAndMirror(fileName: String, sheets: List<XlsxSheet>): ExportedFile {
+    private suspend fun writeAndMirror(fileName: String, sheets: List<XlsxSheet>): ExportedFile {
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val file = File(dir, fileName)
-        XlsxWriter.write(file, sheets)
+        // v1.9: the logo rides at the top of each workbook's FIRST sheet.
+        val logo = logoImage()
+        val branded = if (logo != null && sheets.isNotEmpty()) {
+            sheets.mapIndexed { index, sheet ->
+                if (index == 0) sheet.copy(headerImage = logo) else sheet
+            }
+        } else sheets
+        XlsxWriter.write(file, branded)
         val label = copyToDownloads(file, fileName)
         return ExportedFile(file, label)
     }

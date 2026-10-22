@@ -19,21 +19,23 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 /**
- * Visual theme family. Orthogonal to [ThemeMode]: the mode decides
- * light/dark, the theme decides palette, shapes and surface treatments.
+ * Visual identity. Orthogonal to [ThemeMode]: the mode decides light/day vs
+ * dark/night, the identity decides the palette. The composition (glass
+ * chrome, pill buttons, card geometry) is shared by all identities — only
+ * the colors change (v1.9, owner: «أزيل كل الثيمات واصنع ثيمات لأشهر
+ * الهويات البصرية على الإنترنت»).
  *
- * v1.8 lineup (owner verdict on the v1.7 four: «لا تشبه Apple في شيئ»):
- *  - APPLE_GLASS — the flagship: authentic Apple frosted glass. LIGHT by
- *    default (soft #F5F5F7 backdrop, white cards, #0071E3 accent, pill
- *    buttons); its dark appearance is iOS dark (true black, #1C1C1E cards).
- *  - TEAL_CLASSIC — the v1.6 store look, kept as the legacy alternative and
- *    still the value an install with no stored choice resolves to.
+ * v1.9 lineup — eight identities inspired by famous internet brands, each a
+ * data-driven palette record in ui/theme (palette → ONE scheme builder):
+ * APPLE (the default), WHATSAPP, TELEGRAM, SPOTIFY, NETFLIX, INSTAGRAM
+ * (the gradient identity), X_TWITTER, YOUTUBE.
  *
- * The v1.7 stored names (GLASS_PRO / APPLE_CLEAN / DARK_CHARCOAL) no longer
- * exist as enum entries; the [appTheme] reader maps them forward to
- * APPLE_GLASS so an upgraded install lands on the new flagship, never a crash.
+ * Every earlier stored name (APPLE_GLASS / TEAL_CLASSIC from v1.8, and
+ * GLASS_PRO / APPLE_CLEAN / DARK_CHARCOAL from v1.7) no longer exists; the
+ * [appTheme] reader maps ANY legacy or unknown value to APPLE, the new
+ * default, so an upgraded install can never crash on a retired string.
  */
-enum class AppTheme { APPLE_GLASS, TEAL_CLASSIC }
+enum class AppTheme { APPLE, WHATSAPP, TELEGRAM, SPOTIFY, NETFLIX, INSTAGRAM, X_TWITTER, YOUTUBE }
 
 /**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
@@ -69,6 +71,8 @@ class SettingsRepository(private val context: Context) {
         val PRINTER_WIDTH = intPreferencesKey("printer_width")
         val PRINTER_AUTO = booleanPreferencesKey("printer_auto")
         val PRINTER_DRAWER = booleanPreferencesKey("printer_drawer")
+        val SECURITY_ENABLED = booleanPreferencesKey("security_enabled")
+        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
     }
 
     companion object {
@@ -89,16 +93,22 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
-     * Chosen visual theme; absent/unknown = TEAL_CLASSIC (the pre-1.7 look).
-     * v1.8 migration: the retired v1.7 stored values (GLASS_PRO, APPLE_CLEAN,
-     * DARK_CHARCOAL) resolve to the new APPLE_GLASS flagship instead of
-     * failing — an upgraded install can never crash or lose its choice here.
+     * Chosen visual identity; absent/unknown/legacy = APPLE (the v1.9
+     * default). v1.9 migration: EVERY retired stored value (v1.8's
+     * APPLE_GLASS / TEAL_CLASSIC, v1.7's GLASS_PRO / APPLE_CLEAN /
+     * DARK_CHARCOAL) and any unrecognized string resolves to APPLE — an
+     * upgraded install lands on the new default, never a crash.
      */
     val appTheme: Flow<AppTheme> = context.settingsDataStore.data.map { prefs ->
         when (prefs[Keys.APP_THEME]) {
-            "APPLE_GLASS" -> AppTheme.APPLE_GLASS
-            "GLASS_PRO", "APPLE_CLEAN", "DARK_CHARCOAL" -> AppTheme.APPLE_GLASS
-            else -> AppTheme.TEAL_CLASSIC
+            "WHATSAPP" -> AppTheme.WHATSAPP
+            "TELEGRAM" -> AppTheme.TELEGRAM
+            "SPOTIFY" -> AppTheme.SPOTIFY
+            "NETFLIX" -> AppTheme.NETFLIX
+            "INSTAGRAM" -> AppTheme.INSTAGRAM
+            "X_TWITTER" -> AppTheme.X_TWITTER
+            "YOUTUBE" -> AppTheme.YOUTUBE
+            else -> AppTheme.APPLE
         }
     }
 
@@ -149,6 +159,40 @@ class SettingsRepository(private val context: Context) {
             autoPrint = prefs[Keys.PRINTER_AUTO] ?: false,
             drawerPulse = prefs[Keys.PRINTER_DRAWER] ?: false
         )
+    }
+
+    /**
+     * App-lock master switch (v1.9, owner: «خيار الأمان زر تشغيل وإيقاف»).
+     * OFF (default) = the app never locks: a stored PIN stays unused.
+     * ON = a PIN must exist (Settings routes through PIN creation when the
+     * switch is flipped with no PIN) and the app re-locks every time it
+     * leaves the foreground (see StorePosApp's lifecycle observer).
+     */
+    val securityEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.SECURITY_ENABLED] ?: false
+    }
+
+    suspend fun setSecurityEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SECURITY_ENABLED] = enabled
+            // Fingerprint unlock lives UNDER the master switch: killing the
+            // switch retires the sub-toggle's stored value with it, so the
+            // two can never disagree about state.
+            if (!enabled) prefs[Keys.BIOMETRIC_ENABLED] = false
+        }
+    }
+
+    /**
+     * Fingerprint-unlock sub-toggle (v1.9): meaningful only while
+     * [securityEnabled] is on. Settings renders it only when the device can
+     * actually authenticate (hardware present + a fingerprint enrolled).
+     */
+    val biometricEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BIOMETRIC_ENABLED] ?: false
+    }
+
+    suspend fun setBiometricEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.BIOMETRIC_ENABLED] = enabled }
     }
 
     suspend fun setThermalPrinter(settings: ThermalPrinterSettings) {

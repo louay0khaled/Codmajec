@@ -7,56 +7,57 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * The StorePOS brand mark: a hand-authored storefront glyph (24dp viewBox) drawn only
- * from basic path commands (M/L/H/V/A/Z) — trapezoid awning with a three-scallop fringe,
- * a plain shop body, an EvenOdd door cutout, and a thin ground base. Same geometry as the
- * launcher foreground (res/drawable/ic_launcher_foreground.xml) so the app icon and the
- * in-app mark are one identity. Fill is solid black; [Icon] applies the requested tint.
+ * The StorePOS brand mark (v1.9 — the luxury identity): an elegant shopping
+ * bag drawn with the fewest possible strokes — a round handle arc, a
+ * softly-rounded bag body, and a slim diamond cut out of its center
+ * (EvenOdd hole). One strong shape, generous negative space, no text —
+ * it reads «رقي واحترافية» at any size. Same geometry as the launcher
+ * foreground (res/drawable/ic_launcher_foreground.xml, where it is rendered
+ * in layered golds on deep ink) so the app icon and the in-app mark are one
+ * identity. Here the fill is solid black; [Icon] applies the requested tint,
+ * and the handle is a stroke path in the same tint.
  */
 val BrandStorefront: ImageVector by lazy(LazyThreadSafetyMode.NONE) {
     ImageVector.Builder(
-        name = "BrandStorefront",
+        name = "BrandBag",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
         viewportHeight = 24f
     ).apply {
+        // Handle: a single round arc above the bag mouth.
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.3f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(8.44f, 10.67f)
+            curveTo(8.44f, 6.67f, 15.56f, 6.67f, 15.56f, 10.67f)
+        }
+        // Bag body with the diamond negative-space cutout.
         path(
             fill = SolidColor(Color.Black),
             pathFillType = PathFillType.EvenOdd
         ) {
-            // Awning: trapezoid with a three-scallop fringe along its bottom edge.
-            moveTo(3f, 9f)
-            lineTo(4.6f, 4f)
-            horizontalLineTo(19.4f)
-            lineTo(21f, 9f)
-            lineTo(16.5f, 9f)
-            arcTo(1.5f, 1.5f, 0f, false, true, -3f, 0f)
-            arcTo(1.5f, 1.5f, 0f, false, true, -3f, 0f)
-            arcTo(1.5f, 1.5f, 0f, false, true, -3f, 0f)
+            moveTo(6.89f, 9.78f)
+            lineTo(17.11f, 9.78f)
+            lineTo(18.22f, 19.11f)
+            quadTo(18.44f, 20.89f, 16.44f, 20.89f)
+            lineTo(7.56f, 20.89f)
+            quadTo(5.56f, 20.89f, 5.78f, 19.11f)
             close()
-            // Body.
-            moveTo(5f, 11.2f)
-            verticalLineTo(20f)
-            horizontalLineTo(19f)
-            verticalLineTo(11.2f)
-            close()
-            // Door (EvenOdd hole in the body).
-            moveTo(10.2f, 20f)
-            verticalLineTo(14.8f)
-            horizontalLineTo(13.8f)
-            verticalLineTo(20f)
-            close()
-            // Ground base.
-            moveTo(2.5f, 20.35f)
-            horizontalLineTo(21.5f)
-            verticalLineTo(21.35f)
-            horizontalLineTo(2.5f)
+            // Diamond (EvenOdd hole in the body).
+            moveTo(12f, 13.33f)
+            lineTo(13.33f, 15.33f)
+            lineTo(12f, 17.33f)
+            lineTo(10.67f, 15.33f)
             close()
         }
     }.build()

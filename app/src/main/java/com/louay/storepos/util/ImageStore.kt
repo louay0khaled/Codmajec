@@ -70,6 +70,68 @@ class ImageStore(private val context: Context) {
     }
 
     // ------------------------------------------------------------------
+    // Owner logo (v1.9). One file — filesDir/logo/store_logo.png — always
+    // PNG so a transparent logo stays transparent on invoices and sheets.
+    // Capped at 512px: plenty for a drawer header, an invoice header box
+    // and a thermal raster, and it keeps the Base64 backup copy small.
+    // ------------------------------------------------------------------
+
+    /** The canonical logo file (may not exist yet). */
+    fun logoFile(): File = File(context.filesDir, "logo").apply { mkdirs() }
+        .resolve("store_logo.png")
+
+    /**
+     * Imports a gallery image as THE logo: EXIF-normalized decode →
+     * downscale to ≤512px → PNG (alpha preserved). Overwrites any previous
+     * logo. Returns the canonical path; throws when the image cannot be
+     * decoded or written so the caller can surface an honest error.
+     */
+    fun importLogo(uri: Uri): String {
+        val decoded = decodeGalleryForCrop(uri)
+            ?: throw IllegalStateException("تعذّرت قراءة الصورة المختارة")
+        val scaled = downscaleTo(decoded, LOGO_MAX)
+        val dest = logoFile()
+        val ok = runCatching {
+            FileOutputStream(dest).use { out ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            dest.length() > 0
+        }.getOrDefault(false)
+        if (scaled !== decoded && !scaled.isRecycled) scaled.recycle()
+        if (!decoded.isRecycled) decoded.recycle()
+        if (!ok) throw IllegalStateException("تعذّر حفظ الشعار")
+        evictFromCache(dest.absolutePath)
+        return dest.absolutePath
+    }
+
+    /** Decodes the logo for outputs/UI (sampled, cached) — null when unset/gone. */
+    fun loadLogoBitmap(path: String, maxSizePx: Int = LOGO_MAX): Bitmap? =
+        decodeSampled(path, maxSizePx)
+
+    /**
+     * Backup restore (v1.9): writes decoded PNG bytes as the logo file and
+     * returns its path; null when the bytes are not a decodable image.
+     */
+    fun writeLogoPng(bytes: ByteArray): String? {
+        if (BitmapFactory.decodeByteArray(bytes, 0, bytes.size) == null) return null
+        val dest = logoFile()
+        val ok = runCatching {
+            FileOutputStream(dest).use { it.write(bytes) }
+            dest.length() > 0
+        }.getOrDefault(false)
+        if (!ok) return null
+        evictFromCache(dest.absolutePath)
+        return dest.absolutePath
+    }
+
+    /** Removes the logo file (backup import without a logo = full restore). */
+    fun deleteLogo() {
+        val file = logoFile()
+        runCatching { file.delete() }
+        evictFromCache(file.absolutePath)
+    }
+
+    // ------------------------------------------------------------------
     // 3:4 photo pipeline (v1.7 cropper → v1.8 automatic center-crop).
     //
     // The v1.6 pipeline decoded camera/gallery images RAW — BitmapFactory
@@ -292,6 +354,9 @@ class ImageStore(private val context: Context) {
     companion object {
         private const val MAX_DIMENSION = 1024
         private const val JPEG_QUALITY = 85
+
+        /** Owner-logo cap (v1.9): the largest side of the stored PNG. */
+        private const val LOGO_MAX = 512
 
         // v1.7 crop pipeline bounds: source decoded at ≤2048px for editing,
         // crops saved at ≤900×1200 (exact 3:4) targeting ≤250KB per image so

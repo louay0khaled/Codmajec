@@ -52,7 +52,6 @@ import com.louay.storepos.data.repo.LowStockEntry
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.repo.computeLowStockEntries
-import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.ui.components.PremiumCard
@@ -60,7 +59,6 @@ import com.louay.storepos.ui.components.ShimmerBox
 import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.AccentRed
-import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.glassSurface
 import com.louay.storepos.util.Numbers
 import java.text.SimpleDateFormat
@@ -264,7 +262,9 @@ fun DashboardScreen(
     val lowThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
     val lowFilter by viewModel.lowStockFilter.collectAsStateWithLifecycle()
     val seenKeys = remember { mutableSetOf<Any>() }
-    val glass = LocalAppTheme.current == AppTheme.APPLE_GLASS
+    // The greeting panel frosts against the identity backdrop in every
+    // identity since v1.9 (glass chrome is universal now).
+    val glass = true
 
     val visibleLowStock = remember(lowStockEntries, lowFilter) {
         when (lowFilter) {
@@ -636,9 +636,9 @@ fun DashboardScreen(
 
 /**
  * Greeting panel: welcome line, store name (bold), phone — a clean stack with
- * explicit onSurface-family colors in EVERY theme (the v1.8 fix for the black,
- * overlapping store name on the frosted panel). Frosted via Haze in
- * APPLE_GLASS; a plain PremiumCard otherwise.
+ * explicit onSurface-family colors in EVERY identity (the v1.8 fix for the black,
+ * overlapping store name on the frosted panel). Frosted via Haze (glass chrome
+ * is universal since v1.9).
  */
 @Composable
 private fun GreetingPanel(storeName: String, phone: String, glass: Boolean) {

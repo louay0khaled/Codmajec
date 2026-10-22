@@ -22,9 +22,12 @@ import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
+import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -170,6 +173,20 @@ class BackupRepository(
                 put(JSONObject().apply { put("key", s.key); put("value", s.value) })
             }
         })
+
+        // v1.9: the owner's logo travels with the backup (Base64 PNG, the
+        // same NO_WRAP convention as product photos) so changing phones
+        // never loses the shop's brand. No logo set → no key at all.
+        val logoPath = SessionRepository(context).session.first().logoPath
+        if (logoPath.isNotBlank()) {
+            val logoFile = File(logoPath)
+            if (logoFile.exists()) {
+                root.put("storeLogo", JSONObject().apply {
+                    put("fileName", logoFile.name)
+                    put("data", Base64.encodeToString(logoFile.readBytes(), Base64.NO_WRAP))
+                })
+            }
+        }
 
         // v4: no top-level "images" map anymore — photos travel inline per
         // product (see `imageData` above), so the bytes exist exactly once.
@@ -437,6 +454,24 @@ class BackupRepository(
                 }
                 if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
             }
+        }
+
+        // v1.9: the owner's logo restores with the backup (full-restore
+        // semantics — a backup WITHOUT a logo clears the current one, so the
+        // restored shop looks exactly like the backed-up shop).
+        val sessionRepo = SessionRepository(context)
+        val imageStore = ImageStore(context)
+        val logoObj = root.optJSONObject("storeLogo")
+        val logoData = logoObj?.optString("data")?.takeIf { it.isNotBlank() }
+        val restoredLogoPath = if (logoData != null) {
+            runCatching { Base64.decode(logoData, Base64.NO_WRAP) }.getOrNull()
+                ?.let { bytes -> imageStore.writeLogoPng(bytes) }
+        } else null
+        if (restoredLogoPath != null) {
+            sessionRepo.setLogoPath(restoredLogoPath)
+        } else {
+            imageStore.deleteLogo()
+            sessionRepo.setLogoPath("")
         }
     }
 

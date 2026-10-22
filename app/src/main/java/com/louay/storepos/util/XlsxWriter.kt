@@ -15,12 +15,31 @@ sealed interface XlsxCell {
     data class Num(val value: Double, val format: XlsxNumFormat = XlsxNumFormat.PLAIN) : XlsxCell
 }
 
+/**
+ * An image embedded in a sheet (v1.9 — the owner's logo). Raw PNG bytes plus
+ * their pixel dimensions; the writer caps the display size (see drawingXml).
+ */
+data class XlsxImage(
+    val pngBytes: ByteArray,
+    val widthPx: Int,
+    val heightPx: Int
+) {
+    override fun equals(other: Any?): Boolean =
+        other is XlsxImage && widthPx == other.widthPx && heightPx == other.heightPx &&
+            pngBytes.contentEquals(other.pngBytes)
+
+    override fun hashCode(): Int =
+        31 * (31 * pngBytes.contentHashCode() + widthPx) + heightPx
+}
+
 /** One worksheet: name, header labels, data rows and optional column widths (in characters). */
 data class XlsxSheet(
     val name: String,
     val headers: List<String>,
     val rows: List<List<XlsxCell>>,
-    val columnWidths: List<Double>? = null
+    val columnWidths: List<Double>? = null,
+    /** Optional header image anchored at the sheet's top-left cell (v1.9). */
+    val headerImage: XlsxImage? = null
 )
 
 /**
@@ -40,8 +59,15 @@ object XlsxWriter {
     fun write(file: File, sheets: List<XlsxSheet>) {
         require(sheets.isNotEmpty()) { "لا توجد أوراق للتصدير" }
         file.parentFile?.mkdirs()
+        // v1.9 image support: each image-bearing sheet gets its own drawing
+        // part (drawing1..K in sheet order) referencing xl/media/imageK.png.
+        // Sheets without an image produce EXACTLY the pre-v1.9 package.
+        val drawingBySheet = mutableMapOf<Int, Int>()
+        sheets.forEachIndexed { index, sheet ->
+            if (sheet.headerImage != null) drawingBySheet[index] = drawingBySheet.size + 1
+        }
         ZipOutputStream(FileOutputStream(file)).use { zip ->
-            zip.putEntry("[Content_Types].xml", contentTypes(sheets.size))
+            zip.putEntry("[Content_Types].xml", contentTypes(sheets.size, drawingBySheet.size))
             zip.putEntry("_rels/.rels", rootRels())
             zip.putEntry("docProps/core.xml", coreProps())
             zip.putEntry("docProps/app.xml", appProps(sheets))
@@ -49,7 +75,26 @@ object XlsxWriter {
             zip.putEntry("xl/_rels/workbook.xml.rels", workbookRels(sheets.size))
             zip.putEntry("xl/styles.xml", styles())
             sheets.forEachIndexed { index, sheet ->
-                zip.putEntry("xl/worksheets/sheet${index + 1}.xml", worksheet(sheet))
+                zip.putEntry(
+                    "xl/worksheets/sheet${index + 1}.xml",
+                    worksheet(sheet, drawingBySheet.containsKey(index))
+                )
+                val drawingIndex = drawingBySheet[index]
+                if (drawingIndex != null) {
+                    zip.putEntry(
+                        "xl/worksheets/_rels/sheet${index + 1}.xml.rels",
+                        sheetRels(drawingIndex)
+                    )
+                }
+            }
+            drawingBySheet.entries.sortedBy { it.value }.forEach { (sheetIndex, drawingIndex) ->
+                val image = sheets[sheetIndex].headerImage!!
+                zip.putEntryBytes("xl/media/image$drawingIndex.png", image.pngBytes)
+                zip.putEntry("xl/drawings/drawing$drawingIndex.xml", drawingXml(image))
+                zip.putEntry(
+                    "xl/drawings/_rels/drawing$drawingIndex.xml.rels",
+                    drawingRels(drawingIndex)
+                )
             }
         }
     }
@@ -60,21 +105,79 @@ object XlsxWriter {
         closeEntry()
     }
 
-    private fun contentTypes(sheetCount: Int): String {
+    private fun ZipOutputStream.putEntryBytes(name: String, bytes: ByteArray) {
+        putNextEntry(ZipEntry(name))
+        write(bytes)
+        closeEntry()
+    }
+
+    private fun contentTypes(sheetCount: Int, drawingCount: Int): String {
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sb.append("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""")
         sb.append("""<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""")
         sb.append("""<Default Extension="xml" ContentType="application/xml"/>""")
+        if (drawingCount > 0) {
+            sb.append("""<Default Extension="png" ContentType="image/png"/>""")
+        }
         sb.append("""<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""")
         for (i in 1..sheetCount) {
             sb.append("""<Override PartName="/xl/worksheets/sheet$i.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""")
+        }
+        for (i in 1..drawingCount) {
+            sb.append("""<Override PartName="/xl/drawings/drawing$i.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""")
         }
         sb.append("""<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>""")
         sb.append("""<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>""")
         sb.append("""<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>""")
         sb.append("</Types>")
         return sb.toString()
+    }
+
+    /** Sheet → drawing relationship (the sheet's only rel when it has an image). */
+    private fun sheetRels(drawingIndex: Int): String =
+        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+            """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
+            """<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing$drawingIndex.xml"/>""" +
+            """</Relationships>"""
+
+    /** Drawing → image relationship. */
+    private fun drawingRels(drawingIndex: Int): String =
+        """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+            """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
+            """<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image$drawingIndex.png"/>""" +
+            """</Relationships>"""
+
+    /**
+     * The drawing part: the logo as a one-cell-anchored picture at the
+     * sheet's top-left (A1), aspect preserved, display size capped at
+     * 190×64 px (9525 EMU per pixel). It floats over the header row's corner
+     * — tasteful branding, zero data displacement.
+     */
+    private fun drawingXml(image: XlsxImage): String {
+        val srcW = image.widthPx.coerceAtLeast(1)
+        val srcH = image.heightPx.coerceAtLeast(1)
+        var wPx = minOf(srcW, 190)
+        var hPx = srcH * wPx / srcW
+        if (hPx > 64) {
+            hPx = 64
+            wPx = srcW * hPx / srcH
+        }
+        val cx = (wPx * 9525).toLong()
+        val cy = (hPx * 9525).toLong()
+        return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+            """<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""" +
+            """<xdr:oneCellAnchor>""" +
+            """<xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>""" +
+            """<xdr:ext cx="$cx" cy="$cy"/>""" +
+            """<xdr:pic>""" +
+            """<xdr:nvPicPr><xdr:cNvPr id="1" name="Logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>""" +
+            """<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>""" +
+            """<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>""" +
+            """</xdr:pic>""" +
+            """<xdr:clientData/>""" +
+            """</xdr:oneCellAnchor>""" +
+            """</xdr:wsDr>"""
     }
 
     private fun rootRels(): String =
@@ -161,7 +264,7 @@ object XlsxWriter {
             """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
             """</styleSheet>"""
 
-    private fun worksheet(sheet: XlsxSheet): String {
+    private fun worksheet(sheet: XlsxSheet, hasDrawing: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
@@ -205,6 +308,10 @@ object XlsxWriter {
         sb.append("</sheetData>")
         sb.append("""<pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>""")
         sb.append("""<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>""")
+        // Schema order: <drawing> comes after <pageSetup> in CT_Worksheet.
+        if (hasDrawing) {
+            sb.append("""<drawing r:id="rId1"/>""")
+        }
         sb.append("</worksheet>")
         return sb.toString()
     }

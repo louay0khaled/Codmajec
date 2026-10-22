@@ -2,6 +2,7 @@ package com.louay.storepos.util
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -150,7 +151,8 @@ object InvoiceRenderer {
         pageWidth: Float,
         pageHeight: Float,
         margin: Float,
-        remainingOverride: Double? = null
+        remainingOverride: Double? = null,
+        logo: Bitmap? = null
     ) {
         val slices = layout(data.items.size, pageHeight, margin)
         val slice = slices.getOrElse(pageIndex) { slices.last() }
@@ -219,13 +221,28 @@ object InvoiceRenderer {
 
         // ---- Header band: store identity on the right, invoice meta on the left ----
         canvas.drawRect(0f, 0f, pageWidth, BAND_H, bandPaint)
+        // Owner logo (v1.9), first page only: fitted into a fixed box at the
+        // band's right edge (aspect preserved, never distorted — wide and
+        // tall logos both land inside 118×58pt). The store-name anchor
+        // shifts left of the logo; with no logo the layout is byte-identical
+        // to v1.8.1.
+        var titleRight = right
+        if (logo != null && pageIndex == 0 && logo.width > 0 && logo.height > 0) {
+            val fit = minOf(118f / logo.width, 58f / logo.height).coerceAtMost(2.5f)
+            val logoW = logo.width * fit
+            val logoH = logo.height * fit
+            val logoLeft = right - logoW
+            val logoTop = (BAND_H - logoH) / 2f
+            canvas.drawBitmap(logo, null, RectF(logoLeft, logoTop, right, logoTop + logoH), null)
+            titleRight = logoLeft - 12f
+        }
         titlePaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(storeName, right, 46f, titlePaint)
+        canvas.drawText(storeName, titleRight, 46f, titlePaint)
         subPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("فاتورة مبيعات", right, 74f, subPaint)
+        canvas.drawText("فاتورة مبيعات", titleRight, 74f, subPaint)
         if (storePhone.isNotBlank()) {
             val labelW = subPaint.measureText("فاتورة مبيعات")
-            canvas.drawText("$storePhone •", right - labelW - 10f, 74f, subPaint)
+            canvas.drawText("$storePhone •", titleRight - labelW - 10f, 74f, subPaint)
         }
         serialLabelPaint.textAlign = Paint.Align.LEFT
         canvas.drawText("رقم الفاتورة", left, 32f, serialLabelPaint)
@@ -418,7 +435,8 @@ class InvoicePdfGenerator(private val context: Context) {
         data: InvoiceWithItems,
         storeName: String,
         storePhone: String,
-        remainingOverride: Double? = null
+        remainingOverride: Double? = null,
+        logo: Bitmap? = null
     ): File {
         val dir = File(context.filesDir, "invoices").apply { mkdirs() }
         val file = File(dir, "${data.invoice.serial}.pdf")
@@ -440,7 +458,8 @@ class InvoicePdfGenerator(private val context: Context) {
                 pageWidth = pageWidth.toFloat(),
                 pageHeight = pageHeight.toFloat(),
                 margin = margin,
-                remainingOverride = remainingOverride
+                remainingOverride = remainingOverride,
+                logo = logo
             )
             doc.finishPage(page)
         }
@@ -459,13 +478,14 @@ class InvoicePdfGenerator(private val context: Context) {
         data: InvoiceWithItems,
         storeName: String,
         storePhone: String,
-        remainingOverride: Double? = null
+        remainingOverride: Double? = null,
+        logo: Bitmap? = null
     ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val jobName = data.invoice.serial
         manager.print(
             jobName,
-            InvoicePrintAdapter(data, storeName, storePhone, jobName, remainingOverride),
+            InvoicePrintAdapter(data, storeName, storePhone, jobName, remainingOverride, logo),
             null
         )
     }
@@ -516,7 +536,8 @@ class InvoicePrintAdapter(
     private val storeName: String,
     private val storePhone: String,
     private val jobName: String,
-    private val remainingOverride: Double? = null
+    private val remainingOverride: Double? = null,
+    private val logo: Bitmap? = null
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -593,7 +614,8 @@ class InvoicePrintAdapter(
                     pageWidth = contentRect.width().toFloat(),
                     pageHeight = contentRect.height().toFloat(),
                     margin = CONTENT_MARGIN,
-                    remainingOverride = remainingOverride
+                    remainingOverride = remainingOverride,
+                    logo = logo
                 )
                 canvas.restore()
                 doc.finishPage(page)

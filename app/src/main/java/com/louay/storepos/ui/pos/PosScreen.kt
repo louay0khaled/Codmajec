@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,7 +96,6 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.util.ThermalPrinter
-import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
@@ -106,7 +106,6 @@ import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.components.primaryGradient
-import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.glassFallbackColor
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
@@ -252,12 +251,14 @@ class PosViewModel(
         settings: ThermalPrinterSettings,
         storeName: String,
         storePhone: String,
+        logo: android.graphics.Bitmap? = null,
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
             val invoiceData = salesRepository.loadInvoice(invoiceId) ?: return@launch
             ThermalPrinter.printInvoice(
-                context.applicationContext, settings, invoiceData, storeName, storePhone
+                context.applicationContext, settings, invoiceData, storeName, storePhone,
+                logo = logo
             ).onFailure { e -> onError(e.message ?: "فشلت الطباعة الحرارية") }
         }
     }
@@ -314,6 +315,15 @@ fun PosScreen(
         .collectAsStateWithLifecycle(initialValue = null)
     val thermalSettings by container.settingsRepository.thermalPrinter
         .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
+    // Owner logo for the thermal auto-print (v1.9); decoded off-thread once
+    // per logo change, null when no logo is set.
+    val logoBitmap by produceState<android.graphics.Bitmap?>(null, session?.logoPath) {
+        val path = session?.logoPath
+        value = if (path.isNullOrBlank()) null
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            container.imageStore.loadLogoBitmap(path)
+        }
+    }
     // Precomputed once per cart change — tiles must not scan the cart on every recomposition.
     val cartQtyByProduct = remember(cart) {
         cart.groupBy { it.productId }.mapValues { entry -> entry.value.sumOf { it.quantity } }
@@ -326,12 +336,8 @@ fun PosScreen(
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
     // Entrance animation memory (v1.7): tile keys that already animated once.
     val seenTileKeys = remember { mutableSetOf<Any>() }
-    // Frosted sheet surface in the Apple glass theme.
-    val sheetContainerColor = if (LocalAppTheme.current == AppTheme.APPLE_GLASS) {
-        glassFallbackColor()
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
+    // Frosted sheet surface (glass chrome is universal since v1.9).
+    val sheetContainerColor = glassFallbackColor()
     var pickerProduct by remember { mutableStateOf<ProductWithStock?>(null) }
 
     // Continuous barcode scanning: decoded codes merge into the cart exactly like
@@ -685,7 +691,8 @@ fun PosScreen(
                                                 invoiceId = invoiceId,
                                                 settings = thermalSettings,
                                                 storeName = session?.storeName ?: "",
-                                                storePhone = session?.ownerPhone ?: ""
+                                                storePhone = session?.ownerPhone ?: "",
+                                                logo = logoBitmap
                                             ) { errorMessage ->
                                                 Toast.makeText(
                                                     context,

@@ -14,13 +14,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,26 +32,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
 /**
  * Fake auth, fully local: first run registers the shop (name + owner phone + optional PIN),
  * later runs just unlock. The shop identity is printed on every invoice — the product's core feature.
+ *
+ * v1.9: when the owner switched app security ON and enabled fingerprint
+ * unlock, and this phone actually has an enrolled fingerprint, the unlock
+ * branch ALSO offers the phone's fingerprint — an auto-prompt once when
+ * the screen appears (the fast way back in after the lock-on-exit), plus a
+ * fingerprint button to re-open it. Biometric success unlocks the session
+ * exactly like a correct PIN; the PIN field is always the fallback. No
+ * hardware / nothing enrolled → the option never appears at all.
  */
 @Composable
-fun AuthScreen(sessionRepository: SessionRepository) {
+fun AuthScreen(container: AppContainer) {
+    val sessionRepository = container.sessionRepository
     val session by sessionRepository.session.collectAsStateWithLifecycle(initialValue = null)
+    val securityEnabled by container.settingsRepository.securityEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val biometricEnabled by container.settingsRepository.biometricEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var storeName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -57,6 +77,31 @@ fun AuthScreen(sessionRepository: SessionRepository) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val current = session
+
+    // Fingerprint offer (v1.9): only in the unlock branch, only when the
+    // owner enabled BOTH the security switch and the fingerprint sub-toggle,
+    // and only when this phone can actually authenticate. The prompt is
+    // shown automatically once per appearance of the unlock screen.
+    val isUnlockBranch = current != null && current.hasProfile && current.pin.isNotEmpty()
+    val activity = context as? FragmentActivity
+    val biometricReady = isUnlockBranch && securityEnabled && biometricEnabled &&
+        activity != null && BiometricAuth.canAuthenticate(context)
+    var biometricMessage by remember { mutableStateOf<String?>(null) }
+    var promptShown by remember { mutableStateOf(false) }
+    LaunchedEffect(biometricReady) {
+        val host = activity
+        if (biometricReady && host != null && !promptShown) {
+            promptShown = true
+            BiometricAuth.prompt(
+                activity = host,
+                storeName = current?.storeName.orEmpty(),
+                onSuccess = { scope.launch { sessionRepository.unlock() } },
+                onDismissed = { /* the owner chose the PIN — nothing to say */ },
+                onError = { message -> biometricMessage = message }
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -70,7 +115,7 @@ fun AuthScreen(sessionRepository: SessionRepository) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(72.dp))
-            // Brand mark — the same storefront glyph as the launcher icon, store identity first
+            // Brand mark — the same luxury bag glyph as the launcher icon, store identity first
             BrandMark(
                 modifier = Modifier.size(64.dp),
                 tint = MaterialTheme.colorScheme.primary
@@ -178,6 +223,41 @@ fun AuthScreen(sessionRepository: SessionRepository) {
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (biometricReady) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                IconButton(onClick = {
+                                    BiometricAuth.prompt(
+                                        activity = activity!!,
+                                        storeName = current.storeName,
+                                        onSuccess = { scope.launch { sessionRepository.unlock() } },
+                                        onDismissed = { },
+                                        onError = { message -> biometricMessage = message }
+                                    )
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Fingerprint,
+                                        contentDescription = "الدخول بالبصمة",
+                                        modifier = Modifier.size(40.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    "الدخول بالبصمة",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                biometricMessage?.let {
+                                    Text(
+                                        it,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

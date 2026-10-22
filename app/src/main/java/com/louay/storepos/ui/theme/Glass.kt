@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import com.louay.storepos.data.session.AppTheme
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
@@ -27,16 +26,17 @@ import dev.chrisbanes.haze.materials.CupertinoMaterials
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 
 /**
- * APPLE_GLASS plumbing (v1.7, rebuilt v1.8), built on Haze 1.1.1 (API verified
- * against the published AAR): the app backdrop is registered once as the blur
- * SOURCE via [Modifier.haze]; bars/sheets/drawer opt into being glass
- * CHILDREN via [glassSurface], which renders CupertinoMaterials.ultraThin —
- * the same frosted recipe Apple uses (light: white ~80%, strong blur).
+ * Frosted-glass plumbing, built on Haze 1.1.1 (pinned — see build.gradle):
+ * the app backdrop is registered once as the blur SOURCE via [Modifier.haze];
+ * bars/sheets/drawer opt into being glass CHILDREN via [glassSurface], which
+ * renders CupertinoMaterials.ultraThin over the live backdrop.
  *
- * The HazeState is only provided while APPLE_GLASS is active; everywhere else
- * [glassSurface] is a no-op, so the classic theme pays nothing. On Android < 12
- * Haze itself degrades to tint-without-blur; the translucent fallback color
- * below keeps the look coherent there too.
+ * v1.9: the glass COMPOSITION is universal — every one of the eight brand
+ * identities renders over its own tinted backdrop and frosts its chrome the
+ * same way; the identity changes only the colors the backdrop and the
+ * materials derive from. On Android < 12 Haze itself degrades to
+ * tint-without-blur; the translucent fallback color below keeps the look
+ * coherent there too.
  */
 val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 
@@ -44,19 +44,18 @@ val LocalHazeState = staticCompositionLocalOf<HazeState?> { null }
 @Composable
 fun glassFallbackColor(): Color {
     val dark = LocalDarkTheme.current
-    return if (dark) Color(0xFF1C1C1E).copy(alpha = 0.78f)
-    else Color.White.copy(alpha = 0.80f)
+    return if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.82f)
+    else MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
 }
 
 /**
- * Makes the element a frosted-glass surface in APPLE_GLASS: real backdrop blur
- * clipped to [shape]. In other themes returns the modifier unchanged — the
- * caller keeps its normal opaque styling there.
+ * Makes the element a frosted-glass surface: real backdrop blur clipped to
+ * [shape] when a Haze state is in scope (it always is, at the app root),
+ * the translucent fallback color otherwise.
  */
 @OptIn(ExperimentalHazeApi::class, ExperimentalHazeMaterialsApi::class)
 @Composable
 fun Modifier.glassSurface(shape: Shape): Modifier {
-    if (LocalAppTheme.current != AppTheme.APPLE_GLASS) return this
     val state = LocalHazeState.current
     val fallback = glassFallbackColor()
     val surface = MaterialTheme.colorScheme.surface
@@ -73,24 +72,25 @@ fun Modifier.glassSurface(shape: Shape): Modifier {
     }
 }
 
-/** True when the current composition should render glass treatments. */
+/** True while glass treatments apply (a Haze state is in scope). */
 @Composable
-fun isGlassTheme(): Boolean = LocalAppTheme.current == AppTheme.APPLE_GLASS
+fun isGlassTheme(): Boolean = LocalHazeState.current != null
 
 /**
- * The APPLE_GLASS backdrop (v1.8): in LIGHT a soft #F5F5F7-based gradient with
- * barely-there tints (the world behind Apple's frosted chrome); in DARK a
- * true-black gradient with the faintest cool lifts — iOS dark, not navy.
- * A slow drift moves behind all content, registered as the Haze blur source. Rendered
- * once at the app root; static gradient when reduced motion is preferred by
- * the composition (the drift is a 24s cross-fade, well under any distraction
- * threshold, and it never touches the POS scrolling path — the grid scrolls
- * over this already-composited layer).
+ * The identity backdrop: a soft gradient world built from the ACTIVE
+ * identity's own colors — its background washed with hints of its primary
+ * and secondary; for INSTAGRAM, the signature five-stop gradient itself,
+ * washed toward the background so text stays readable over it. A slow
+ * 24s drift cross-fades behind all content (one alpha blend of an
+ * already-composited layer — it never enters the POS scrolling path).
+ * Registered as the Haze blur source; rendered once at the app root.
  */
 @OptIn(ExperimentalHazeApi::class)
 @Composable
 fun GlassBackdrop(state: HazeState, modifier: Modifier = Modifier) {
     val dark = LocalDarkTheme.current
+    val identity = BrandIdentities.getValue(LocalAppTheme.current)
+    val base = if (dark) identity.dark else identity.light
     val transition = rememberInfiniteTransition(label = "glassBackdrop")
     val drift by transition.animateFloat(
         initialValue = 0f,
@@ -98,23 +98,14 @@ fun GlassBackdrop(state: HazeState, modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(24000), RepeatMode.Reverse),
         label = "glassDrift"
     )
-    val colors = if (dark) {
-        listOf(
-            Color(0xFF000000),
-            Color(0xFF0B0B0E),
-            Color(0xFF101014),
-            Color(0xFF05070A)
+    val wash = if (dark) 0.66f else 0.55f
+    val colors = identity.gradient?.map { mixColors(it, base.background, wash) }
+        ?: listOf(
+            base.background,
+            mixColors(base.background, base.primary, 0.10f),
+            mixColors(base.background, base.secondary, 0.08f),
+            base.background
         )
-    } else {
-        listOf(
-            Color(0xFFF5F5F7),
-            Color(0xFFEAF1F9),
-            Color(0xFFF6F1E7),
-            Color(0xFFEDF5EE)
-        )
-    }
-    // Two cross-fading linear gradients give the drift without per-frame cost
-    // beyond one alpha blend of an already-drawn layer.
     Box(modifier.haze(state)) {
         Box(
             Modifier

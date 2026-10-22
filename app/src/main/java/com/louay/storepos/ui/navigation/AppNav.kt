@@ -74,6 +74,7 @@ import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
 import com.louay.storepos.ui.components.BrandMark
+import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
@@ -88,7 +89,6 @@ import com.louay.storepos.ui.product.ProductEditScreen
 import com.louay.storepos.ui.sales.SalesScreen
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.theme.GlassBackdrop
-import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalHazeState
 import com.louay.storepos.ui.theme.ThemePickerScreen
 import com.louay.storepos.ui.theme.glassSurface
@@ -132,39 +132,52 @@ private val SECTIONS = listOf(
 private val SECTION_ROUTES = SECTIONS.map { it.route }.toSet()
 
 /**
- * Session gate: loading → fake auth → one-time theme picker (v1.7) → main app.
- * Session and theme choice both live in DataStore, so the picker survives
+ * Session gate: loading → fake auth → one-time identity picker (v1.7) → main app.
+ * Session and identity choice both live in DataStore, so the picker survives
  * process death and shows exactly once per install.
  *
- * In APPLE_GLASS this root also renders the soft Apple backdrop
- * and publishes its [HazeState] so bars/drawer/sheets can frost themselves
- * against it. In every other theme nothing changes visually.
+ * v1.9 security gate: with the Settings master switch ON (and a PIN set),
+ * entry demands authentication whenever this process has not been unlocked —
+ * cold starts (the in-memory flag starts false) and every return from the
+ * background (StorePosApp's lifecycle observer calls lock() on ON_STOP).
+ * With the switch OFF the gate behaves exactly as it always did (the
+ * persisted loggedIn flag alone decides).
+ *
+ * This root also renders the active identity's backdrop and publishes its
+ * [HazeState] so bars/drawer/sheets can frost themselves against it.
  */
 @Composable
 fun AppRoot(container: AppContainer) {
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
     val appTheme by container.settingsRepository.appTheme
-        .collectAsStateWithLifecycle(initialValue = AppTheme.TEAL_CLASSIC)
+        .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
     val themeChosen by container.settingsRepository.themeChosen
         .collectAsStateWithLifecycle(initialValue = false)
+    val securityEnabled by container.settingsRepository.securityEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val unlockedInProcess by container.sessionRepository.unlockedInProcess
+        .collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val hazeState = remember { HazeState() }
-    val glass = appTheme == AppTheme.APPLE_GLASS
+
+    val current = session
+    val needsSetup = current != null && !current.hasProfile
+    val lockedByFlag = current != null && current.hasProfile && !current.loggedIn
+    val lockedBySecurity = current != null && current.hasProfile &&
+        securityEnabled && current.pin.isNotEmpty() && !unlockedInProcess
 
     Box(Modifier.fillMaxSize()) {
-        if (glass) {
-            GlassBackdrop(state = hazeState, modifier = Modifier.fillMaxSize())
-        }
-        CompositionLocalProvider(LocalHazeState provides if (glass) hazeState else null) {
+        GlassBackdrop(state = hazeState, modifier = Modifier.fillMaxSize())
+        CompositionLocalProvider(LocalHazeState provides hazeState) {
             when {
-                session == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                current == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                session?.loggedIn != true -> AuthScreen(container.sessionRepository)
+                needsSetup || lockedByFlag || lockedBySecurity -> AuthScreen(container)
                 // One-time picker: AFTER login (no store data is shown in it —
-                // only theme previews), exactly once; «لاحقًا» keeps the
-                // classic default and never nags again.
+                // only identity previews), exactly once; «لاحقًا» keeps the
+                // default (آبل) and never nags again.
                 !themeChosen -> ThemePickerScreen(
                     currentTheme = appTheme,
                     onPick = { picked ->
@@ -196,9 +209,10 @@ private fun MainShell(container: AppContainer) {
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
 
-    // Glass chrome: in APPLE_GLASS the scaffold lets the AppRoot backdrop
-    // show through and the top bar / drawer frost themselves against it.
-    val glass = LocalAppTheme.current == AppTheme.APPLE_GLASS
+    // Glass chrome (universal since v1.9): the scaffold lets the AppRoot
+    // identity backdrop show through and the top bar / drawer frost
+    // themselves against it, in every identity.
+    val glass = true
 
     // Feed the crash trap: the current route pattern is the single most useful
     // clue in a report (e.g. it names the screen that was open when things died).
@@ -251,7 +265,9 @@ private fun MainShell(container: AppContainer) {
                     Modifier
                 }
             ) {
-                // Identity header: gradient band, brand mark + store name + owner phone
+                // Identity header: gradient band, the OWNER'S LOGO when one
+                // is set (v1.9 — his brand leads his drawer; the app brand
+                // mark is only the no-logo fallback) + store name + phone.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -261,7 +277,17 @@ private fun MainShell(container: AppContainer) {
                         Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        BrandMark(Modifier.size(34.dp), tint = Color.White)
+                        val logoPath = session?.logoPath.orEmpty()
+                        if (logoPath.isNotBlank()) {
+                            LogoImage(
+                                path = logoPath,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                        } else {
+                            BrandMark(Modifier.size(34.dp), tint = Color.White)
+                        }
                         Spacer(Modifier.size(12.dp))
                         Column {
                             Text(

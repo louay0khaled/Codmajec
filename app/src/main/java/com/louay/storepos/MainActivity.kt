@@ -1,8 +1,8 @@
 package com.louay.storepos
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +19,13 @@ import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.ui.navigation.AppRoot
 import com.louay.storepos.ui.theme.StorePosTheme
 
-class MainActivity : ComponentActivity() {
+/**
+ * A [FragmentActivity] (not a plain ComponentActivity) since v1.9: the
+ * fingerprint unlock's BiometricPrompt anchors its dialog on the activity's
+ * FragmentManager. FragmentActivity IS a ComponentActivity, so the Compose
+ * setContent path below is unchanged.
+ */
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as StorePosApp).container
@@ -27,10 +33,10 @@ class MainActivity : ComponentActivity() {
             // The user's theme choice (فاتح / داكن / حسب النظام) decides the color scheme.
             val themeMode by container.settingsRepository.themeMode
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            // The theme family (زجاجي Apple / كلاسيكي) — orthogonal to the
-            // light/dark mode above and persisted alongside it.
+            // The visual identity (آبل / واتساب / تيليجرام / …) — orthogonal to
+            // the light/dark mode above and persisted alongside it.
             val appTheme by container.settingsRepository.appTheme
-                .collectAsStateWithLifecycle(initialValue = AppTheme.TEAL_CLASSIC)
+                .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 ThemeMode.LIGHT -> false
@@ -43,13 +49,10 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
-                        // APPLE_GLASS: transparent root so the backdrop in
-                        // AppRoot shows through the frosted chrome.
-                        color = if (appTheme == AppTheme.APPLE_GLASS) {
-                            Color.Transparent
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        }
+                        // Transparent root in every identity (v1.9): the
+                        // identity backdrop rendered by AppRoot shows through
+                        // and the chrome frosts itself against it.
+                        color = Color.Transparent
                     ) {
                         AppRoot(container)
                     }

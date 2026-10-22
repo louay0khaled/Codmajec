@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -56,9 +58,11 @@ import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.ui.theme.ThemeOptionCard
 import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 import android.Manifest
@@ -79,7 +83,11 @@ fun SettingsScreen(container: AppContainer) {
     val themeMode by container.settingsRepository.themeMode
         .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val appTheme by container.settingsRepository.appTheme
-        .collectAsStateWithLifecycle(initialValue = AppTheme.TEAL_CLASSIC)
+        .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
+    val securityEnabled by container.settingsRepository.securityEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val biometricEnabled by container.settingsRepository.biometricEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
     val lastCloudBackupAt by container.settingsRepository.lastCloudBackupAt
         .collectAsStateWithLifecycle(initialValue = 0L)
     val scope = rememberCoroutineScope()
@@ -104,6 +112,32 @@ fun SettingsScreen(container: AppContainer) {
     }
 
     var pinAction by remember { mutableStateOf<PinAction?>(null) }
+    // Set when the security switch was flipped ON with no PIN yet: after the
+    // owner completes the create-PIN dialog, the switch turns itself on.
+    var enableSecurityAfterPinSet by remember { mutableStateOf(false) }
+
+    // ---- Owner logo (v1.9) ----
+    var logoBusy by remember { mutableStateOf(false) }
+    val logoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            logoBusy = true
+            scope.launch {
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        container.imageStore.importLogo(uri)
+                    }
+                }.onSuccess { path ->
+                    container.sessionRepository.setLogoPath(path)
+                    snackbar.showSnackbar("تم حفظ شعار المحل")
+                }.onFailure {
+                    snackbar.showSnackbar("تعذّر استيراد الشعار: ${it.message}")
+                }
+                logoBusy = false
+            }
+        }
+    }
 
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var showImportConfirm by remember { mutableStateOf(false) }
@@ -171,13 +205,119 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ---- الأمان ----
+            // ---- شعار المحل (v1.9) ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("شعار المحل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "يظهر شعارك في قائمة التنقّل وأعلى فواتير PDF والإيصالات الحرارية وملفات الإكسل، " +
+                            "ويسافر مع النسخة الاحتياطية. الصور الشفافة مدعومة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val logoPath = current?.logoPath.orEmpty()
+                    if (logoPath.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LogoImage(
+                                path = logoPath,
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            )
+                            Spacer(Modifier.padding(horizontal = 8.dp))
+                            Column {
+                                TextButton(
+                                    enabled = !logoBusy,
+                                    onClick = { logoLauncher.launch("image/*") }
+                                ) { Text("تغيير الشعار") }
+                                TextButton(
+                                    enabled = !logoBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                runCatching { java.io.File(logoPath).delete() }
+                                            }
+                                            container.sessionRepository.setLogoPath("")
+                                            snackbar.showSnackbar("تمت إزالة الشعار")
+                                        }
+                                    }
+                                ) {
+                                    Text("إزالة الشعار", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    } else {
+                        GradientButton(
+                            text = if (logoBusy) "جارٍ الاستيراد…" else "اختيار شعار من المعرض",
+                            onClick = { logoLauncher.launch("image/*") },
+                            enabled = !logoBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // ---- الأمان (v1.9: مفتاح رئيسي + قفل عند الخروج + بصمة) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("الأمان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("قفل التطبيق", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "عند التفعيل يقفل التطبيق في كل مرة تخرج منه، ولا يفتح إلا برقمك السري أو بصمتك.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = securityEnabled,
+                            onCheckedChange = { wantOn ->
+                                if (wantOn && current?.pin.isNullOrEmpty()) {
+                                    // Security needs a PIN first: route through
+                                    // the create-PIN flow, then switch on.
+                                    enableSecurityAfterPinSet = true
+                                    pinAction = PinAction.SET
+                                } else {
+                                    scope.launch {
+                                        container.settingsRepository.setSecurityEnabled(wantOn)
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (securityEnabled && BiometricAuth.canAuthenticate(context)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("الدخول بالبصمة", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "افتح القفل ببصمة هاتفك بدل الرقم السري",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = biometricEnabled,
+                                onCheckedChange = { wantBio ->
+                                    scope.launch {
+                                        container.settingsRepository.setBiometricEnabled(wantBio)
+                                    }
+                                }
+                            )
+                        }
+                    }
                     if (current?.pin.isNullOrEmpty()) {
                         Text(
                             "لا يوجد رقم سري حاليًا — التطبيق يفتح مباشرة.",
@@ -191,7 +331,8 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     } else {
                         Text(
-                            "الرقم السري مفعّل عند فتح التطبيق.",
+                            if (securityEnabled) "الرقم السري مفعّل — يُطلب عند كل دخول."
+                            else "القفل متوقّف حاليًا — الرقم السري محفوظ ويُستخدم فور تفعيل القفل.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -674,14 +815,34 @@ fun SettingsScreen(container: AppContainer) {
         PinDialog(
             action = action,
             currentPin = current?.pin ?: "",
-            onDismiss = { pinAction = null },
+            onDismiss = {
+                pinAction = null
+                enableSecurityAfterPinSet = false
+            },
             onApply = { newPin ->
                 pinAction = null
+                val enableAfter = enableSecurityAfterPinSet
+                enableSecurityAfterPinSet = false
                 scope.launch {
                     container.sessionRepository.setPin(newPin)
-                    snackbar.showSnackbar(
-                        if (newPin.isEmpty()) "تمت إزالة الرقم السري" else "تم حفظ الرقم السري"
-                    )
+                    when {
+                        // PIN removed while the lock was on: the lock cannot
+                        // outlive its PIN — switch security off with it
+                        // (setSecurityEnabled also clears the biometric flag).
+                        newPin.isEmpty() -> {
+                            if (securityEnabled) {
+                                container.settingsRepository.setSecurityEnabled(false)
+                            }
+                            snackbar.showSnackbar("تمت إزالة الرقم السري")
+                        }
+                        // The switch was flipped on with no PIN: now that one
+                        // exists, complete the owner's original intent.
+                        enableAfter -> {
+                            container.settingsRepository.setSecurityEnabled(true)
+                            snackbar.showSnackbar("تم حفظ الرقم السري وتفعيل قفل التطبيق")
+                        }
+                        else -> snackbar.showSnackbar("تم حفظ الرقم السري")
+                    }
                 }
             }
         )

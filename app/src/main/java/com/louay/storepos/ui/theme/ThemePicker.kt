@@ -35,38 +35,71 @@ import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 
-/** Arabic name + one-line pitch for each theme family (picker + Settings). */
+/** Arabic name + one-line pitch for each brand identity (picker + Settings). */
 fun AppTheme.displayName(): String = when (this) {
-    AppTheme.APPLE_GLASS -> "زجاجي Apple"
-    AppTheme.TEAL_CLASSIC -> "الأخضر الكلاسيكي"
+    AppTheme.APPLE -> "آبل"
+    AppTheme.WHATSAPP -> "واتساب"
+    AppTheme.TELEGRAM -> "تيليجرام"
+    AppTheme.SPOTIFY -> "سبوتيفاي"
+    AppTheme.NETFLIX -> "نتفليكس"
+    AppTheme.INSTAGRAM -> "إنستغرام"
+    AppTheme.X_TWITTER -> "إكس"
+    AppTheme.YOUTUBE -> "يوتيوب"
 }
 
 fun AppTheme.displayDescription(): String = when (this) {
-    AppTheme.APPLE_GLASS ->
-        "زجاج مموّه فاتح كما في منتجات Apple: بطاقات بيضاء، أزرق Apple، أزرار حبوب — وفي الوضع الداكن أسود حقيقي."
-    AppTheme.TEAL_CLASSIC -> "مظهر متجري الأصلي: أخضر عميق وبطاقات هادئة واضحة."
+    AppTheme.APPLE ->
+        "ألوان Apple الرسمية: أزرق #0071E3 على رمادي فاتح نهارًا، وأسود حقيقي ليلًا."
+    AppTheme.WHATSAPP ->
+        "أخضر واتساب #00A884 على بيج المحادثات الكلاسيكي، وليلًا أخضر على كحلي واتساب الداكن."
+    AppTheme.TELEGRAM ->
+        "أزرق تيليجرام #229ED9 على أبيض هادئ، وليلًا على أزرق تيليجرام الليلي العميق."
+    AppTheme.SPOTIFY ->
+        "أخضر سبوتيفاي #1DB954 على أسطح فاتحة، وليلًا على أسود سبوتيفاي #121212."
+    AppTheme.NETFLIX ->
+        "أحمر نتفليكس #E50914 على أبيض، وليلًا على أسود السينما #141414."
+    AppTheme.INSTAGRAM ->
+        "تدرّج إنستغرام الشهير بقلبه الوردي #D62976 — الخلفية والأزرار تحمل التدرّج نفسه."
+    AppTheme.X_TWITTER ->
+        "أبيض وأسود بلا زخرفة مع أزرق إكس #1D9BF0 — وليلًا تنعكس الأزرار بيضاء على أسود كامل."
+    AppTheme.YOUTUBE ->
+        "أحمر يوتيوب #FF0000 على أبيض نقي، وليلًا على رمادي يوتيوب الداكن #0F0F0F."
 }
 
 /**
  * A miniature store UI rendered INSIDE the candidate theme (real colors, type
  * scale, shapes and component treatments) — the owner judges the actual look,
  * not a screenshot. Real backdrop blur is not sampled inside previews (Haze
- * state is nulled): APPLE_GLASS shows its translucent fallback, which is also
+ * state is nulled): the translucent fallback shows instead, which is also
  * what pre-Android-12 devices get.
  *
- * The flagship's preview ALWAYS renders its LIGHT appearance (v1.8): light
- * frosted glass over the soft #F5F5F7 world is the look being sold, whatever
- * mode the phone happens to be in while the owner browses the picker.
+ * EVERY preview renders the identity's LIGHT (day) appearance (v1.9): the
+ * owner judges each identity by its real day colors, whatever mode the
+ * phone happens to be in while browsing the picker; the night appearance
+ * follows automatically from the same identity once chosen.
  */
 @Composable
 fun ThemePreviewMock(theme: AppTheme, modifier: Modifier = Modifier, compact: Boolean = false) {
-    val dark = if (theme == AppTheme.APPLE_GLASS) false else LocalDarkTheme.current
+    val dark = false
     CompositionLocalProvider(LocalHazeState provides null) {
         StorePosTheme(appTheme = theme, darkTheme = dark) {
+            // Instagram's preview wears its signature gradient (washed
+            // toward white so the mock UI stays readable) — the identity IS
+            // the gradient; a flat swatch would be a dishonest preview.
+            val gradient = BrandIdentities.getValue(theme).gradient
+            val backdrop = if (gradient != null) {
+                Modifier.background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        gradient.map { mixColors(it, Color.White, 0.30f) }
+                    )
+                )
+            } else {
+                Modifier.background(MaterialTheme.colorScheme.background)
+            }
             Box(
                 modifier = modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.background)
+                    .then(backdrop)
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             ) {
                 Column {
@@ -216,10 +249,11 @@ fun ThemeOptionCard(
 }
 
 /**
- * First-launch theme picker (v1.7; two-theme lineup since v1.8): shown ONCE after login when the owner has
- * never chosen a theme (fresh installs and upgraders alike). Previews only —
- * no store data is rendered here. «لاحقًا» keeps the current default and
- * never nags again; the choice can be changed anytime in Settings.
+ * First-launch identity picker (v1.7; EIGHT brand identities since v1.9):
+ * shown ONCE after login when the owner has never chosen an identity
+ * (fresh installs and upgraders alike). Previews only — no store data is
+ * rendered here. «لاحقًا» keeps the current default (آبل) and never nags
+ * again; the choice can be changed anytime in Settings.
  */
 @Composable
 fun ThemePickerScreen(
@@ -236,12 +270,12 @@ fun ThemePickerScreen(
     ) {
         Spacer(Modifier.height(12.dp))
         Text(
-            "اختر مظهر متجرك",
+            "اختر هوية متجرك",
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold
         )
         Text(
-            "مظهران لتطبيقك: زجاجي Apple الجديد أو الأخضر الكلاسيكي — ويمكنك التبديل في أي وقت من الإعدادات.",
+            "ثماني هويات بصرية مستوحاة من أشهر تطبيقات الإنترنت — اختر ما يشبه ذوقك وذوق زبائنك، ويمكنك التبديل في أي وقت من الإعدادات. المظهر الفاتح والداكن يعملان مع كل هوية.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

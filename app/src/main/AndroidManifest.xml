@@ -8,6 +8,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- Fingerprint unlock (v1.9): a NORMAL install-time permission — no runtime
+         prompt, no data leaves the device; the system prompt does the matching. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- In-app barcode scanning (v1.5) uses the camera directly; product photos still
          go through the system camera app. Runtime permission is requested in Arabic
          at each scan entry point, and scanning degrades gracefully when denied. -->
