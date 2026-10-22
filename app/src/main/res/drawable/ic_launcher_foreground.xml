@@ -3,8 +3,17 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M54,26 C45,26 38.5,33 37.6,42 L35.2,76 C35,81.5 39,85 44,85 L64,85 C69,85 73,81.5 72.8,76 L70.4,42 C69.5,33 63,26 54,26 Z M54,36 C59.5,36 63,39.5 63,45 L45,45 C45,39.5 48.5,36 54,36 Z" />
+    <!-- StorePOS storefront glyph (same geometry as ui/components/BrandMark.kt),
+         scaled 2.75x and centered so it occupies the middle ~66dp of the 108dp canvas,
+         fully inside the adaptive-icon safe zone. -->
+    <group
+        android:scaleX="2.75"
+        android:scaleY="2.75"
+        android:translateX="21"
+        android:translateY="21">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M3,9 L4.6,4 H19.4 L21,9 L16.5,9 A1.5,1.5 0 0 1 13.5,9 A1.5,1.5 0 0 1 10.5,9 A1.5,1.5 0 0 1 7.5,9 Z M5,11.2 V20 H19 V11.2 Z M10.2,20 V14.8 H13.8 V20 Z M2.5,20.35 H21.5 V21.35 H2.5 Z" />
+    </group>
 </vector>

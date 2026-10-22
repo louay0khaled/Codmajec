@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -96,6 +97,18 @@ fun PremiumCard(
 fun primaryGradient(): Brush = Brush.linearGradient(
     colors = listOf(PrimaryTeal, PrimaryTealDeep)
 )
+
+/** The real versionName from the package manager (never a hardcoded string). */
+@Composable
+fun rememberAppVersionName(fallback: String = "1.3"): String {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: fallback
+    }
+}
 
 /** Full-width solid primary button (14dp radius, 52dp height). */
 @Composable

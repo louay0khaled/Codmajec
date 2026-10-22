@@ -1,4 +1,6 @@
-# Keep Room-generated code and Compose runtime intact (minify is disabled by default in this project).
+# Keep Room-generated code and Compose runtime intact.
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
+-keep class com.louay.storepos.data.local.** { *; }
 -dontwarn androidx.room.**
+-dontwarn org.json.**

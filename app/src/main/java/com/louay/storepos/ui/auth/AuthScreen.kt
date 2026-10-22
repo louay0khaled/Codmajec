@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
@@ -69,19 +70,11 @@ fun AuthScreen(sessionRepository: SessionRepository) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(72.dp))
-            // App glyph in a soft primary tile — store identity first
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.Storefront, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp)
-                )
-            }
+            // Brand mark — the same storefront glyph as the launcher icon, store identity first
+            BrandMark(
+                modifier = Modifier.size(64.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
             Spacer(Modifier.height(16.dp))
             Text(
                 "متجري POS",

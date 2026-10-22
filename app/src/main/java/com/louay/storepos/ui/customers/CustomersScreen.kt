@@ -55,13 +55,23 @@ import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.util.CrashTrap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 class CustomersViewModel(
     private val storeRepository: StoreRepository,
     private val exportRepository: ExportRepository
 ) : ViewModel() {
+    // Hardened with the crash trap: a DAO throw degrades to an empty list + recorded
+    // evidence instead of an uncaught flow exception killing the process.
     val customers = storeRepository.observeCustomers()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "customers_list")
+            emit(emptyList())
+        }
 
     fun save(customer: CustomerEntity) {
         viewModelScope.launch {

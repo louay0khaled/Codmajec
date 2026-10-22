@@ -1,16 +1,20 @@
 package com.louay.storepos.ui.navigation
 
+import android.content.Intent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Dashboard
@@ -20,6 +24,7 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,16 +37,23 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,7 +68,9 @@ import androidx.navigation.navArgument
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
+import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
 import com.louay.storepos.ui.dashboard.DashboardScreen
@@ -66,6 +80,7 @@ import com.louay.storepos.ui.pos.PosScreen
 import com.louay.storepos.ui.product.ProductEditScreen
 import com.louay.storepos.ui.sales.SalesScreen
 import com.louay.storepos.ui.settings.SettingsScreen
+import com.louay.storepos.util.CrashTrap
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -128,40 +143,106 @@ private fun MainShell(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
+    val context = LocalContext.current
+    val appVersion = rememberAppVersionName()
+
+    // Feed the crash trap: the current route pattern is the single most useful
+    // clue in a report (e.g. it names the screen that was open when things died).
+    LaunchedEffect(currentRoute) {
+        CrashTrap.lastRoute = currentRoute
+    }
+
+    // If the previous session left crash evidence, offer to share it — once.
+    var crashReport by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        crashReport = CrashTrap.pendingReport(context)
+    }
+    crashReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = {
+                CrashTrap.clearPending(context)
+                crashReport = null
+            },
+            title = { Text("حدث عطل في آخر جلسة") },
+            text = { Text(report.lines().take(6).joinToString("\n")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val intent = CrashTrap.shareIntent(context, report)
+                    context.startActivity(Intent.createChooser(intent, "إرسال التقرير للمطوّر"))
+                    CrashTrap.clearPending(context)
+                    crashReport = null
+                }) { Text("إرسال التقرير للمطوّر") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    CrashTrap.clearPending(context)
+                    crashReport = null
+                }) { Text("تجاهل") }
+            }
+        )
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = onSection,
         drawerContent = {
             ModalDrawerSheet {
-                // Identity header: gradient band, store name + owner phone
+                // Identity header: gradient band, brand mark + store name + owner phone
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(primaryGradient())
                 ) {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
-                        Text(
-                            session?.storeName?.ifBlank { "متجري" } ?: "متجري",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (!session?.ownerPhone.isNullOrBlank()) {
+                    Row(
+                        Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BrandMark(Modifier.size(34.dp), tint = Color.White)
+                        Spacer(Modifier.size(12.dp))
+                        Column {
                             Text(
-                                session?.ownerPhone ?: "",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.85f)
+                                session?.storeName?.ifBlank { "متجري" } ?: "متجري",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
                             )
+                            if (!session?.ownerPhone.isNullOrBlank()) {
+                                Text(
+                                    session?.ownerPhone ?: "",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 SECTIONS.forEach { item ->
+                    val selected = currentRoute == item.route
                     NavigationDrawerItem(
-                        icon = { Icon(item.icon, contentDescription = null) },
+                        icon = {
+                            // Icon chip: filled primary when selected, soft container otherwise.
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.primaryContainer
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp),
+                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        },
                         label = { Text(item.label) },
-                        selected = currentRoute == item.route,
+                        selected = selected,
                         onClick = {
                             scope.launch { drawerState.close() }
                             navController.navigateToSection(item.route)
@@ -172,7 +253,7 @@ private fun MainShell(container: AppContainer) {
                 Spacer(Modifier.weight(1f))
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Text(
-                        "متجري POS — الإصدار 1.1",
+                        "متجري POS — الإصدار $appVersion",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -238,10 +319,10 @@ private fun AppNavHost(
         navController = navController,
         startDestination = Routes.POS,
         modifier = modifier,
-        enterTransition = { fadeIn(tween(120)) },
-        exitTransition = { fadeOut(tween(120)) },
-        popEnterTransition = { fadeIn(tween(120)) },
-        popExitTransition = { fadeOut(tween(120)) }
+        enterTransition = { fadeIn(tween(90)) },
+        exitTransition = { fadeOut(tween(90)) },
+        popEnterTransition = { fadeIn(tween(90)) },
+        popExitTransition = { fadeOut(tween(90)) }
     ) {
         composable(Routes.POS) {
             PosScreen(

@@ -1,6 +1,8 @@
 package com.louay.storepos.ui.settings
 
+import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -17,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,6 +54,7 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
@@ -63,6 +69,9 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val appVersion = rememberAppVersionName()
+    var exportingAll by remember { mutableStateOf(false) }
 
     var storeName by remember { mutableStateOf("") }
     var ownerPhone by remember { mutableStateOf("") }
@@ -250,6 +259,60 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
+            // ---- التصدير الشامل ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("التصدير الشامل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "ملف إكسل واحد يضم كل الأقسام: ملخص عام، المخزون، الزبائن ومدفوعاتهم وديونهم، والمبيعات وبنودها.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (exportingAll) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    } else {
+                        GradientButton(
+                            text = "إنشاء ملف إكسل شامل لكل الأقسام",
+                            icon = Icons.Filled.FileDownload,
+                            onClick = {
+                                exportingAll = true
+                                scope.launch {
+                                    runCatching { container.exportRepository.exportAll() }
+                                        .onSuccess { exported ->
+                                            Toast.makeText(
+                                                context,
+                                                "تم حفظ الملف في ${exported.downloadsLabel}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                            val intent = container.exportRepository.shareIntent(exported.file)
+                                            context.startActivity(
+                                                Intent.createChooser(intent, "مشاركة ملف الإكسل الشامل")
+                                            )
+                                        }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                "فشل التصدير: ${it.message}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    exportingAll = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
             // ---- حول + خروج ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -260,7 +323,7 @@ fun SettingsScreen(container: AppContainer) {
                         )
                         Spacer(Modifier.padding(horizontal = 6.dp))
                         Column {
-                            Text("متجري POS — الإصدار 1.1", style = MaterialTheme.typography.titleMedium)
+                            Text("متجري POS — الإصدار $appVersion", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "طُوِّر بواسطة لؤي خالد",
                                 style = MaterialTheme.typography.bodyMedium,

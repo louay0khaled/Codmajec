@@ -8,6 +8,7 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
+import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.InvoicePdfGenerator
 
@@ -29,6 +30,8 @@ class StorePosApp : Application() {
         private set
 
     override fun onCreate() {
+        // First line, before anything can throw: capture crash evidence for the developer.
+        CrashTrap.install(this)
         super.onCreate()
         container = AppContainer(this)
     }

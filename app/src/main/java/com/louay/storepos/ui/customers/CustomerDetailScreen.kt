@@ -55,8 +55,11 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.theme.PrimaryTeal
+import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 data class CustomerDetailState(
@@ -82,7 +85,18 @@ class CustomerDetailViewModel(
 
     init {
         viewModelScope.launch {
-            val customer = storeRepository.getCustomer(customerId)
+            // Hardened: a data-layer throw is recorded as evidence (CrashTrap) and degrades
+            // the screen instead of killing the process — this is the crash path under
+            // investigation, so every stream below also carries a .catch safety net.
+            val customer = try {
+                storeRepository.getCustomer(customerId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CrashTrap.recordNonFatal(e, "customer_detail_load")
+                state.value = CustomerDetailState(loading = false, customer = null)
+                return@launch
+            }
             if (customer == null) {
                 // Genuine not-found (never existed or was deleted) — only reached
                 // after the one-shot load finishes, never during loading.
@@ -92,24 +106,48 @@ class CustomerDetailViewModel(
                 // Each stream updates only its own field: a failure in one stream
                 // can no longer blank the screen or hide the customer header.
                 launch {
-                    salesRepository.observeInvoicesByCustomer(customerId).collect { list ->
-                        state.value = state.value.copy(invoices = list)
-                    }
+                    salesRepository.observeInvoicesByCustomer(customerId)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            CrashTrap.recordNonFatal(e, "customer_invoices")
+                            emit(emptyList())
+                        }
+                        .collect { list ->
+                            state.value = state.value.copy(invoices = list)
+                        }
                 }
                 launch {
-                    salesRepository.observePaymentsByCustomer(customerId).collect { list ->
-                        state.value = state.value.copy(payments = list)
-                    }
+                    salesRepository.observePaymentsByCustomer(customerId)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            CrashTrap.recordNonFatal(e, "customer_payments")
+                            emit(emptyList())
+                        }
+                        .collect { list ->
+                            state.value = state.value.copy(payments = list)
+                        }
                 }
                 launch {
-                    salesRepository.observeInvoicesTotalByCustomer(customerId).collect { total ->
-                        state.value = state.value.copy(totalPurchases = total)
-                    }
+                    salesRepository.observeInvoicesTotalByCustomer(customerId)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            CrashTrap.recordNonFatal(e, "customer_invoices_total")
+                            emit(0.0)
+                        }
+                        .collect { total ->
+                            state.value = state.value.copy(totalPurchases = total)
+                        }
                 }
                 launch {
-                    salesRepository.observePaymentsTotalByCustomer(customerId).collect { total ->
-                        state.value = state.value.copy(totalPaid = total)
-                    }
+                    salesRepository.observePaymentsTotalByCustomer(customerId)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            CrashTrap.recordNonFatal(e, "customer_payments_total")
+                            emit(0.0)
+                        }
+                        .collect { total ->
+                            state.value = state.value.copy(totalPaid = total)
+                        }
                 }
             }
         }

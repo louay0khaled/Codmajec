@@ -89,10 +89,13 @@ import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -103,10 +106,22 @@ class PosViewModel(
     private val salesRepository: SalesRepository
 ) : ViewModel() {
 
+    // Upstreams hardened with the crash trap: a DAO throw emits the safe default and
+    // records evidence instead of surfacing as an uncaught exception via stateIn.
     val products: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "pos_products")
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val customers: StateFlow<List<CustomerEntity>> = storeRepository.observeCustomers()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "pos_customers")
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val query = MutableStateFlow("")
@@ -205,6 +220,8 @@ fun PosScreen(
     val total by viewModel.cartTotal.collectAsStateWithLifecycle()
     val itemCount by viewModel.cartItemCount.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    // Precomputed once per cart change — tiles must not scan the cart on every recomposition.
+    val cartQtyById = remember(cart) { cart.associate { it.productId to it.quantity } }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -261,7 +278,7 @@ fun PosScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     items(products, key = { it.id }, contentType = { "pos_tile" }) { product ->
-                        val inCartQty = cart.firstOrNull { it.productId == product.id }?.quantity ?: 0.0
+                        val inCartQty = cartQtyById[product.id] ?: 0.0
                         PosTile(
                             product = product,
                             inCartQty = inCartQty,

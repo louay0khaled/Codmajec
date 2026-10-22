@@ -13,8 +13,8 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -22,7 +22,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 minify + resource shrinking: smaller, faster-loading release builds.
+            // No signingConfig here on purpose — CI artifacts stay unsigned and
+            // signing happens externally with the project keystore.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

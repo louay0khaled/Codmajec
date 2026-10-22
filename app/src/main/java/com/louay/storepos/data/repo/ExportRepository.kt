@@ -33,6 +33,11 @@ class ExportRepository(
 
     /** المخزون: one sheet with stock levels and values at purchase price. */
     suspend fun exportInventory(): ExportedFile = withContext(Dispatchers.IO) {
+        writeAndMirror("inventory_${Numbers.todayFileStamp()}.xlsx", inventorySheets())
+    }
+
+    /** Sheet builder for المخزون (stock levels and values at purchase price). */
+    private suspend fun inventorySheets(): List<XlsxSheet> {
         val products = db.productDao().getAllOnce()
         val stockById = db.inventoryDao().getAllOnce().associate { it.productId to it.quantity }
         val rows = products.map { product ->
@@ -46,17 +51,23 @@ class ExportRepository(
                 XlsxCell.Num(qty * product.purchasePrice, XlsxNumFormat.MONEY)
             )
         }
-        val sheet = XlsxSheet(
-            name = "المخزون",
-            headers = listOf("المنتج", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع", "قيمة المخزون (بسعر الشراء)"),
-            rows = rows,
-            columnWidths = listOf(34.0, 12.0, 12.0, 15.0, 15.0, 24.0)
+        return listOf(
+            XlsxSheet(
+                name = "المخزون",
+                headers = listOf("المنتج", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع", "قيمة المخزون (بسعر الشراء)"),
+                rows = rows,
+                columnWidths = listOf(34.0, 12.0, 12.0, 15.0, 15.0, 24.0)
+            )
         )
-        writeAndMirror("inventory_${Numbers.todayFileStamp()}.xlsx", listOf(sheet))
     }
 
     /** الزبائن: balances sheet + full payments ledger + debts ledger. */
     suspend fun exportCustomers(): ExportedFile = withContext(Dispatchers.IO) {
+        writeAndMirror("customers_${Numbers.todayFileStamp()}.xlsx", customersSheets())
+    }
+
+    /** Sheet builder for الزبائن: balances + payments ledger + debts ledger. */
+    private suspend fun customersSheets(): List<XlsxSheet> {
         val customers = db.customerDao().getAllOnce()
         val invoices = db.invoiceDao().getAllOnce()
         val payments = db.paymentDao().getAllOnce()
@@ -112,14 +123,16 @@ class ExportRepository(
             },
             columnWidths = listOf(24.0, 30.0, 18.0, 16.0)
         )
-        writeAndMirror(
-            "customers_${Numbers.todayFileStamp()}.xlsx",
-            listOf(balanceSheet, paymentsSheet, debtsSheet)
-        )
+        return listOf(balanceSheet, paymentsSheet, debtsSheet)
     }
 
     /** المبيعات: invoice register + line-items register. */
     suspend fun exportSales(): ExportedFile = withContext(Dispatchers.IO) {
+        writeAndMirror("sales_${Numbers.todayFileStamp()}.xlsx", salesSheets())
+    }
+
+    /** Sheet builder for المبيعات: invoice register + line-items register. */
+    private suspend fun salesSheets(): List<XlsxSheet> {
         val invoices = db.invoiceDao().getAllOnce()
         val items = db.invoiceItemDao().getAllOnce()
         val serialById = invoices.associate { it.id to it.serial }
@@ -155,10 +168,60 @@ class ExportRepository(
             },
             columnWidths = listOf(16.0, 32.0, 12.0, 12.0, 15.0, 15.0)
         )
-        writeAndMirror(
-            "sales_${Numbers.todayFileStamp()}.xlsx",
-            listOf(salesSheet, itemsSheet)
+        return listOf(salesSheet, itemsSheet)
+    }
+
+    /**
+     * التصدير الشامل: ONE workbook with every section — a «ملخص» headline sheet first,
+     * then المخزون, الزبائن/المدفوعات/الديون and المبيعات/بنود المبيعات (the same sheet
+     * builders the per-section exports use).
+     */
+    suspend fun exportAll(): ExportedFile = withContext(Dispatchers.IO) {
+        val sheets = summarySheets() + inventorySheets() + customersSheets() + salesSheets()
+        writeAndMirror("storepos_all_${Numbers.todayFileStamp()}.xlsx", sheets)
+    }
+
+    /** «ملخص» sheet: two-column label/value headline figures from one-shot DAO reads. */
+    private suspend fun summarySheets(): List<XlsxSheet> {
+        val products = db.productDao().getAllOnce()
+        val inventory = db.inventoryDao().getAllOnce()
+        val customers = db.customerDao().getAllOnce()
+        val invoices = db.invoiceDao().getAllOnce()
+        val payments = db.paymentDao().getAllOnce()
+
+        val stockById = inventory.associate { it.productId to it.quantity }
+        val stockValue = products.sumOf { product ->
+            (stockById[product.id] ?: 0.0) * product.purchasePrice
+        }
+        val invoicedByCustomer = invoices.filter { it.customerId != null }
+            .groupBy { it.customerId!! }
+            .mapValues { entry -> entry.value.sumOf { it.total } }
+        val paidByCustomer = payments.groupBy { it.customerId }
+            .mapValues { entry -> entry.value.sumOf { it.amount } }
+        // Outstanding = the same per-customer balance rule as the الزبائن sheet.
+        val outstanding = customers.sumOf { customer ->
+            val invoiced = invoicedByCustomer[customer.id] ?: 0.0
+            val paid = paidByCustomer[customer.id] ?: 0.0
+            (invoiced - paid).coerceAtLeast(0.0)
+        }
+
+        fun row(label: String, value: XlsxCell) = listOf(XlsxCell.Text(label), value)
+        val sheet = XlsxSheet(
+            name = "ملخص",
+            headers = listOf("البند", "القيمة"),
+            rows = listOf(
+                row("تاريخ التقرير", XlsxCell.Text(Numbers.formatDateTime(System.currentTimeMillis()))),
+                row("عدد المنتجات", XlsxCell.Num(products.size.toDouble())),
+                row("قيمة المخزون بسعر الشراء (ل.س)", XlsxCell.Num(stockValue, XlsxNumFormat.MONEY)),
+                row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
+                row("إجمالي الفواتير", XlsxCell.Num(invoices.size.toDouble())),
+                row("إجمالي المبيعات (ل.س)", XlsxCell.Num(invoices.sumOf { it.total }, XlsxNumFormat.MONEY)),
+                row("إجمالي المدفوعات (ل.س)", XlsxCell.Num(payments.sumOf { it.amount }, XlsxNumFormat.MONEY)),
+                row("الديون المستحقة الحالية (ل.س)", XlsxCell.Num(outstanding, XlsxNumFormat.MONEY))
+            ),
+            columnWidths = listOf(36.0, 24.0)
         )
+        return listOf(sheet)
     }
 
     /** Share intent for a generated export file (FileProvider, xlsx MIME type). */
