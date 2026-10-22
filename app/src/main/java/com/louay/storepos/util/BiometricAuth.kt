@@ -16,6 +16,14 @@ import androidx.fragment.app.FragmentActivity
  * surface (Settings sub-toggle, unlock-screen prompt) renders its biometric
  * affordance ONLY when this returns true, so a device without hardware or
  * without an enrolled fingerprint never shows a dead control.
+ *
+ * The [prompt] host is always BiometricPromptActivity (v1.9.1): biometric
+ * 1.1.0's BiometricPrompt has no Activity-based constructor — every one of
+ * its four constructors needs a FragmentActivity or a Fragment and calls
+ * getSupportFragmentManager() — while MainActivity must stay a plain
+ * ComponentActivity so the app's activity-result launchers keep working
+ * (fragment 1.2.5's requestCode guard vs. activity 1.9.2's registry codes;
+ * see BiometricPromptActivity's doc).
  */
 object BiometricAuth {
 

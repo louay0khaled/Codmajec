@@ -53,6 +53,21 @@
             </intent-filter>
         </activity>
 
+        <!-- Fingerprint prompt host (v1.9.1): a transparent, launcher-free
+             FragmentActivity island that exists only to anchor the system
+             BiometricPrompt for AuthScreen. It must NOT be merged into
+             MainActivity — as a FragmentActivity, the main activity's class
+             rejected every activity-result request code in the app (see
+             BiometricPromptActivity's class doc). Config changes are masked:
+             the host lives only while the prompt is up, and re-creating it
+             mid-prompt would orphan the prompt's result callback. -->
+        <activity
+            android:name=".ui.auth.BiometricPromptActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|locale|layoutDirection|fontScale|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/Theme.StorePOS.BiometricPrompt" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

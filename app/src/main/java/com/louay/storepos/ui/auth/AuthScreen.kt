@@ -1,5 +1,8 @@
 package com.louay.storepos.ui.auth
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.components.BrandMark
@@ -58,6 +60,13 @@ import kotlinx.coroutines.launch
  * fingerprint button to re-open it. Biometric success unlocks the session
  * exactly like a correct PIN; the PIN field is always the fallback. No
  * hardware / nothing enrolled → the option never appears at all.
+ *
+ * v1.9.1: the prompt itself is hosted by BiometricPromptActivity (a
+ * dedicated, launcher-free FragmentActivity) and launched from here for a
+ * result — RESULT_OK is treated exactly like a correct PIN. MainActivity
+ * must stay a plain ComponentActivity: as a FragmentActivity (v1.9) its
+ * superclass chain rejected every activity-result registry code in the
+ * app (see BiometricPromptActivity's doc for the mechanism).
  */
 @Composable
 fun AuthScreen(container: AppContainer) {
@@ -82,23 +91,37 @@ fun AuthScreen(container: AppContainer) {
     // owner enabled BOTH the security switch and the fingerprint sub-toggle,
     // and only when this phone can actually authenticate. The prompt is
     // shown automatically once per appearance of the unlock screen.
+    // v1.9.1: the prompt lives in BiometricPromptActivity and is launched
+    // for a result; RESULT_OK unlocks exactly like a correct PIN, and a
+    // dismissal either stays silent (the owner chose the PIN) or carries
+    // the prompt's error text back for display.
     val isUnlockBranch = current != null && current.hasProfile && current.pin.isNotEmpty()
-    val activity = context as? FragmentActivity
     val biometricReady = isUnlockBranch && securityEnabled && biometricEnabled &&
-        activity != null && BiometricAuth.canAuthenticate(context)
+        BiometricAuth.canAuthenticate(context)
     var biometricMessage by remember { mutableStateOf<String?>(null) }
     var promptShown by remember { mutableStateOf(false) }
+    var promptInFlight by remember { mutableStateOf(false) }
+    val biometricLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        promptInFlight = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            scope.launch { sessionRepository.unlock() }
+        } else {
+            result.data?.getStringExtra(BiometricPromptActivity.EXTRA_ERROR_MESSAGE)
+                ?.let { message -> biometricMessage = message }
+        }
+    }
+    fun launchBiometricPrompt() {
+        val s = current ?: return
+        if (promptInFlight) return
+        promptInFlight = true
+        biometricLauncher.launch(BiometricPromptActivity.createIntent(context, s.storeName))
+    }
     LaunchedEffect(biometricReady) {
-        val host = activity
-        if (biometricReady && host != null && !promptShown) {
+        if (biometricReady && !promptShown) {
             promptShown = true
-            BiometricAuth.prompt(
-                activity = host,
-                storeName = current?.storeName.orEmpty(),
-                onSuccess = { scope.launch { sessionRepository.unlock() } },
-                onDismissed = { /* the owner chose the PIN — nothing to say */ },
-                onError = { message -> biometricMessage = message }
-            )
+            launchBiometricPrompt()
         }
     }
 
@@ -228,15 +251,7 @@ fun AuthScreen(container: AppContainer) {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                IconButton(onClick = {
-                                    BiometricAuth.prompt(
-                                        activity = activity!!,
-                                        storeName = current.storeName,
-                                        onSuccess = { scope.launch { sessionRepository.unlock() } },
-                                        onDismissed = { },
-                                        onError = { message -> biometricMessage = message }
-                                    )
-                                }) {
+                                IconButton(onClick = { launchBiometricPrompt() }) {
                                     Icon(
                                         imageVector = Icons.Filled.Fingerprint,
                                         contentDescription = "الدخول بالبصمة",

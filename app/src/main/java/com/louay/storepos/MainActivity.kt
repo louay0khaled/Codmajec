@@ -1,8 +1,8 @@
 package com.louay.storepos
 
 import android.os.Bundle
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -20,12 +20,22 @@ import com.louay.storepos.ui.navigation.AppRoot
 import com.louay.storepos.ui.theme.StorePosTheme
 
 /**
- * A [FragmentActivity] (not a plain ComponentActivity) since v1.9: the
- * fingerprint unlock's BiometricPrompt anchors its dialog on the activity's
- * FragmentManager. FragmentActivity IS a ComponentActivity, so the Compose
- * setContent path below is unchanged.
+ * A plain [ComponentActivity] — deliberately NOT a FragmentActivity.
+ *
+ * v1.9 made this a FragmentActivity so the fingerprint BiometricPrompt
+ * could anchor on it, and that one superclass change broke every
+ * activity-result launcher in the app (camera, gallery, logo picker,
+ * backup import, permission prompts): androidx.fragment 1.2.5 (resolved
+ * transitively from androidx.biometric 1.1.0) guards
+ * FragmentActivity.startActivityForResult with checkForValidRequestCode,
+ * while androidx.activity 1.9.2's ActivityResultRegistry mints request
+ * codes ≥ 0x00010000 by design — every launch threw
+ * "Can only use lower 16 bits for requestCode". Since v1.9.1 the prompt
+ * lives on its own dedicated host (BiometricPromptActivity, a
+ * launcher-free FragmentActivity island) and this activity is back to the
+ * class where registry request codes are legal.
  */
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as StorePosApp).container

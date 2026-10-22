@@ -6,4 +6,11 @@
         <item name="android:navigationBarColor">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <!-- BiometricPromptActivity (v1.9.1): invisible host — the system
+         biometric prompt draws itself over this transparent window. -->
+    <style name="Theme.StorePOS.BiometricPrompt" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>
