@@ -19,9 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SettingEntity::class,
         ReturnEntity::class,
         CategoryEntity::class,
-        ProductVariantEntity::class
+        ProductVariantEntity::class,
+        HeldSaleEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,6 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun returnDao(): ReturnDao
     abstract fun categoryDao(): CategoryDao
     abstract fun variantDao(): VariantDao
+    abstract fun heldSaleDao(): HeldSaleDao
 
     companion object {
         @Volatile
@@ -120,12 +122,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 → v5 (app v1.11): the new `held_sales` table (table #12) for
+         * parked carts («تعليق البيعة»). The CREATE TABLE mirrors exactly
+         * what Room generates for [HeldSaleEntity] on a fresh v5 install —
+         * same column order (entity field order), types and nullability;
+         * the entity declares no @ColumnInfo defaults, so the SQL carries
+         * no DEFAULT clauses. Pure table creation: no existing data moves.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `held_sales` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`label` TEXT NOT NULL, " +
+                        "`customerId` INTEGER, " +
+                        "`linesJson` TEXT NOT NULL, " +
+                        "`totalAtHold` REAL NOT NULL)"
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "storepos.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .build().also { instance = it }
         }
     }
 }

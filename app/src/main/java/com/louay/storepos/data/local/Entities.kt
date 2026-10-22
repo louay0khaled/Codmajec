@@ -203,6 +203,28 @@ data class ReturnEntity(
 )
 
 /**
+ * One PARKED sale (v1.11, DB v5 — table #12): a cart set aside at the till
+ * («تعليق البيعة») so the cashier can serve someone else and resume it
+ * later. It is NOT a sale: no stock moves, no invoice/payment/debt row is
+ * created, and no Dashboard aggregate can see it — the row sits in its own
+ * table until it is resumed (loaded back into the cart and consumed) or
+ * deleted. [linesJson] is an org.json array of HeldSaleLine snapshots
+ * (productId + variantId + qty, plus name snapshots for the resume notice;
+ * prices are NOT stored — they re-read live on resume). [totalAtHold] is
+ * the cart total at park time, informational only, always labeled
+ * «عند التعليق» next to the live figures.
+ */
+@Entity(tableName = "held_sales")
+data class HeldSaleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val label: String = "",
+    val customerId: Long? = null,
+    val linesJson: String,
+    val totalAtHold: Double = 0.0
+)
+
+/**
  * Product joined with its live stock quantity and total sold quantity.
  * [quantity] is the EFFECTIVE sellable stock: for a product with variants it is
  * Σ variant quantities (the inventory row is not used); otherwise the inventory

@@ -380,6 +380,29 @@ interface ReturnDao {
 }
 
 @Dao
+interface HeldSaleDao {
+    @Insert
+    suspend fun insert(held: HeldSaleEntity): Long
+
+    @Insert
+    suspend fun insertAll(held: List<HeldSaleEntity>): List<Long>
+
+    @Delete
+    suspend fun delete(held: HeldSaleEntity)
+
+    @Query("SELECT * FROM held_sales WHERE id = :id")
+    suspend fun getById(id: Long): HeldSaleEntity?
+
+    /** Newest first — the POS list shows the most recently parked sale on top. */
+    @Query("SELECT * FROM held_sales ORDER BY id DESC")
+    fun observeAll(): Flow<List<HeldSaleEntity>>
+
+    /** Backup order (oldest first, matching every other table's export). */
+    @Query("SELECT * FROM held_sales ORDER BY id ASC")
+    suspend fun getAllOnce(): List<HeldSaleEntity>
+}
+
+@Dao
 interface SettingDao {
     @Query("SELECT value FROM settings WHERE key = :key")
     suspend fun getValue(key: String): String?

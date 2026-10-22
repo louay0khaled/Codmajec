@@ -113,6 +113,7 @@ object Routes {
     const val CALCULATOR = "calculator"
     const val SETTINGS = "settings"
     const val PRODUCT_EDIT = "product_edit/{productId}"
+    const val PRODUCT_IMPORT = "product_import"
     const val CUSTOMER_DETAIL = "customer/{customerId}"
     const val INVOICE = "invoice/{invoiceId}"
     const val REFUND = "return/{invoiceId}"
@@ -477,7 +478,14 @@ private fun AppNavHost(
                 container = container,
                 onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
                 onAddProduct = { navController.navigate(Routes.productEdit()) },
-                onManageCategories = { navController.navigate(Routes.CATEGORIES) }
+                onManageCategories = { navController.navigate(Routes.CATEGORIES) },
+                onImportProducts = { navController.navigate(Routes.PRODUCT_IMPORT) }
+            )
+        }
+        composable(Routes.PRODUCT_IMPORT) {
+            com.louay.storepos.ui.inventory.ProductImportScreen(
+                container = container,
+                onBack = { navController.popBackStack() }
             )
         }
         composable(Routes.CATEGORIES) {

@@ -41,6 +41,33 @@ class ExportRepository(
         writeAndMirror("inventory_${Numbers.todayFileStamp()}.xlsx", inventorySheets())
     }
 
+    /**
+     * قالب الاستيراد (v1.11): the import format as a ready file — the exact
+     * canonical headers (ImportHeaders.TEMPLATE_HEADERS, the same names the
+     * stock export uses, plus «الباركود») and ONE clearly-marked example
+     * row the owner deletes before filling. Written through the same
+     * writer/mirror/share path as every other export.
+     */
+    suspend fun exportImportTemplate(): ExportedFile = withContext(Dispatchers.IO) {
+        val sheet = XlsxSheet(
+            name = "المنتجات",
+            headers = ImportHeaders.TEMPLATE_HEADERS,
+            rows = listOf(
+                listOf(
+                    XlsxCell.Text("مثال: سكر 1كغ — احذف هذا الصف ثم املأ منتجاتك"),
+                    XlsxCell.Text("مواد غذائية"),
+                    XlsxCell.Text("علبة"),
+                    XlsxCell.Num(40.0, XlsxNumFormat.QTY),
+                    XlsxCell.Num(8500.0, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(10000.0, XlsxNumFormat.MONEY),
+                    XlsxCell.Text("6196039001234")
+                )
+            ),
+            columnWidths = listOf(40.0, 16.0, 12.0, 12.0, 15.0, 15.0, 20.0)
+        )
+        writeAndMirror("products_import_template.xlsx", listOf(sheet))
+    }
+
     /** Sheet builder for المخزون (stock levels and values at purchase price). */
     private suspend fun inventorySheets(): List<XlsxSheet> {
         val products = db.productDao().getAllOnce()

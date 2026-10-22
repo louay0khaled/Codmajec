@@ -28,7 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PointOfSale
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +87,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.local.HeldSaleEntity
 import com.louay.storepos.data.local.PaymentModes
 import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ProductWithStock
@@ -109,6 +113,7 @@ import com.louay.storepos.ui.components.rememberPulseScale
 import androidx.compose.ui.graphics.graphicsLayer
 import com.louay.storepos.ui.theme.glassFallbackColor
 import com.louay.storepos.util.CrashTrap
+import com.louay.storepos.util.HeldSaleLines
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,6 +124,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** What a resume did, for the screen's notice + customer restore (v1.11). */
+data class ResumeOutcome(
+    val droppedNames: List<String>,
+    val reducedNotes: List<String>,
+    val customerId: Long?,
+    val restoredLines: Int
+)
 
 class PosViewModel(
     private val storeRepository: StoreRepository,
@@ -268,6 +281,93 @@ class PosViewModel(
         cart.value = emptyList()
     }
 
+    // ---- Held sales (v1.11): park the cart, serve someone else, resume. ----
+
+    val heldSales: StateFlow<List<HeldSaleEntity>> = salesRepository.observeHeldSales()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "pos_held_sales")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Parks the current cart under [label] (blank → the attached customer's
+     * name, which the screen pre-fills). A hold is NOT a sale: the
+     * repository writes only a held_sales row — stock, ledger and
+     * Dashboard never see it. The cart clears for the next customer.
+     */
+    fun holdSale(label: String, customer: CustomerEntity?, onDone: () -> Unit) {
+        val lines = cart.value
+        if (lines.isEmpty()) return
+        viewModelScope.launch {
+            salesRepository.holdSale(
+                label = label.ifBlank { customer?.name ?: "" },
+                customerId = customer?.id,
+                lines = lines
+            )
+            clearCart()
+            onDone()
+        }
+    }
+
+    /**
+     * Loads a parked sale back into the cart and consumes its record.
+     * Lines whose product (or variant) was deleted while parked are
+     * DROPPED and named in the outcome (from their snapshots); quantities
+     * resume as held but clamp to the pool's CURRENT stock (a clamp is
+     * reported, never silent); prices are read LIVE — the held total was
+     * informational only. The caller guarantees the cart's fate was the
+     * cashier's explicit choice (empty, or replace-after-warning).
+     */
+    fun resumeHeld(held: HeldSaleEntity): ResumeOutcome {
+        val heldLines = HeldSaleLines.parse(held.linesJson)
+        val dropped = ArrayList<String>()
+        val reduced = ArrayList<String>()
+        val restored = ArrayList<CartLine>()
+        for (line in heldLines) {
+            val snapshotName = line.displayName.ifBlank { "منتج محذوف" }
+            val product = products.value.firstOrNull { it.id == line.productId }
+            if (product == null) {
+                dropped += snapshotName
+                continue
+            }
+            val variant = line.variantId?.let { variantId ->
+                variants.value.firstOrNull { it.id == variantId && it.productId == product.id }
+            }
+            if (line.variantId != null && variant == null) {
+                dropped += snapshotName
+                continue
+            }
+            val available = variant?.quantity ?: product.quantity
+            if (available <= 0.0) {
+                dropped += "$snapshotName (نفدت كميته)"
+                continue
+            }
+            val qty = minOf(line.qty, available)
+            if (qty < line.qty - 0.0001) {
+                reduced += "$snapshotName: من ${Numbers.qty(line.qty)} إلى ${Numbers.qty(qty)}"
+            }
+            restored += CartLine(
+                productId = product.id,
+                productName = product.name,
+                unit = product.unit,
+                unitPrice = variant?.effectiveSellPrice(product.sellPrice) ?: product.sellPrice,
+                quantity = qty,
+                variantId = variant?.id,
+                variantName = variant?.name
+            )
+        }
+        cart.value = restored
+        viewModelScope.launch { salesRepository.deleteHeldSale(held) }
+        return ResumeOutcome(dropped, reduced, held.customerId, restored.size)
+    }
+
+    /** Discards a parked sale for good (explicit delete in the held list). */
+    fun deleteHeld(held: HeldSaleEntity) {
+        viewModelScope.launch { salesRepository.deleteHeldSale(held) }
+    }
+
     /** Quick-add inside checkout: inserts the customer and hands it back for auto-selection. */
     fun addCustomer(name: String, phone: String, onCreated: (CustomerEntity) -> Unit) {
         viewModelScope.launch {
@@ -412,6 +512,42 @@ fun PosScreen(
         }
     }
 
+    // Held sales UI state (v1.11)
+    val heldSales by viewModel.heldSales.collectAsStateWithLifecycle()
+    var showHoldDialog by remember { mutableStateOf(false) }
+    var holdLabel by remember { mutableStateOf("") }
+    var showHeldList by remember { mutableStateOf(false) }
+    var pendingResume by remember { mutableStateOf<HeldSaleEntity?>(null) }
+    var pendingDeleteHeld by remember { mutableStateOf<HeldSaleEntity?>(null) }
+    var resumeNotice by remember { mutableStateOf<String?>(null) }
+    val heldLineCounts = remember(heldSales) {
+        heldSales.associate { held -> held.id to HeldSaleLines.parse(held.linesJson).size }
+    }
+
+    /**
+     * Resumes a parked sale into the cart (already cleared or explicitly
+     * being replaced), restores its attached customer, and surfaces every
+     * dropped/reduced line in a notice — nothing vanishes silently.
+     */
+    fun doResume(held: HeldSaleEntity) {
+        container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
+        val outcome = viewModel.resumeHeld(held)
+        // The resumed sale's customer (or none) REPLACES the current
+        // selection — a customer picked for the discarded cart must not
+        // leak onto the resumed sale.
+        selectedCustomer = outcome.customerId?.let { customerId ->
+            customers.firstOrNull { it.id == customerId }
+        }
+        showHeldList = false
+        val notes = outcome.droppedNames.map { "حُذف من السلة: $it" } +
+            outcome.reducedNotes.map { "خُفّضت كميته: $it" }
+        if (notes.isNotEmpty()) {
+            resumeNotice = notes.joinToString("\n")
+        } else {
+            scope.launch { snackbar.showSnackbar("تمت استعادة البيعة المعلّقة") }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // Sticky live search + continuous-scan entry point. USB/Bluetooth HID
@@ -533,6 +669,12 @@ fun PosScreen(
                 itemCount = itemCount,
                 total = total,
                 enabled = cart.isNotEmpty(),
+                heldCount = heldSales.size,
+                onHold = {
+                    holdLabel = selectedCustomer?.name ?: ""
+                    showHoldDialog = true
+                },
+                onShowHeld = { showHeldList = true },
                 onCheckout = { checkoutError = null; sheetOpen = true }
             )
         }
@@ -734,6 +876,195 @@ fun PosScreen(
             )
         }
     }
+
+    // ---- Hold dialog (v1.11): optional label, prefilled with the customer. ----
+    if (showHoldDialog) {
+        AlertDialog(
+            onDismissRequest = { showHoldDialog = false },
+            title = { Text("تعليق البيعة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "ستُحفظ السلة جانبًا لتخدم زبونًا آخر ثم تستأنفها. " +
+                            "التعليق ليس بيعة: لا يتأثر المخزون ولا الديون ولا التقارير."
+                    )
+                    com.louay.storepos.ui.components.PremiumTextField(
+                        value = holdLabel,
+                        onValueChange = { holdLabel = it },
+                        label = "اسم البيعة المعلّقة (اختياري)"
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
+                    val customerAtHold = selectedCustomer
+                    showHoldDialog = false
+                    viewModel.holdSale(holdLabel, customerAtHold) {
+                        scope.launch { snackbar.showSnackbar("تم تعليق البيعة") }
+                    }
+                    selectedCustomer = null
+                    holdLabel = ""
+                }) { Text("تعليق") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHoldDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // ---- Held sales list (v1.11): resume or discard each parked cart. ----
+    if (showHeldList) {
+        val heldSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showHeldList = false },
+            sheetState = heldSheetState,
+            containerColor = sheetContainerColor
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "البيعات المعلّقة",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                if (heldSales.isEmpty()) {
+                    Text(
+                        "لا توجد بيعات معلّقة حاليًا.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                heldSales.forEach { held ->
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        held.label.ifBlank { "بيعة بدون اسم" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "${Numbers.formatDateTime(held.createdAt)} — " +
+                                            "${Numbers.int(heldLineCounts[held.id] ?: 0)} صنف",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "المجموع عند التعليق: ${Numbers.money(held.totalAtHold)} ل.س" +
+                                            " (الأسعار تُقرأ حية عند الاستئناف)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                AnimatedIconButton(
+                                    onClick = { pendingDeleteHeld = held },
+                                    playClick = false
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "حذف البيعة المعلّقة",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    if (cart.isEmpty()) doResume(held)
+                                    else pendingResume = held
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Filled.History, contentDescription = null)
+                                Spacer(Modifier.size(6.dp))
+                                Text("استئناف")
+                            }
+                        }
+                    }
+                }
+                TextButton(
+                    onClick = { showHeldList = false },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("إغلاق") }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    // Resume over a NON-empty cart: replace is an explicit choice, never a merge.
+    pendingResume?.let { held ->
+        AlertDialog(
+            onDismissRequest = { pendingResume = null },
+            title = { Text("السلة الحالية ليست فارغة") },
+            text = {
+                Text(
+                    "استئناف «${held.label.ifBlank { "بيعة معلّقة" }}» سيستبدل سلة البيع " +
+                        "الحالية ويرمي أصنافها (${Numbers.int(cart.size)} صنف). لا دمج تلقائيًا أبدًا."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingResume = null
+                    doResume(held)
+                }) { Text("استبدال السلة الحالية") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResume = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // Delete a parked sale: destructive, so it confirms first.
+    pendingDeleteHeld?.let { held ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteHeld = null },
+            title = { Text("حذف بيعة معلّقة؟") },
+            text = {
+                Text(
+                    "ستُحذف «${held.label.ifBlank { "بيعة بدون اسم" }}» " +
+                        "(${Numbers.money(held.totalAtHold)} ل.س عند التعليق) نهائيًا."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
+                    pendingDeleteHeld = null
+                    viewModel.deleteHeld(held)
+                    scope.launch { snackbar.showSnackbar("حُذفت البيعة المعلّقة") }
+                }) { Text("حذف") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteHeld = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    // Resume notice: every dropped or reduced line is named — never silent.
+    resumeNotice?.let { notice ->
+        AlertDialog(
+            onDismissRequest = { resumeNotice = null },
+            title = { Text("تنبيه عند الاستئناف") },
+            text = { Text(notice) },
+            confirmButton = {
+                TextButton(onClick = { resumeNotice = null }) { Text("تم") }
+            }
+        )
+    }
 }
 
 /**
@@ -852,15 +1183,46 @@ private fun PosTile(
     }
 }
 
-/** Persistent bottom bar: item count + grand total + gradient checkout button. */
+/** Persistent bottom bar: hold/resume row + item count + total + checkout button. */
 @Composable
 private fun CartSummaryBar(
     itemCount: Int,
     total: Double,
     enabled: Boolean,
+    heldCount: Int,
+    onHold: () -> Unit,
+    onShowHeld: () -> Unit,
     onCheckout: () -> Unit
 ) {
     Column {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        // Hold / resume row (v1.11): park this cart, or pick a parked one up.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FilledTonalButton(
+                onClick = onHold,
+                enabled = enabled,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Filled.PauseCircle, contentDescription = null)
+                Spacer(Modifier.size(6.dp))
+                Text("تعليق البيعة")
+            }
+            FilledTonalButton(
+                onClick = onShowHeld,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Filled.History, contentDescription = null)
+                Spacer(Modifier.size(6.dp))
+                Text("المعلّقة (${Numbers.int(heldCount)})")
+            }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Row(
             modifier = Modifier

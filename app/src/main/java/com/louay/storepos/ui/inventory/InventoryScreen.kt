@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory
@@ -161,7 +162,8 @@ fun InventoryScreen(
     container: AppContainer,
     onEditProduct: (Long) -> Unit,
     onAddProduct: () -> Unit,
-    onManageCategories: () -> Unit
+    onManageCategories: () -> Unit,
+    onImportProducts: () -> Unit
 ) {
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
         initializer { InventoryViewModel(container.storeRepository, container.exportRepository) }
@@ -287,6 +289,9 @@ fun InventoryScreen(
                     }) {
                         Icon(Icons.Filled.FileDownload, contentDescription = "تصدير إكسل")
                     }
+                }
+                AnimatedIconButton(onClick = onImportProducts) {
+                    Icon(Icons.Filled.FileUpload, contentDescription = "استيراد منتجات من إكسل")
                 }
                 Box {
                     AnimatedIconButton(onClick = { sortMenuOpen = true }) {

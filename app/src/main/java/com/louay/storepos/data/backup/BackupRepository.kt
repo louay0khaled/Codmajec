@@ -14,6 +14,7 @@ import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.DebtEntity
+import com.louay.storepos.data.local.HeldSaleEntity
 import com.louay.storepos.data.local.InventoryEntity
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.InvoiceItemEntity
@@ -165,6 +166,20 @@ class BackupRepository(
                     // Additive field — older readers ignore it, and restores
                     // of older backups default it to 0 on the way in.
                     put("cashRefunded", r.cashRefunded)
+                })
+            }
+        })
+        // v1.11 (DB v5): parked sales travel too — a restore must never
+        // silently drop a cart the cashier set aside. Additive root key in
+        // the cashRefunded tradition: the format version stays 4, and
+        // backups written before v1.11 simply have no such key (they
+        // restore with zero held sales).
+        root.put("held_sales", JSONArray().apply {
+            db.heldSaleDao().getAllOnce().forEach { h ->
+                put(JSONObject().apply {
+                    put("id", h.id); put("createdAt", h.createdAt); put("label", h.label)
+                    put("customerId", h.customerId ?: JSONObject.NULL)
+                    put("linesJson", h.linesJson); put("totalAtHold", h.totalAtHold)
                 })
             }
         })
@@ -453,6 +468,24 @@ class BackupRepository(
                     )
                 }
                 if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
+            }
+            // Held sales (v1.11 files only — older backups have no key and
+            // restore with an empty held_sales table, which clearAllTables
+            // above has already guaranteed).
+            root.optJSONArray("held_sales")?.let { arr ->
+                val held = ArrayList<HeldSaleEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    held += HeldSaleEntity(
+                        id = o.getLong("id"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        label = o.optString("label", ""),
+                        customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
+                        linesJson = o.getString("linesJson"),
+                        totalAtHold = o.optDouble("totalAtHold", 0.0)
+                    )
+                }
+                if (held.isNotEmpty()) db.heldSaleDao().insertAll(held)
             }
         }
 

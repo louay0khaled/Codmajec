@@ -5,6 +5,7 @@ import com.louay.storepos.data.backup.AutoBackupManager
 import com.louay.storepos.data.backup.BackupRepository
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.repo.ExportRepository
+import com.louay.storepos.data.repo.ProductImporter
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.SessionRepository
@@ -34,6 +35,9 @@ class AppContainer(application: Application) {
     val salesRepository: SalesRepository = SalesRepository(database, dataChangeBus)
     val backupRepository: BackupRepository = BackupRepository(application, database)
     val exportRepository: ExportRepository = ExportRepository(application, database)
+
+    /** v1.11: Excel product import (pure planner + this Room/file glue). */
+    val productImporter: ProductImporter = ProductImporter(application, database, dataChangeBus)
     val imageStore: ImageStore = ImageStore(application)
     val pdfGenerator: InvoicePdfGenerator = InvoicePdfGenerator(application)
 

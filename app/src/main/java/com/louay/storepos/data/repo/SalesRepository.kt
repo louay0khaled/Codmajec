@@ -7,6 +7,7 @@ import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.DayRevenueRow
 import com.louay.storepos.data.local.DebtEntity
 import com.louay.storepos.data.local.DebtorRow
+import com.louay.storepos.data.local.HeldSaleEntity
 import com.louay.storepos.data.local.InventoryEntity
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.InvoiceItemEntity
@@ -18,6 +19,8 @@ import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.TopProductRow
 import com.louay.storepos.util.DataChangeBus
+import com.louay.storepos.util.HeldSaleLine
+import com.louay.storepos.util.HeldSaleLines
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -132,6 +135,7 @@ class SalesRepository(
     private val returnDao = db.returnDao()
     private val productDao = db.productDao()
     private val variantDao = db.variantDao()
+    private val heldSaleDao = db.heldSaleDao()
 
     fun observeInvoices(): Flow<List<InvoiceEntity>> = invoiceDao.observeAll()
 
@@ -199,6 +203,51 @@ class SalesRepository(
     suspend fun loadInvoice(invoiceId: Long): InvoiceWithItems? {
         val invoice = invoiceDao.getById(invoiceId) ?: return null
         return InvoiceWithItems(invoice, itemDao.getByInvoice(invoiceId))
+    }
+
+    // ---- Held sales (v1.11): parked carts. Deliberately NOT sales — a
+    // hold writes ONLY a held_sales row: no stock movement, no invoice,
+    // no payment, no debt; the Dashboard aggregates read invoices /
+    // payments / returns only, so a parked cart is invisible to them.
+    // Resuming loads the lines back into the POS cart (the record is then
+    // consumed by the POS) and checkout remains the one and only place a
+    // real sale — with stock validation — happens.
+
+    fun observeHeldSales(): Flow<List<HeldSaleEntity>> = heldSaleDao.observeAll()
+
+    /**
+     * Parks the current cart. [totalAtHold] is computed from the cart's
+     * live line prices at this moment and stored as information only —
+     * resume re-reads prices live (see HeldSaleLine).
+     */
+    suspend fun holdSale(label: String, customerId: Long?, lines: List<CartLine>): Long {
+        val held = HeldSaleEntity(
+            label = label.trim(),
+            customerId = customerId,
+            linesJson = HeldSaleLines.encode(
+                lines.map { line ->
+                    HeldSaleLine(
+                        productId = line.productId,
+                        variantId = line.variantId,
+                        qty = line.quantity,
+                        productName = line.productName,
+                        variantName = line.variantName
+                    )
+                }
+            ),
+            totalAtHold = lines.sumOf { it.lineTotal }
+        )
+        val id = heldSaleDao.insert(held)
+        changed()
+        return id
+    }
+
+    suspend fun getHeldSale(id: Long): HeldSaleEntity? = heldSaleDao.getById(id)
+
+    /** Deletes a parked sale (explicit discard, or consumption on resume). */
+    suspend fun deleteHeldSale(held: HeldSaleEntity) {
+        heldSaleDao.delete(held)
+        changed()
     }
 
     fun observeReturnsByInvoice(invoiceId: Long): Flow<List<ReturnEntity>> =
