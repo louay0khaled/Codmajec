@@ -149,11 +149,17 @@ object InvoiceRenderer {
         totalPages: Int,
         pageWidth: Float,
         pageHeight: Float,
-        margin: Float
+        margin: Float,
+        remainingOverride: Double? = null
     ) {
         val slices = layout(data.items.size, pageHeight, margin)
         val slice = slices.getOrElse(pageIndex) { slices.last() }
         val invoice = data.invoice
+        // v1.8.1 outputs audit: «المتبقي» (and the status derived from it)
+        // prints the TRUTHFUL shared-ledger figure the invoice screen shows —
+        // never the invoice's stale sale-time snapshot. Null = the caller has
+        // no live figure (a just-issued invoice, where snapshot == truth).
+        val displayRemaining = remainingOverride ?: invoice.remaining
 
         val right = pageWidth - margin
         val left = margin
@@ -253,7 +259,7 @@ object InvoiceRenderer {
             if (invoice.customerPhone.isNotBlank()) {
                 metaPair("الهاتف:", invoice.customerPhone, labelRx, row2, metaValue)
             }
-            val status = if (invoice.remaining == 0.0) "مدفوعة بالكامل" else "متبقٍّ جزئيًا"
+            val status = if (displayRemaining == 0.0) "مدفوعة بالكامل" else "متبقٍّ جزئيًا"
             metaPair("الحالة:", status, labelLx, row2, metaValue)
         }
 
@@ -341,10 +347,10 @@ object InvoiceRenderer {
             totalRow("المجموع الكلي", Numbers.money(invoice.total), boxTop + 26f, totalValue)
             totalRow("المدفوع", Numbers.money(invoice.paid), boxTop + 50f, totalValue)
             val remainingPaint = Paint(totalValue).apply {
-                color = if (invoice.remaining > 0) DEBT_RED else INK
+                color = if (displayRemaining > 0) DEBT_RED else INK
                 typeface = Typeface.DEFAULT_BOLD
             }
-            totalRow("المتبقي", Numbers.money(invoice.remaining), boxTop + 74f, remainingPaint)
+            totalRow("المتبقي", Numbers.money(displayRemaining), boxTop + 74f, remainingPaint)
 
             // Grand-total strip: label right, amount left with «ل.س» immediately left of the digits.
             val stripBaseline = stripTop + 24f
@@ -408,7 +414,12 @@ object InvoiceRenderer {
 /** Share/save PDF generator: renders the invoice at A4 through [InvoiceRenderer]. */
 class InvoicePdfGenerator(private val context: Context) {
 
-    fun generate(data: InvoiceWithItems, storeName: String, storePhone: String): File {
+    fun generate(
+        data: InvoiceWithItems,
+        storeName: String,
+        storePhone: String,
+        remainingOverride: Double? = null
+    ): File {
         val dir = File(context.filesDir, "invoices").apply { mkdirs() }
         val file = File(dir, "${data.invoice.serial}.pdf")
         val pageWidth = 595
@@ -428,7 +439,8 @@ class InvoicePdfGenerator(private val context: Context) {
                 totalPages = pages,
                 pageWidth = pageWidth.toFloat(),
                 pageHeight = pageHeight.toFloat(),
-                margin = margin
+                margin = margin,
+                remainingOverride = remainingOverride
             )
             doc.finishPage(page)
         }
@@ -442,10 +454,20 @@ class InvoicePdfGenerator(private val context: Context) {
      * the adapter learns the media size in onLayout, reports the true page count,
      * and renders each page with [InvoiceRenderer] at that size and those margins.
      */
-    fun print(context: Context, data: InvoiceWithItems, storeName: String, storePhone: String) {
+    fun print(
+        context: Context,
+        data: InvoiceWithItems,
+        storeName: String,
+        storePhone: String,
+        remainingOverride: Double? = null
+    ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val jobName = data.invoice.serial
-        manager.print(jobName, InvoicePrintAdapter(data, storeName, storePhone, jobName), null)
+        manager.print(
+            jobName,
+            InvoicePrintAdapter(data, storeName, storePhone, jobName, remainingOverride),
+            null
+        )
     }
 
     fun shareIntent(file: File): Intent {
@@ -459,7 +481,11 @@ class InvoicePdfGenerator(private val context: Context) {
 
     companion object {
         /** wa.me deep link with a formatted text summary (English numerals via [Numbers]). */
-        fun whatsAppSummaryUri(data: InvoiceWithItems, storeName: String): Uri? {
+        fun whatsAppSummaryUri(
+            data: InvoiceWithItems,
+            storeName: String,
+            remainingOverride: Double? = null
+        ): Uri? {
             val digits = normalizeWhatsAppNumber(data.invoice.customerPhone) ?: return null
             val sb = StringBuilder()
             sb.append("فاتورة ").append(data.invoice.serial).append(" — ").append(storeName).append('\n')
@@ -472,7 +498,9 @@ class InvoicePdfGenerator(private val context: Context) {
             sb.append("--------------------------").append('\n')
             sb.append("المجموع: ").append(Numbers.money(data.invoice.total)).append(" ل.س").append('\n')
             sb.append("المدفوع: ").append(Numbers.money(data.invoice.paid)).append(" ل.س").append('\n')
-            sb.append("المتبقي: ").append(Numbers.money(data.invoice.remaining)).append(" ل.س")
+            // v1.8.1 outputs audit: the summary sent to the customer carries
+            // the same truthful remaining as the screen and the PDF.
+            sb.append("المتبقي: ").append(Numbers.money(remainingOverride ?: data.invoice.remaining)).append(" ل.س")
             return Uri.parse("https://wa.me/$digits?text=${Uri.encode(sb.toString())}")
         }
     }
@@ -487,7 +515,8 @@ class InvoicePrintAdapter(
     private val data: InvoiceWithItems,
     private val storeName: String,
     private val storePhone: String,
-    private val jobName: String
+    private val jobName: String,
+    private val remainingOverride: Double? = null
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -563,7 +592,8 @@ class InvoicePrintAdapter(
                     totalPages = pageCount,
                     pageWidth = contentRect.width().toFloat(),
                     pageHeight = contentRect.height().toFloat(),
-                    margin = CONTENT_MARGIN
+                    margin = CONTENT_MARGIN,
+                    remainingOverride = remainingOverride
                 )
                 canvas.restore()
                 doc.finishPage(page)

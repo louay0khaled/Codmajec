@@ -26,9 +26,15 @@ object ThermalInvoiceRenderer {
         data: InvoiceWithItems,
         storeName: String,
         storePhone: String,
-        widthDots: Int
+        widthDots: Int,
+        remainingOverride: Double? = null
     ): Bitmap {
         val invoice = data.invoice
+        // v1.8.1 outputs audit: «المتبقي» prints the truthful shared-ledger
+        // figure the invoice screen shows — never the stale sale-time
+        // snapshot. Null = no live figure (a just-issued invoice, where the
+        // snapshot IS the truth). Layout is untouched: same rows, same order.
+        val displayRemaining = remainingOverride ?: invoice.remaining
         val s = widthDots / 384f
         val pad = (12 * s).toInt()
         val contentW = widthDots - 2 * pad
@@ -142,7 +148,7 @@ object ThermalInvoiceRenderer {
         divider()
         row("المجموع", Numbers.money(invoice.total) + " ل.س", bodyPaint)
         row("المدفوع", Numbers.money(invoice.paid) + " ل.س", bodyPaint)
-        row("المتبقي", Numbers.money(invoice.remaining) + " ل.س", bodyPaint)
+        row("المتبقي", Numbers.money(displayRemaining) + " ل.س", bodyPaint)
         gap(4f)
         row("الإجمالي المستحق", Numbers.money(invoice.total) + " ل.س", totalPaint)
         row("طريقة الدفع:", PaymentModes.label(invoice.paymentMode), smallPaint)

@@ -114,7 +114,11 @@ class InvoiceViewModel(
     /** (Re)generates the invoice PDF with the current shop identity. Returns the file. */
     suspend fun buildPdf(): File? = withContext(Dispatchers.IO) {
         val invoice = data.value ?: return@withContext null
-        pdfGenerator.generate(invoice, storeName.value, storePhone.value)
+        // v1.8.1: the PDF carries the same truthful remaining as the screen
+        // (the live ledger figure once computed; the print / thermal /
+        // WhatsApp actions read the state at tap time, so they are always
+        // current even if this early cached file predates the computation).
+        pdfGenerator.generate(invoice, storeName.value, storePhone.value, remaining.value)
     }
 }
 
@@ -306,9 +310,10 @@ fun InvoiceScreen(
                     }
                     TextButton(
                         onClick = {
-                            // Print renders live at the printer's own paper size (no A4 copy).
+                            // Print renders live at the printer's own paper size (no A4 copy),
+                            // with the screen's truthful remaining (v1.8.1 parity).
                             container.pdfGenerator.print(
-                                context, invoiceData, liveStoreName, liveStorePhone
+                                context, invoiceData, liveStoreName, liveStorePhone, liveRemaining
                             )
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -323,7 +328,8 @@ fun InvoiceScreen(
                             scope.launch {
                                 val settings = container.settingsRepository.thermalPrinter.first()
                                 ThermalPrinter.printInvoice(
-                                    context, settings, invoiceData, liveStoreName, liveStorePhone
+                                    context, settings, invoiceData, liveStoreName, liveStorePhone,
+                                    liveRemaining
                                 ).onSuccess {
                                     Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
                                 }.onFailure { e ->
@@ -355,7 +361,7 @@ fun InvoiceScreen(
                         Spacer(Modifier.padding(horizontal = 6.dp))
                         Text("مشاركة الفاتورة PDF")
                     }
-                    val waUri = InvoicePdfGenerator.whatsAppSummaryUri(invoiceData, liveStoreName)
+                    val waUri = InvoicePdfGenerator.whatsAppSummaryUri(invoiceData, liveStoreName, liveRemaining)
                     TextButton(
                         onClick = {
                             if (waUri != null) {
