@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
@@ -41,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +99,7 @@ class InventoryViewModel(
 
     val query = MutableStateFlow("")
     val unitFilter = MutableStateFlow<String?>(null)
+    val categoryFilter = MutableStateFlow<Long?>(null)
     val lowStockOnly = MutableStateFlow(false)
     val sort = MutableStateFlow(InventorySort.LATEST)
     val gridMode = MutableStateFlow(true)
@@ -103,20 +107,36 @@ class InventoryViewModel(
     val allProducts: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val categories = storeRepository.observeCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private data class Filters(
+        val q: String,
+        val unit: String?,
+        val categoryId: Long?,
+        val lowOnly: Boolean,
+        val sortBy: InventorySort
+    )
+
+    private val filters = combine(query, unitFilter, categoryFilter, lowStockOnly, sort) { q, unit, cat, low, s ->
+        Filters(q, unit, cat, low, s)
+    }
+
     val products: StateFlow<List<ProductWithStock>> = combine(
-        allProducts, query, unitFilter, lowStockOnly, sort
-    ) { all, q, unit, lowOnly, sortBy ->
+        allProducts, filters
+    ) { all, f ->
         var result = all
-        if (q.isNotBlank()) {
-            val qt = q.trim()
+        if (f.q.isNotBlank()) {
+            val qt = f.q.trim()
             result = result.filter {
                 it.name.contains(qt, ignoreCase = true) ||
                     (it.barcode?.contains(qt) == true)
             }
         }
-        if (unit != null) result = result.filter { it.unit == unit }
-        if (lowOnly) result = result.filter { it.quantity < 5.0 }
-        result = when (sortBy) {
+        if (f.unit != null) result = result.filter { it.unit == f.unit }
+        if (f.categoryId != null) result = result.filter { it.categoryId == f.categoryId }
+        if (f.lowOnly) result = result.filter { it.quantity < 5.0 }
+        result = when (f.sortBy) {
             InventorySort.LATEST -> result.sortedByDescending { it.id }
             InventorySort.NAME -> result.sortedBy { it.name }
             InventorySort.LOWEST_QTY -> result.sortedBy { it.quantity }
@@ -132,15 +152,18 @@ class InventoryViewModel(
 fun InventoryScreen(
     container: AppContainer,
     onEditProduct: (Long) -> Unit,
-    onAddProduct: () -> Unit
+    onAddProduct: () -> Unit,
+    onManageCategories: () -> Unit
 ) {
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
         initializer { InventoryViewModel(container.storeRepository, container.exportRepository) }
     })
     val products by viewModel.products.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
     val query by viewModel.query.collectAsStateWithLifecycle()
     val unitFilter by viewModel.unitFilter.collectAsStateWithLifecycle()
+    val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val lowOnly by viewModel.lowStockOnly.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
@@ -182,6 +205,41 @@ fun InventoryScreen(
                         onClick = { viewModel.unitFilter.value = if (unitFilter == unit) null else unit },
                         label = { Text(unit) }
                     )
+                }
+            }
+            // Category chips + management entry (v1.6) — visible even with no
+            // categories yet, since the entry point is how the owner creates them.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    item(key = "inv_cat_all") {
+                        FilterChip(
+                            selected = categoryFilter == null,
+                            onClick = { viewModel.categoryFilter.value = null },
+                            label = { Text("كل الفئات") }
+                        )
+                    }
+                    items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
+                        val category = categories[index]
+                        FilterChip(
+                            selected = categoryFilter == category.id,
+                            onClick = {
+                                viewModel.categoryFilter.value =
+                                    if (categoryFilter == category.id) null else category.id
+                            },
+                            label = { Text(category.name) }
+                        )
+                    }
+                }
+                TextButton(onClick = onManageCategories) {
+                    Icon(Icons.Filled.Category, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("إدارة الفئات")
                 }
             }
             Row(

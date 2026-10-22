@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
@@ -52,6 +53,7 @@ import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.util.InvoicePdfGenerator
 import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.ThermalPrinter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -173,7 +175,7 @@ fun InvoiceScreen(
                     invoiceData.items.forEach { item ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
-                                "${item.productName} × ${Numbers.qty(item.quantity)} ${item.unit}",
+                                "${item.displayName} × ${Numbers.qty(item.quantity)} ${item.unit}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f)
                             )
@@ -279,6 +281,26 @@ fun InvoiceScreen(
                         Icon(Icons.Filled.Print, contentDescription = null)
                         Spacer(Modifier.padding(horizontal = 6.dp))
                         Text("طباعة الفاتورة")
+                    }
+                    // Thermal (ESC/POS) print — v1.6, alongside the PDF path above.
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                val settings = container.settingsRepository.thermalPrinter.first()
+                                ThermalPrinter.printInvoice(
+                                    context, settings, invoiceData, liveStoreName, liveStorePhone
+                                ).onSuccess {
+                                    Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
+                                }.onFailure { e ->
+                                    Toast.makeText(context, e.message ?: "فشلت الطباعة الحرارية", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Receipt, contentDescription = null)
+                        Spacer(Modifier.padding(horizontal = 6.dp))
+                        Text("طباعة حرارية")
                     }
                     TextButton(
                         onClick = {

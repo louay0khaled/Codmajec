@@ -24,7 +24,9 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -66,6 +68,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.repo.computeLowStockEntries
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
 import com.louay.storepos.ui.components.BrandMark
@@ -74,7 +77,9 @@ import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
 import com.louay.storepos.ui.dashboard.DashboardScreen
+import com.louay.storepos.ui.inventory.CategoriesScreen
 import com.louay.storepos.ui.inventory.InventoryScreen
+import com.louay.storepos.ui.inventory.LowStockScreen
 import com.louay.storepos.ui.invoice.InvoiceScreen
 import com.louay.storepos.ui.invoice.ReturnScreen
 import com.louay.storepos.ui.pos.PosScreen
@@ -82,12 +87,15 @@ import com.louay.storepos.ui.product.ProductEditScreen
 import com.louay.storepos.ui.sales.SalesScreen
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.util.CrashTrap
+import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
 object Routes {
     const val POS = "pos"
     const val DASHBOARD = "dashboard"
     const val INVENTORY = "inventory"
+    const val LOW_STOCK = "low_stock"
+    const val CATEGORIES = "categories"
     const val CUSTOMERS = "customers"
     const val SALES = "sales"
     const val CALCULATOR = "calculator"
@@ -110,6 +118,7 @@ private val SECTIONS = listOf(
     Section(Routes.POS, "نقطة البيع", Icons.Filled.PointOfSale),
     Section(Routes.DASHBOARD, "لوحة المتابعة", Icons.Filled.Dashboard),
     Section(Routes.INVENTORY, "المخزون", Icons.Filled.Inventory),
+    Section(Routes.LOW_STOCK, "المخزون المنخفض", Icons.Filled.WarningAmber),
     Section(Routes.CUSTOMERS, "الزبائن", Icons.Filled.People),
     Section(Routes.SALES, "المبيعات", Icons.Filled.ReceiptLong),
     Section(Routes.CALCULATOR, "الآلة الحاسبة", Icons.Filled.Calculate),
@@ -148,6 +157,18 @@ private fun MainShell(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
+
+    // Low-stock drawer badge (v1.6): the count of the very same computation the
+    // low-stock center lists (computeLowStockEntries) — they cannot disagree.
+    val stockProducts by container.storeRepository.observeProductsWithStock()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val stockVariants by container.storeRepository.observeAllVariants()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val lowThreshold by container.settingsRepository.lowStockThreshold
+        .collectAsStateWithLifecycle(initialValue = 5.0)
+    val lowStockCount = remember(stockProducts, stockVariants, lowThreshold) {
+        computeLowStockEntries(stockProducts, stockVariants, lowThreshold).size
+    }
 
     // Feed the crash trap: the current route pattern is the single most useful
     // clue in a report (e.g. it names the screen that was open when things died).
@@ -245,6 +266,11 @@ private fun MainShell(container: AppContainer) {
                             }
                         },
                         label = { Text(item.label) },
+                        badge = {
+                            if (item.route == Routes.LOW_STOCK && lowStockCount > 0) {
+                                Badge { Text(Numbers.int(lowStockCount)) }
+                            }
+                        },
                         selected = selected,
                         onClick = {
                             scope.launch { drawerState.close() }
@@ -340,7 +366,20 @@ private fun AppNavHost(
             InventoryScreen(
                 container = container,
                 onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
-                onAddProduct = { navController.navigate(Routes.productEdit()) }
+                onAddProduct = { navController.navigate(Routes.productEdit()) },
+                onManageCategories = { navController.navigate(Routes.CATEGORIES) }
+            )
+        }
+        composable(Routes.LOW_STOCK) {
+            LowStockScreen(
+                container = container,
+                onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) }
+            )
+        }
+        composable(Routes.CATEGORIES) {
+            CategoriesScreen(
+                container = container,
+                onBack = { navController.popBackStack() }
             )
         }
         composable(Routes.CUSTOMERS) {

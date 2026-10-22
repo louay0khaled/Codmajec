@@ -209,18 +209,18 @@ fun StatCard(
     }
 }
 
-/** Stock status: green available / amber low (<5) / red out. Pill badge. */
+/** Stock status: green available / amber low (<threshold) / red out. Pill badge. */
 enum class StockStatus { AVAILABLE, LOW, OUT }
 
-fun stockStatusOf(quantity: Double): StockStatus = when {
+fun stockStatusOf(quantity: Double, threshold: Double = 5.0): StockStatus = when {
     quantity <= 0.0 -> StockStatus.OUT
-    quantity < 5.0 -> StockStatus.LOW
+    quantity < threshold -> StockStatus.LOW
     else -> StockStatus.AVAILABLE
 }
 
 @Composable
-fun StatusBadge(quantity: Double) {
-    val (label, color) = when (stockStatusOf(quantity)) {
+fun StatusBadge(quantity: Double, threshold: Double = 5.0) {
+    val (label, color) = when (stockStatusOf(quantity, threshold)) {
         StockStatus.AVAILABLE -> "متوفر" to AccentGreen
         StockStatus.LOW -> "منخفض" to AccentAmber
         StockStatus.OUT -> "نافد" to AccentRed
@@ -240,8 +240,8 @@ fun StatusBadge(quantity: Double) {
 
 /** Small stock pill used on POS tiles: quantity + unit, colored by status. */
 @Composable
-fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier) {
-    val color = when (stockStatusOf(quantity)) {
+fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, threshold: Double = 5.0) {
+    val color = when (stockStatusOf(quantity, threshold)) {
         StockStatus.AVAILABLE -> AccentGreen
         StockStatus.LOW -> AccentAmber
         StockStatus.OUT -> AccentRed

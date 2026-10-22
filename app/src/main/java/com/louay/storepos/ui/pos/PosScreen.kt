@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -40,6 +41,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,14 +82,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ProductWithStock
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.CartLine
 import com.louay.storepos.data.repo.InsufficientStockException
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.data.session.ThermalPrinterSettings
+import com.louay.storepos.util.ThermalPrinter
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
@@ -131,19 +137,42 @@ class PosViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val categories: StateFlow<List<CategoryEntity>> = storeRepository.observeCategories()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "pos_categories")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Every variant of every product — feeds the picker and variant-barcode resolution. */
+    val variants: StateFlow<List<ProductVariantEntity>> = storeRepository.observeAllVariants()
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "pos_variants")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val query = MutableStateFlow("")
 
+    /** Selected category chip (null = الكل). */
+    val categoryFilter = MutableStateFlow<Long?>(null)
+
     /** Live-filtered product grid (filtering lives here, not in composition). */
-    val visibleProducts: StateFlow<List<ProductWithStock>> = combine(products, query) { all, q ->
-        if (q.isBlank()) all
-        else {
-            val needle = q.trim()
-            all.filter {
-                it.name.contains(needle, ignoreCase = true) ||
-                    (it.barcode != null && it.barcode == needle)
+    val visibleProducts: StateFlow<List<ProductWithStock>> =
+        combine(products, query, categoryFilter) { all, q, categoryId ->
+            var result = all
+            if (categoryId != null) result = result.filter { it.categoryId == categoryId }
+            if (q.isNotBlank()) {
+                val needle = q.trim()
+                result = result.filter {
+                    it.name.contains(needle, ignoreCase = true) ||
+                        (it.barcode != null && it.barcode == needle)
+                }
             }
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+            result
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val cart = MutableStateFlow<List<CartLine>>(emptyList())
 
@@ -156,14 +185,27 @@ class PosViewModel(
     /** Stepper increment: whole units, half a kilo for weight-based products. */
     fun stepFor(unit: String): Double = if (unit == Units.KILO) 0.5 else 1.0
 
-    fun quantityInCart(productId: Long): Double =
-        cart.value.firstOrNull { it.productId == productId }?.quantity ?: 0.0
+    /** Quantity of ONE stock pool in the cart — lines are keyed by (productId, variantId). */
+    fun quantityInCart(productId: Long, variantId: Long? = null): Double =
+        cart.value.firstOrNull { it.productId == productId && it.variantId == variantId }
+            ?.quantity ?: 0.0
 
-    /** Sets a line's quantity, clamped to live stock; zero removes the line. Merges by productId. */
-    fun setQuantity(product: ProductWithStock, quantity: Double) {
-        val clamped = quantity.coerceIn(0.0, product.quantity)
+    /** Total quantity of a product across all its cart lines (tile badge for variant products). */
+    fun productQuantityInCart(productId: Long): Double =
+        cart.value.filter { it.productId == productId }.sumOf { it.quantity }
+
+    /**
+     * Sets a line's quantity, clamped to the pool's live stock (the variant's own
+     * quantity for a variant line, the product's stock otherwise); zero removes
+     * the line. Same (product, variant) merges; different variants stay separate.
+     */
+    fun setQuantity(product: ProductWithStock, variant: ProductVariantEntity?, quantity: Double) {
+        val available = variant?.quantity ?: product.quantity
+        val clamped = quantity.coerceIn(0.0, available)
         val current = cart.value.toMutableList()
-        val index = current.indexOfFirst { it.productId == product.id }
+        val index = current.indexOfFirst {
+            it.productId == product.id && it.variantId == variant?.id
+        }
         if (clamped <= 0.0) {
             if (index >= 0) current.removeAt(index)
         } else if (index >= 0) {
@@ -173,19 +215,45 @@ class PosViewModel(
                 productId = product.id,
                 productName = product.name,
                 unit = product.unit,
-                unitPrice = product.sellPrice,
-                quantity = clamped
+                unitPrice = variant?.effectiveSellPrice(product.sellPrice) ?: product.sellPrice,
+                quantity = clamped,
+                variantId = variant?.id,
+                variantName = variant?.name
             )
         }
         cart.value = current
     }
 
-    fun addOne(product: ProductWithStock) {
-        setQuantity(product, quantityInCart(product.id) + stepFor(product.unit))
+    fun addOne(product: ProductWithStock, variant: ProductVariantEntity? = null) {
+        setQuantity(
+            product, variant,
+            quantityInCart(product.id, variant?.id) + stepFor(product.unit)
+        )
     }
 
-    fun removeLine(productId: Long) {
-        cart.value = cart.value.filterNot { it.productId == productId }
+    fun removeLine(productId: Long, variantId: Long? = null) {
+        cart.value = cart.value.filterNot { it.productId == productId && it.variantId == variantId }
+    }
+
+    /**
+     * Post-sale thermal auto-print (v1.6): fire-and-forget on the VM scope (which
+     * outlives the navigation to the invoice screen). Printing problems are
+     * reported through [onError] and never affect the completed sale.
+     */
+    fun autoPrintThermal(
+        context: android.content.Context,
+        invoiceId: Long,
+        settings: ThermalPrinterSettings,
+        storeName: String,
+        storePhone: String,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val invoiceData = salesRepository.loadInvoice(invoiceId) ?: return@launch
+            ThermalPrinter.printInvoice(
+                context.applicationContext, settings, invoiceData, storeName, storePhone
+            ).onFailure { e -> onError(e.message ?: "فشلت الطباعة الحرارية") }
+        }
     }
 
     fun clearCart() {
@@ -229,17 +297,28 @@ fun PosScreen(
     val allProducts by viewModel.products.collectAsStateWithLifecycle()
     val products by viewModel.visibleProducts.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val allVariants by viewModel.variants.collectAsStateWithLifecycle()
+    val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val cart by viewModel.cart.collectAsStateWithLifecycle()
     val total by viewModel.cartTotal.collectAsStateWithLifecycle()
     val itemCount by viewModel.cartItemCount.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val session by container.sessionRepository.session
+        .collectAsStateWithLifecycle(initialValue = null)
+    val thermalSettings by container.settingsRepository.thermalPrinter
+        .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
     // Precomputed once per cart change — tiles must not scan the cart on every recomposition.
-    val cartQtyById = remember(cart) { cart.associate { it.productId to it.quantity } }
+    val cartQtyByProduct = remember(cart) {
+        cart.groupBy { it.productId }.mapValues { entry -> entry.value.sumOf { it.quantity } }
+    }
+    val variantsByProduct = remember(allVariants) { allVariants.groupBy { it.productId } }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
     var sheetOpen by remember { mutableStateOf(false) }
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
+    var pickerProduct by remember { mutableStateOf<ProductWithStock?>(null) }
 
     // Continuous barcode scanning: decoded codes merge into the cart exactly like
     // tile taps (same step + stock cap), with a beep per accepted code.
@@ -249,22 +328,44 @@ fun PosScreen(
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 90) }
     DisposableEffect(toneGenerator) { onDispose { toneGenerator.release() } }
 
+    fun tryAdd(product: ProductWithStock, variant: ProductVariantEntity?) {
+        val step = viewModel.stepFor(product.unit)
+        val inCart = viewModel.quantityInCart(product.id, variant?.id)
+        val available = variant?.quantity ?: product.quantity
+        if (inCart + step <= available + 0.0001) {
+            viewModel.addOne(product, variant)
+            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            val label = variant?.let { "${product.name} — ${it.name}" } ?: product.name
+            scanFeedback = "أُضيف: $label — بالسلة ${Numbers.qty(inCart + step)} ${product.unit}"
+        } else {
+            scanFeedback = "الكمية المتاحة من «${product.name}» لا تكفي"
+        }
+    }
+
     fun onScanned(code: String) {
+        // Resolution order (v1.6): a VARIANT barcode first, then the product's own.
+        val variant = allVariants.firstOrNull { it.barcode != null && it.barcode == code }
+        if (variant != null) {
+            val product = allProducts.firstOrNull { it.id == variant.productId }
+            if (product != null) {
+                tryAdd(product, variant)
+                return
+            }
+        }
         val product = allProducts.firstOrNull { it.barcode != null && it.barcode == code }
         if (product == null) {
             scanFeedback = "منتج غير معروف: $code"
             Toast.makeText(context, "منتج غير معروف", Toast.LENGTH_SHORT).show()
             return
         }
-        val step = viewModel.stepFor(product.unit)
-        val inCart = viewModel.quantityInCart(product.id)
-        if (inCart + step <= product.quantity + 0.0001) {
-            viewModel.addOne(product)
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-            scanFeedback = "أُضيف: ${product.name} — بالسلة ${Numbers.qty(inCart + step)} ${product.unit}"
-        } else {
-            scanFeedback = "الكمية المتاحة من «${product.name}» لا تكفي"
+        if (product.hasVariants) {
+            // The product's own barcode cannot pick a variant — the cashier chooses.
+            pickerProduct = product
+            showScanner = false
+            scanFeedback = null
+            return
         }
+        tryAdd(product, null)
     }
 
     // Checkout state (hoisted so it survives the sheet opening/closing)
@@ -312,6 +413,34 @@ fun PosScreen(
                 }
             }
 
+            // Category filter chips (owner-defined categories; hidden when none exist)
+            if (categories.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 4.dp)
+                ) {
+                    item(key = "cat_all") {
+                        FilterChip(
+                            selected = categoryFilter == null,
+                            onClick = { viewModel.categoryFilter.value = null },
+                            label = { Text("الكل") }
+                        )
+                    }
+                    items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
+                        val category = categories[index]
+                        FilterChip(
+                            selected = categoryFilter == category.id,
+                            onClick = {
+                                viewModel.categoryFilter.value =
+                                    if (categoryFilter == category.id) null else category.id
+                            },
+                            label = { Text(category.name) }
+                        )
+                    }
+                }
+            }
+
             when {
                 allProducts.isEmpty() -> EmptyState(
                     icon = Icons.Filled.PointOfSale,
@@ -333,24 +462,28 @@ fun PosScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     items(products, key = { it.id }, contentType = { "pos_tile" }) { product ->
-                        val inCartQty = cartQtyById[product.id] ?: 0.0
+                        val inCartQty = cartQtyByProduct[product.id] ?: 0.0
                         PosTile(
                             product = product,
                             inCartQty = inCartQty,
                             onTap = {
-                                val step = viewModel.stepFor(product.unit)
-                                if (inCartQty + step <= product.quantity + 0.0001) {
-                                    viewModel.addOne(product)
+                                if (product.hasVariants) {
+                                    pickerProduct = product
                                 } else {
-                                    scope.launch {
-                                        snackbar.showSnackbar("الكمية المتاحة من «${product.name}» لا تكفي")
+                                    val step = viewModel.stepFor(product.unit)
+                                    if (inCartQty + step <= product.quantity + 0.0001) {
+                                        viewModel.addOne(product)
+                                    } else {
+                                        scope.launch {
+                                            snackbar.showSnackbar("الكمية المتاحة من «${product.name}» لا تكفي")
+                                        }
                                     }
                                 }
                             },
                             onPlus = { viewModel.addOne(product) },
                             onMinus = {
                                 viewModel.setQuantity(
-                                    product,
+                                    product, null,
                                     inCartQty - viewModel.stepFor(product.unit)
                                 )
                             },
@@ -406,7 +539,7 @@ fun PosScreen(
                         qty > product.quantity + 0.0001 ->
                             qtyError = "لا يمكن بيع أكثر من المتوفر (${Numbers.qty(product.quantity)})"
                         else -> {
-                            viewModel.setQuantity(product, qty)
+                            viewModel.setQuantity(product, null, qty)
                             qtyEditProduct = null
                         }
                     }
@@ -427,6 +560,85 @@ fun PosScreen(
         )
     }
 
+    // Variant picker: tapping (or scanning the own barcode of) a variant-managed
+    // product lands here — the cashier picks the concrete variant pool.
+    pickerProduct?.let { product ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val productVariants = variantsByProduct[product.id].orEmpty()
+        ModalBottomSheet(
+            onDismissRequest = { pickerProduct = null },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "اختر متغير «${product.name}»",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                productVariants.forEach { variant ->
+                    val inCartQty = viewModel.quantityInCart(product.id, variant.id)
+                    val outOfStock = variant.quantity <= 0.0
+                    Card(
+                        onClick = { if (!outOfStock) viewModel.addOne(product, variant) },
+                        enabled = !outOfStock,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    variant.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "السعر: ${Numbers.money(variant.effectiveSellPrice(product.sellPrice))} ل.س",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (inCartQty > 0.0) {
+                                Text(
+                                    "بالسلة: ${Numbers.qty(inCartQty)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.size(10.dp))
+                            }
+                            StockChip(variant.quantity, product.unit)
+                        }
+                    }
+                }
+                if (productVariants.isEmpty()) {
+                    Text(
+                        "لا توجد متغيرات معرفة لهذا المنتج بعد.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(
+                    onClick = { pickerProduct = null },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("إغلاق") }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
     if (sheetOpen) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
@@ -445,7 +657,7 @@ fun PosScreen(
                 onPaidTextChange = { paidText = it },
                 checkoutError = checkoutError,
                 busy = busy,
-                onRemoveLine = { viewModel.removeLine(it) },
+                onRemoveLine = { line -> viewModel.removeLine(line.productId, line.variantId) },
                 onAddCustomer = { name, phone ->
                     viewModel.addCustomer(name, phone) { created ->
                         selectedCustomer = created
@@ -474,6 +686,23 @@ fun PosScreen(
                                         selectedCustomer = null
                                         paidText = ""
                                         paymentMode = PaymentModes.FULL
+                                        // Thermal auto-print: fire-and-forget; a printer
+                                        // problem can never hold back a completed sale.
+                                        if (thermalSettings.configured && thermalSettings.autoPrint) {
+                                            viewModel.autoPrintThermal(
+                                                context = context,
+                                                invoiceId = invoiceId,
+                                                settings = thermalSettings,
+                                                storeName = session?.storeName ?: "",
+                                                storePhone = session?.ownerPhone ?: ""
+                                            ) { errorMessage ->
+                                                Toast.makeText(
+                                                    context,
+                                                    "الطباعة الحرارية: $errorMessage",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
                                         onCheckoutDone(invoiceId)
                                     }
                                     .onFailure { e ->
@@ -568,8 +797,34 @@ private fun PosTile(
                     )
                     StockChip(product.quantity, product.unit)
                 }
+                if (product.hasVariants) {
+                    Text(
+                        "له متغيرات — اضغط للاختيار",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            if (inCart) {
+            if (inCart && product.hasVariants) {
+                // Variant lines are managed in the picker / checkout sheet, not by
+                // the tile stepper (a stepper could not know which pool to move).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "في السلة: ${Numbers.qty(inCartQty)} ${product.unit}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            } else if (inCart) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -679,7 +934,7 @@ private fun CheckoutSheetContent(
     onPaidTextChange: (String) -> Unit,
     checkoutError: String?,
     busy: Boolean,
-    onRemoveLine: (Long) -> Unit,
+    onRemoveLine: (CartLine) -> Unit,
     onAddCustomer: (String, String) -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -726,7 +981,7 @@ private fun CheckoutSheetContent(
             cart.forEach { line ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        line.productName,
+                        line.displayName,
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
@@ -736,7 +991,7 @@ private fun CheckoutSheetContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    IconButton(onClick = { onRemoveLine(line.productId) }, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = { onRemoveLine(line) }, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.Filled.Delete, contentDescription = "حذف من السلة",
                             tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)

@@ -11,6 +11,7 @@ import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.DebtEntity
 import com.louay.storepos.data.local.InventoryEntity
@@ -18,6 +19,7 @@ import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.InvoiceItemEntity
 import com.louay.storepos.data.local.PaymentEntity
 import com.louay.storepos.data.local.ProductEntity
+import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.util.Numbers
@@ -31,6 +33,9 @@ import org.json.JSONObject
  * Full JSON backup of every Room table plus product images (Base64),
  * exported to Downloads/StorePOS/backup_YYYYMMDD.json and importable back
  * (import wipes the database first — the UI asks for confirmation).
+ * Format version 3 (app v1.6) adds categories, product_variants, the product
+ * category link and invoice-item variant snapshots; import stays backward
+ * compatible with v1/v2 files (absent keys decode as empty/null).
  * Uses org.json only; no serialization library.
  */
 class BackupRepository(
@@ -41,9 +46,16 @@ class BackupRepository(
     suspend fun buildBackupJson(): String {
         val root = JSONObject()
         root.put("app", "StorePOS")
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
 
+        root.put("categories", JSONArray().apply {
+            db.categoryDao().getAllOnce().forEach { c ->
+                put(JSONObject().apply {
+                    put("id", c.id); put("name", c.name); put("createdAt", c.createdAt)
+                })
+            }
+        })
         root.put("products", JSONArray().apply {
             db.productDao().getAllOnce().forEach { p ->
                 put(JSONObject().apply {
@@ -52,6 +64,18 @@ class BackupRepository(
                     put("imageFile", p.imagePath?.let { File(it).name } ?: JSONObject.NULL)
                     put("createdAt", p.createdAt)
                     put("barcode", p.barcode ?: JSONObject.NULL)
+                    put("categoryId", p.categoryId ?: JSONObject.NULL)
+                })
+            }
+        })
+        root.put("product_variants", JSONArray().apply {
+            db.variantDao().getAllOnce().forEach { v ->
+                put(JSONObject().apply {
+                    put("id", v.id); put("productId", v.productId); put("name", v.name)
+                    put("sellPrice", v.sellPrice ?: JSONObject.NULL)
+                    put("purchasePrice", v.purchasePrice ?: JSONObject.NULL)
+                    put("barcode", v.barcode ?: JSONObject.NULL)
+                    put("quantity", v.quantity); put("createdAt", v.createdAt)
                 })
             }
         })
@@ -88,6 +112,8 @@ class BackupRepository(
                     put("productName", item.productName); put("unit", item.unit)
                     put("quantity", item.quantity); put("unitPrice", item.unitPrice)
                     put("lineTotal", item.lineTotal)
+                    put("variantId", item.variantId ?: JSONObject.NULL)
+                    put("variantName", item.variantName ?: JSONObject.NULL)
                 })
             }
         })
@@ -217,6 +243,19 @@ class BackupRepository(
                     db.settingDao().put(SettingEntity(o.getString("key"), o.getString("value")))
                 }
             }
+            // Categories first (v1.6 files only — v1/v2 files simply have no key).
+            root.optJSONArray("categories")?.let { arr ->
+                val categories = ArrayList<CategoryEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    categories += CategoryEntity(
+                        id = o.getLong("id"),
+                        name = o.getString("name"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                }
+                if (categories.isNotEmpty()) db.categoryDao().insertAll(categories)
+            }
             root.optJSONArray("products")?.let { arr ->
                 val products = ArrayList<ProductEntity>()
                 for (i in 0 until arr.length()) {
@@ -233,10 +272,34 @@ class BackupRepository(
                         // Backups from app ≤1.4 have no barcode key — restore as none.
                         barcode = if (o.has("barcode") && !o.isNull("barcode")) {
                             o.getString("barcode").ifBlank { null }
+                        } else null,
+                        // Backups from app ≤1.5.1 have no categoryId key — restore as none.
+                        categoryId = if (o.has("categoryId") && !o.isNull("categoryId")) {
+                            o.getLong("categoryId")
                         } else null
                     )
                 }
                 if (products.isNotEmpty()) db.productDao().insertAll(products)
+            }
+            // Variants (v1.6 files only). Their stock lives in these rows.
+            root.optJSONArray("product_variants")?.let { arr ->
+                val variants = ArrayList<ProductVariantEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    variants += ProductVariantEntity(
+                        id = o.getLong("id"),
+                        productId = o.getLong("productId"),
+                        name = o.getString("name"),
+                        sellPrice = if (o.isNull("sellPrice")) null else o.getDouble("sellPrice"),
+                        purchasePrice = if (o.isNull("purchasePrice")) null else o.getDouble("purchasePrice"),
+                        barcode = if (o.has("barcode") && !o.isNull("barcode")) {
+                            o.getString("barcode").ifBlank { null }
+                        } else null,
+                        quantity = o.optDouble("quantity", 0.0),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                }
+                if (variants.isNotEmpty()) db.variantDao().insertAll(variants)
             }
             root.optJSONArray("inventory")?.let { arr ->
                 val rows = ArrayList<InventoryEntity>()
@@ -290,7 +353,14 @@ class BackupRepository(
                         unit = o.getString("unit"),
                         quantity = o.getDouble("quantity"),
                         unitPrice = o.getDouble("unitPrice"),
-                        lineTotal = o.getDouble("lineTotal")
+                        lineTotal = o.getDouble("lineTotal"),
+                        // Backups from app ≤1.5.1 have no variant keys — restore as none.
+                        variantId = if (o.has("variantId") && !o.isNull("variantId")) {
+                            o.getLong("variantId")
+                        } else null,
+                        variantName = if (o.has("variantName") && !o.isNull("variantName")) {
+                            o.getString("variantName")
+                        } else null
                     )
                 }
                 if (items.isNotEmpty()) db.invoiceItemDao().insertAll(items)

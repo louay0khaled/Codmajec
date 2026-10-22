@@ -28,6 +28,10 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE barcode = :barcode LIMIT 1")
     suspend fun getByBarcode(barcode: String): ProductEntity?
 
+    /** Detaches every product from a category (category delete semantics, v1.6). */
+    @Query("UPDATE products SET categoryId = NULL WHERE categoryId = :categoryId")
+    suspend fun detachCategory(categoryId: Long)
+
     @Query("SELECT * FROM products ORDER BY id DESC")
     fun observeAll(): Flow<List<ProductEntity>>
 
@@ -40,12 +44,80 @@ interface ProductDao {
     @Query(
         "SELECT p.id AS id, p.name AS name, p.unit AS unit, p.purchasePrice AS purchasePrice, " +
             "p.sellPrice AS sellPrice, p.imagePath AS imagePath, p.createdAt AS createdAt, " +
-            "p.barcode AS barcode, " +
-            "COALESCE(i.quantity, 0) AS quantity, " +
+            "p.barcode AS barcode, p.categoryId AS categoryId, " +
+            "(SELECT COUNT(*) FROM product_variants v WHERE v.productId = p.id) AS variantCount, " +
+            // Effective sellable stock: variants' sum when the product has variants.
+            "CASE WHEN EXISTS (SELECT 1 FROM product_variants v WHERE v.productId = p.id) " +
+            "THEN (SELECT COALESCE(SUM(v.quantity), 0) FROM product_variants v WHERE v.productId = p.id) " +
+            "ELSE COALESCE(i.quantity, 0) END AS quantity, " +
             "(SELECT COALESCE(SUM(ii.quantity), 0) FROM invoice_items ii WHERE ii.productId = p.id) AS soldQty " +
             "FROM products p LEFT JOIN inventory i ON i.productId = p.id ORDER BY p.id DESC"
     )
     fun observeWithStock(): Flow<List<ProductWithStock>>
+}
+
+@Dao
+interface CategoryDao {
+    @Insert
+    suspend fun insert(category: CategoryEntity): Long
+
+    @Insert
+    suspend fun insertAll(categories: List<CategoryEntity>): List<Long>
+
+    @Update
+    suspend fun update(category: CategoryEntity)
+
+    @Delete
+    suspend fun delete(category: CategoryEntity)
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    suspend fun getById(id: Long): CategoryEntity?
+
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories ORDER BY id ASC")
+    suspend fun getAllOnce(): List<CategoryEntity>
+}
+
+@Dao
+interface VariantDao {
+    @Insert
+    suspend fun insert(variant: ProductVariantEntity): Long
+
+    @Insert
+    suspend fun insertAll(variants: List<ProductVariantEntity>): List<Long>
+
+    @Update
+    suspend fun update(variant: ProductVariantEntity)
+
+    @Delete
+    suspend fun delete(variant: ProductVariantEntity)
+
+    @Query("DELETE FROM product_variants WHERE productId = :productId")
+    suspend fun deleteByProduct(productId: Long)
+
+    @Query("SELECT * FROM product_variants WHERE id = :id")
+    suspend fun getById(id: Long): ProductVariantEntity?
+
+    /** Exact variant barcode lookup — resolved BEFORE product barcodes at the till. */
+    @Query("SELECT * FROM product_variants WHERE barcode = :barcode LIMIT 1")
+    suspend fun getByBarcode(barcode: String): ProductVariantEntity?
+
+    @Query("SELECT * FROM product_variants WHERE productId = :productId ORDER BY id ASC")
+    suspend fun getByProduct(productId: Long): List<ProductVariantEntity>
+
+    @Query("SELECT * FROM product_variants WHERE productId = :productId ORDER BY id ASC")
+    fun observeByProduct(productId: Long): Flow<List<ProductVariantEntity>>
+
+    @Query("SELECT * FROM product_variants ORDER BY productId ASC, id ASC")
+    fun observeAll(): Flow<List<ProductVariantEntity>>
+
+    @Query("SELECT * FROM product_variants ORDER BY id ASC")
+    suspend fun getAllOnce(): List<ProductVariantEntity>
+
+    @Query("UPDATE product_variants SET quantity = :quantity WHERE id = :variantId")
+    suspend fun setQuantity(variantId: Long, quantity: Double)
 }
 
 @Dao
@@ -68,9 +140,18 @@ interface InventoryDao {
     @Query("SELECT * FROM inventory")
     suspend fun getAllOnce(): List<InventoryEntity>
 
+    /**
+     * Stock value at purchase prices. Variant-less products value their inventory
+     * row; variant-managed products value Σ variant stock at each variant's own
+     * purchase price, falling back to the product's (v1.6 stock semantics).
+     */
     @Query(
-        "SELECT COALESCE(SUM(i.quantity * p.purchasePrice), 0) FROM inventory i " +
-            "JOIN products p ON p.id = i.productId"
+        "SELECT " +
+            "COALESCE((SELECT SUM(i.quantity * p.purchasePrice) FROM inventory i " +
+            "JOIN products p ON p.id = i.productId " +
+            "WHERE NOT EXISTS (SELECT 1 FROM product_variants v WHERE v.productId = p.id)), 0) + " +
+            "COALESCE((SELECT SUM(v.quantity * COALESCE(v.purchasePrice, p.purchasePrice)) " +
+            "FROM product_variants v JOIN products p ON p.id = v.productId), 0)"
     )
     fun observeInventoryValue(): Flow<Double>
 }

@@ -1,5 +1,6 @@
 package com.louay.storepos.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -27,6 +28,43 @@ object PaymentModes {
     }
 }
 
+/**
+ * Owner-defined product category (v1.6, DB v3 — table #10). Deleting a category
+ * only detaches its products (their categoryId is nulled); it never deletes a product.
+ * No FK is declared on products.categoryId — the v3 migration SQL is the contract,
+ * and detach-on-delete is handled explicitly in StoreRepository.
+ */
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * One simple, owner-named variant of a product (v1.6, DB v3 — table #11), e.g.
+ * «أحمر — L». A variant carries its OWN stock ([quantity]); a product that has
+ * variants is stocked exclusively through them. Price overrides are nullable:
+ * null falls back to the parent product's price. Its own barcode resolves at
+ * the till before the product's barcode.
+ */
+@Entity(tableName = "product_variants", indices = [Index("productId"), Index("barcode")])
+data class ProductVariantEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val productId: Long,
+    val name: String,
+    val sellPrice: Double? = null,
+    val purchasePrice: Double? = null,
+    val barcode: String? = null,
+    @ColumnInfo(defaultValue = "0") val quantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis()
+) {
+    /** Price actually charged: the variant's own price when set, else the product's. */
+    fun effectiveSellPrice(productSellPrice: Double): Double = sellPrice ?: productSellPrice
+    fun effectivePurchasePrice(productPurchasePrice: Double): Double =
+        purchasePrice ?: productPurchasePrice
+}
+
 @Entity(tableName = "products")
 data class ProductEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -37,7 +75,9 @@ data class ProductEntity(
     val imagePath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     /** EAN/UPC code scanned at the till (v1.5); null when the product has none. */
-    val barcode: String? = null
+    val barcode: String? = null,
+    /** Owner-defined category (v1.6); null = uncategorized («بدون فئة»). */
+    val categoryId: Long? = null
 )
 
 @Entity(
@@ -99,8 +139,15 @@ data class InvoiceItemEntity(
     val unit: String,
     val quantity: Double,
     val unitPrice: Double,
-    val lineTotal: Double
-)
+    val lineTotal: Double,
+    /** Variant snapshot (v1.6): which variant was sold, under its name at sale time. */
+    val variantId: Long? = null,
+    val variantName: String? = null
+) {
+    /** Display name used by invoice/PDF/WhatsApp/exports: «product — variant». */
+    val displayName: String
+        get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
+}
 
 @Entity(tableName = "payments", indices = [Index("customerId")])
 data class PaymentEntity(
@@ -143,7 +190,12 @@ data class ReturnEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-/** Product joined with its live stock quantity and total sold quantity. */
+/**
+ * Product joined with its live stock quantity and total sold quantity.
+ * [quantity] is the EFFECTIVE sellable stock: for a product with variants it is
+ * Σ variant quantities (the inventory row is not used); otherwise the inventory
+ * row's quantity. [variantCount] > 0 marks a variant-managed product.
+ */
 data class ProductWithStock(
     val id: Long,
     val name: String,
@@ -153,9 +205,13 @@ data class ProductWithStock(
     val imagePath: String?,
     val createdAt: Long,
     val barcode: String? = null,
+    val categoryId: Long? = null,
+    val variantCount: Int = 0,
     val quantity: Double,
     val soldQty: Double
-)
+) {
+    val hasVariants: Boolean get() = variantCount > 0
+}
 
 /** Ready-made invoice with its items, for detail / PDF / sharing. */
 data class InvoiceWithItems(

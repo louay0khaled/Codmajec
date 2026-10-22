@@ -41,23 +41,43 @@ class ExportRepository(
     private suspend fun inventorySheets(): List<XlsxSheet> {
         val products = db.productDao().getAllOnce()
         val stockById = db.inventoryDao().getAllOnce().associate { it.productId to it.quantity }
+        val categoryName = db.categoryDao().getAllOnce().associate { it.id to it.name }
+        val variantsByProduct = db.variantDao().getAllOnce().groupBy { it.productId }
         val rows = products.map { product ->
-            val qty = stockById[product.id] ?: 0.0
+            val variants = variantsByProduct[product.id].orEmpty()
+            // Effective stock + value follow the v1.6 pool semantics: a variant
+            // product counts its variants (each at its own purchase price when set).
+            val qty: Double
+            val value: Double
+            if (variants.isNotEmpty()) {
+                qty = variants.sumOf { it.quantity }
+                value = variants.sumOf { v -> v.quantity * v.effectivePurchasePrice(product.purchasePrice) }
+            } else {
+                qty = stockById[product.id] ?: 0.0
+                value = qty * product.purchasePrice
+            }
+            val variantsSummary = if (variants.isEmpty()) "—"
+            else variants.joinToString(" • ") { v -> "${v.name}: ${Numbers.qty(v.quantity)}" }
             listOf(
                 XlsxCell.Text(product.name),
+                XlsxCell.Text(product.categoryId?.let { categoryName[it] } ?: "—"),
                 XlsxCell.Text(product.unit),
                 XlsxCell.Num(qty, XlsxNumFormat.QTY),
                 XlsxCell.Num(product.purchasePrice, XlsxNumFormat.MONEY),
                 XlsxCell.Num(product.sellPrice, XlsxNumFormat.MONEY),
-                XlsxCell.Num(qty * product.purchasePrice, XlsxNumFormat.MONEY)
+                XlsxCell.Num(value, XlsxNumFormat.MONEY),
+                XlsxCell.Text(variantsSummary)
             )
         }
         return listOf(
             XlsxSheet(
                 name = "المخزون",
-                headers = listOf("المنتج", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع", "قيمة المخزون (بسعر الشراء)"),
+                headers = listOf(
+                    "المنتج", "الفئة", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع",
+                    "قيمة المخزون (بسعر الشراء)", "المتغيرات (الاسم: الكمية)"
+                ),
                 rows = rows,
-                columnWidths = listOf(34.0, 12.0, 12.0, 15.0, 15.0, 24.0)
+                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 24.0, 44.0)
             )
         )
     }
@@ -160,7 +180,7 @@ class ExportRepository(
             rows = items.map { item ->
                 listOf(
                     XlsxCell.Text(serialById[item.invoiceId] ?: "—"),
-                    XlsxCell.Text(item.productName),
+                    XlsxCell.Text(item.displayName),
                     XlsxCell.Text(item.unit),
                     XlsxCell.Num(item.quantity, XlsxNumFormat.QTY),
                     XlsxCell.Num(item.unitPrice, XlsxNumFormat.MONEY),
@@ -214,8 +234,15 @@ class ExportRepository(
         val returnsTotal = db.returnDao().sumAllOnce()
 
         val stockById = inventory.associate { it.productId to it.quantity }
+        val variantsByProduct = db.variantDao().getAllOnce().groupBy { it.productId }
+        // Same pool semantics as the inventory sheet: variants value themselves.
         val stockValue = products.sumOf { product ->
-            (stockById[product.id] ?: 0.0) * product.purchasePrice
+            val variants = variantsByProduct[product.id].orEmpty()
+            if (variants.isNotEmpty()) {
+                variants.sumOf { v -> v.quantity * v.effectivePurchasePrice(product.purchasePrice) }
+            } else {
+                (stockById[product.id] ?: 0.0) * product.purchasePrice
+            }
         }
         val invoicedByCustomer = invoices.filter { it.customerId != null }
             .groupBy { it.customerId!! }

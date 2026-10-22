@@ -43,6 +43,7 @@ import com.louay.storepos.data.local.InvoiceWithItems
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.StockLineKey
 import com.louay.storepos.data.repo.computeReturnSplit
 import com.louay.storepos.data.repo.returnedQuantities
 import com.louay.storepos.ui.components.EmptyState
@@ -71,7 +72,7 @@ class ReturnViewModel(
         }
     }
 
-    fun confirm(selections: Map<Long, Double>, onResult: (Result<Long>) -> Unit) {
+    fun confirm(selections: Map<StockLineKey, Double>, onResult: (Result<Long>) -> Unit) {
         viewModelScope.launch {
             onResult(runCatching { salesRepository.processReturn(invoiceId, selections) })
         }
@@ -97,7 +98,7 @@ fun ReturnScreen(
     val data by viewModel.data.collectAsStateWithLifecycle()
     val returns by viewModel.returns.collectAsStateWithLifecycle()
     val paymentsTotal by viewModel.paymentsTotal.collectAsStateWithLifecycle()
-    var selections by remember { mutableStateOf<Map<Long, Double>>(emptyMap()) }
+    var selections by remember { mutableStateOf<Map<StockLineKey, Double>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
@@ -123,24 +124,26 @@ fun ReturnScreen(
         }
 
         val invoice = invoiceData.invoice
-        // Sold / already-returned per product, merged defensively by productId.
+        // Sold / already-returned per stock pool — (productId, variantId) since
+        // v1.6: the same product sold in two variants is two separate pools.
         val alreadyReturned = remember(returns) { returnedQuantities(returns) }
         val lines = remember(invoiceData, alreadyReturned) {
-            invoiceData.items.groupBy { it.productId }.map { (productId, group) ->
-                val first = group.first()
-                val sold = group.sumOf { it.quantity }
-                val returned = alreadyReturned[productId] ?: 0.0
-                ReturnableLine(
-                    productId = productId,
-                    name = first.productName,
-                    unit = first.unit,
-                    unitPrice = first.unitPrice,
-                    sold = sold,
-                    returned = returned
-                )
-            }
+            invoiceData.items.groupBy { StockLineKey(it.productId, it.variantId) }
+                .map { (key, group) ->
+                    val first = group.first()
+                    val sold = group.sumOf { it.quantity }
+                    val returned = alreadyReturned[key] ?: 0.0
+                    ReturnableLine(
+                        key = key,
+                        name = first.displayName,
+                        unit = first.unit,
+                        unitPrice = first.unitPrice,
+                        sold = sold,
+                        returned = returned
+                    )
+                }
         }
-        val refundRaw = lines.sumOf { line -> (selections[line.productId] ?: 0.0) * line.unitPrice }
+        val refundRaw = lines.sumOf { line -> (selections[line.key] ?: 0.0) * line.unitPrice }
         // Matches the repository's stored total (whole pounds) so screen and ledger agree.
         val refundTotal = Math.round(refundRaw)
 
@@ -175,7 +178,7 @@ fun ReturnScreen(
                 )
             } else {
                 lines.forEach { line ->
-                    val selected = selections[line.productId] ?: 0.0
+                    val selected = selections[line.key] ?: 0.0
                     val step = if (line.unit == Units.KILO) 0.5 else 1.0
                     PremiumCard(Modifier.fillMaxWidth()) {
                         Column(
@@ -214,7 +217,7 @@ fun ReturnScreen(
                                     IconButton(
                                         onClick = {
                                             val next = (selected - step).coerceAtLeast(0.0)
-                                            selections = selections + (line.productId to next)
+                                            selections = selections + (line.key to next)
                                         },
                                         enabled = selected > 0.0,
                                         modifier = Modifier.size(40.dp)
@@ -230,7 +233,7 @@ fun ReturnScreen(
                                     IconButton(
                                         onClick = {
                                             val next = (selected + step).coerceAtMost(line.remaining)
-                                            selections = selections + (line.productId to next)
+                                            selections = selections + (line.key to next)
                                         },
                                         enabled = selected < line.remaining - 0.0001,
                                         modifier = Modifier.size(40.dp)
@@ -347,9 +350,13 @@ fun ReturnScreen(
     }
 }
 
-/** One invoice line's refund position: what was sold vs what can still come back. */
+/**
+ * One invoice line's refund position: what was sold vs what can still come
+ * back. Keyed by the stock pool (productId + variantId) so a variant sale is
+ * refunded against — and restocked to — its own variant.
+ */
 private data class ReturnableLine(
-    val productId: Long,
+    val key: StockLineKey,
     val name: String,
     val unit: String,
     val unitPrice: Double,

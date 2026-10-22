@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PaymentEntity::class,
         DebtEntity::class,
         SettingEntity::class,
-        ReturnEntity::class
+        ReturnEntity::class,
+        CategoryEntity::class,
+        ProductVariantEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +34,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun debtDao(): DebtDao
     abstract fun settingDao(): SettingDao
     abstract fun returnDao(): ReturnDao
+    abstract fun categoryDao(): CategoryDao
+    abstract fun variantDao(): VariantDao
 
     companion object {
         @Volatile
@@ -58,12 +62,54 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v2 → v3 (app v1.6): owner-defined categories (table #10) and simple
+         * product variants (table #11), products gain a nullable categoryId, and
+         * invoice_items gain variantId/variantName sale snapshots. The CREATE
+         * TABLEs mirror exactly what Room generates for [CategoryEntity] and
+         * [ProductVariantEntity] on a fresh v3 install — same column order,
+         * types, nullability and defaults (entities declare
+         * @ColumnInfo(defaultValue = "0") where the SQL says DEFAULT 0).
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `categories` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL("ALTER TABLE products ADD COLUMN categoryId INTEGER")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `product_variants` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`productId` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`sellPrice` REAL, " +
+                        "`purchasePrice` REAL, " +
+                        "`barcode` TEXT, " +
+                        "`quantity` REAL NOT NULL DEFAULT 0, " +
+                        "`createdAt` INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_product_variants_productId` " +
+                        "ON `product_variants` (`productId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_product_variants_barcode` " +
+                        "ON `product_variants` (`barcode`)"
+                )
+                db.execSQL("ALTER TABLE invoice_items ADD COLUMN variantId INTEGER")
+                db.execSQL("ALTER TABLE invoice_items ADD COLUMN variantName TEXT")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "storepos.db"
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

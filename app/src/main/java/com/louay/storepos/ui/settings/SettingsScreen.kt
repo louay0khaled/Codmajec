@@ -59,6 +59,14 @@ import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.compose.material3.Switch
+import androidx.core.content.ContextCompat
+import com.louay.storepos.data.session.ThermalPrinterSettings
+import com.louay.storepos.util.ThermalPrinter
 
 private enum class PinAction { SET, CHANGE, REMOVE }
 
@@ -392,6 +400,213 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+            }
+
+            // ---- الطابعة الحرارية (بلوتوث ESC/POS) — v1.6 ----
+            val thermal by container.settingsRepository.thermalPrinter
+                .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
+            var showPrinterPicker by remember { mutableStateOf(false) }
+            var testingPrinter by remember { mutableStateOf(false) }
+            fun persistThermal(updated: ThermalPrinterSettings) {
+                scope.launch { container.settingsRepository.setThermalPrinter(updated) }
+            }
+            val btPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) {
+                    showPrinterPicker = true
+                } else {
+                    Toast.makeText(
+                        context,
+                        "يلزم منح إذن البلوتوث لاختيار الطابعة الحرارية",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            fun openPrinterPicker() {
+                if (Build.VERSION.SDK_INT >= 31 &&
+                    ContextCompat.checkSelfPermission(
+                        context, Manifest.permission.BLUETOOTH_CONNECT
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    showPrinterPicker = true
+                }
+            }
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("الطابعة الحرارية (بلوتوث)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "اطبع الإيصالات على طابعة حرارية مقترنة بالبلوتوث (ESC/POS) — بالإضافة إلى طباعة PDF الحالية.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                thermal.name ?: "لم يتم اختيار طابعة بعد",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            thermal.mac?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        TextButton(onClick = { openPrinterPicker() }) {
+                            Text(if (thermal.configured) "تغيير الطابعة" else "اختيار الطابعة")
+                        }
+                    }
+                    Text("عرض الورق", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Row {
+                        listOf(
+                            "58 مم" to ThermalPrinterSettings.WIDTH_58MM,
+                            "80 مم" to ThermalPrinterSettings.WIDTH_80MM
+                        ).forEach { (label, dots) ->
+                            Row(
+                                modifier = Modifier
+                                    .clickable { persistThermal(thermal.copy(widthDots = dots)) }
+                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = thermal.widthDots == dots,
+                                    onClick = { persistThermal(thermal.copy(widthDots = dots)) }
+                                )
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("طباعة تلقائية بعد البيع", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "تُطبع الفاتورة حراريًا فور إتمام البيع",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = thermal.autoPrint,
+                            onCheckedChange = { persistThermal(thermal.copy(autoPrint = it)) }
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("فتح درج الكاش عند الطباعة", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "يرسل نبضة فتح الدرج مع كل طباعة",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = thermal.drawerPulse,
+                            onCheckedChange = { persistThermal(thermal.copy(drawerPulse = it)) }
+                        )
+                    }
+                    TextButton(
+                        enabled = thermal.configured && !testingPrinter,
+                        onClick = {
+                            testingPrinter = true
+                            scope.launch {
+                                ThermalPrinter.printTest(
+                                    context, thermal, session?.storeName ?: "متجري"
+                                ).onSuccess {
+                                    Toast.makeText(context, "تم إرسال صفحة الاختبار", Toast.LENGTH_SHORT).show()
+                                }.onFailure { e ->
+                                    Toast.makeText(
+                                        context,
+                                        e.message ?: "فشلت الطباعة التجريبية",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                testingPrinter = false
+                            }
+                        }
+                    ) {
+                        Text(if (testingPrinter) "جارٍ الطباعة…" else "طباعة تجريبية")
+                    }
+                    if (!thermal.configured) {
+                        Text(
+                            "اختر طابعة مقترنة أولًا لتفعيل الطباعة التجريبية والتلقائية.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (showPrinterPicker) {
+                val devices = remember(showPrinterPicker) {
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.toList().orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                AlertDialog(
+                    onDismissRequest = { showPrinterPicker = false },
+                    title = { Text("اختر الطابعة المقترنة") },
+                    text = {
+                        Column {
+                            if (devices.isEmpty()) {
+                                Text(
+                                    "لا توجد أجهزة بلوتوث مقترنة. اقرن الطابعة من إعدادات البلوتوث في الهاتف أولًا ثم عُد إلى هنا.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            devices.forEach { device ->
+                                val deviceName = runCatching { device.name }.getOrNull()
+                                    ?: "جهاز بلوتوث"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            persistThermal(
+                                                thermal.copy(mac = device.address, name = deviceName)
+                                            )
+                                            showPrinterPicker = false
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(deviceName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            device.address,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                            if (thermal.configured) {
+                                TextButton(onClick = {
+                                    persistThermal(thermal.copy(mac = null, name = null))
+                                    showPrinterPicker = false
+                                }) {
+                                    Text("إلغاء اختيار الطابعة", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {},
+                    dismissButton = {
+                        TextButton(onClick = { showPrinterPicker = false }) { Text("إغلاق") }
+                    }
+                )
             }
 
             // ---- حول + خروج ----

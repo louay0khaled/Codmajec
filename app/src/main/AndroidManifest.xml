@@ -18,6 +18,17 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Bluetooth thermal printer (v1.6): legacy permission capped at API 30, the
+         runtime BLUETOOTH_CONNECT for API 31+. No location permission: only
+         already-bonded devices are listed, never a discovery scan. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+
     <application
         android:name=".StorePosApp"
         android:allowBackup="true"

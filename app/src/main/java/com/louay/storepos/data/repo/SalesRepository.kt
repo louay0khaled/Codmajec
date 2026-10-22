@@ -23,22 +23,46 @@ data class CartLine(
     val productName: String,
     val unit: String,
     val unitPrice: Double,
-    val quantity: Double
+    val quantity: Double,
+    /** Variant identity (v1.6): lines merge by (productId, variantId), never by product alone. */
+    val variantId: Long? = null,
+    val variantName: String? = null
 ) {
     val lineTotal: Double get() = unitPrice * quantity
+
+    /** Display name: «product — variant» when a variant was sold. */
+    val displayName: String
+        get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
+
+    /** The stock-pool identity of this line. */
+    val stockKey: StockLineKey get() = StockLineKey(productId, variantId)
 }
+
+/**
+ * Identity of one stock pool line: a product, optionally narrowed to one of its
+ * variants (v1.6). Cart merging, checkout stock checks and refund accounting all
+ * key on this — the same product in two variants is two different pools.
+ */
+data class StockLineKey(val productId: Long, val variantId: Long?)
 
 class InsufficientStockException(val productName: String) :
     Exception("الكمية غير كافية للمنتج: $productName")
 
-/** One refunded line, decoded from [ReturnEntity.itemsJson] ({productId, name, qty, price}). */
+/**
+ * One refunded line, decoded from [ReturnEntity.itemsJson]
+ * ({productId, name, qty, price} + v1.6's variantId/variantName).
+ * [name] is the composed display snapshot («product — variant»).
+ */
 data class ReturnLine(
     val productId: Long,
     val name: String,
     val qty: Double,
-    val price: Double
+    val price: Double,
+    val variantId: Long? = null,
+    val variantName: String? = null
 ) {
     val lineTotal: Double get() = qty * price
+    val stockKey: StockLineKey get() = StockLineKey(productId, variantId)
 }
 
 /** Decodes a returns row's item snapshots; a corrupt payload degrades to no lines. */
@@ -50,7 +74,12 @@ fun parseReturnItems(itemsJson: String): List<ReturnLine> = runCatching {
             productId = o.getLong("productId"),
             name = o.optString("name", ""),
             qty = o.getDouble("qty"),
-            price = o.getDouble("price")
+            price = o.getDouble("price"),
+            // Pre-1.6 payloads have no variant keys — they decode as variant-less.
+            variantId = if (o.has("variantId") && !o.isNull("variantId")) o.getLong("variantId") else null,
+            variantName = if (o.has("variantName") && !o.isNull("variantName")) {
+                o.getString("variantName")
+            } else null
         )
     }
 }.getOrDefault(emptyList())
@@ -85,12 +114,15 @@ fun computeReturnSplit(
     return ReturnSplit(debtExtinguished = debtExtinguished, cashBack = refund - debtExtinguished)
 }
 
-/** Total returned quantity per product across a set of refund rows. */
-fun returnedQuantities(returns: List<ReturnEntity>): Map<Long, Double> {
-    val map = HashMap<Long, Double>()
+/**
+ * Total returned quantity per stock pool (product + variant) across a set of
+ * refund rows — two variants of one product never share a returned total (v1.6).
+ */
+fun returnedQuantities(returns: List<ReturnEntity>): Map<StockLineKey, Double> {
+    val map = HashMap<StockLineKey, Double>()
     returns.forEach { ret ->
         parseReturnItems(ret.itemsJson).forEach { line ->
-            map[line.productId] = (map[line.productId] ?: 0.0) + line.qty
+            map[line.stockKey] = (map[line.stockKey] ?: 0.0) + line.qty
         }
     }
     return map
@@ -107,6 +139,7 @@ class SalesRepository(private val db: AppDatabase) {
     private val settingDao = db.settingDao()
     private val returnDao = db.returnDao()
     private val productDao = db.productDao()
+    private val variantDao = db.variantDao()
 
     fun observeInvoices(): Flow<List<InvoiceEntity>> = invoiceDao.observeAll()
 
@@ -162,32 +195,41 @@ class SalesRepository(private val db: AppDatabase) {
      */
     suspend fun processReturn(
         invoiceId: Long,
-        quantitiesByProduct: Map<Long, Double>
+        quantities: Map<StockLineKey, Double>
     ): Long {
         return db.withTransaction {
             val invoice = invoiceDao.getById(invoiceId)
                 ?: throw IllegalStateException("الفاتورة غير موجودة")
             val items = itemDao.getByInvoice(invoiceId)
-            val soldByProduct = items.groupBy { it.productId }
+            // Sold / snapshotted per stock pool (product + variant): a variant line
+            // and its sibling variant are separate refundable pools (v1.6).
+            val soldByKey = items.groupBy { StockLineKey(it.productId, it.variantId) }
                 .mapValues { entry -> entry.value.sumOf { it.quantity } }
-            val snapshotByProduct = items.associateBy { it.productId }
+            val snapshotByKey = items.associateBy { StockLineKey(it.productId, it.variantId) }
             val priorReturnRows = returnDao.getByInvoice(invoiceId)
             val alreadyReturned = returnedQuantities(priorReturnRows)
             val priorReturns = priorReturnRows.sumOf { it.total }.toDouble()
 
             val lines = ArrayList<ReturnLine>()
-            for ((productId, qty) in quantitiesByProduct) {
+            for ((key, qty) in quantities) {
                 if (qty <= EPSILON) continue
-                val snapshot = snapshotByProduct[productId]
+                val snapshot = snapshotByKey[key]
                     ?: throw IllegalStateException("بند غير موجود في الفاتورة")
-                val remaining = (soldByProduct[productId] ?: 0.0) -
-                    (alreadyReturned[productId] ?: 0.0)
+                val remaining = (soldByKey[key] ?: 0.0) -
+                    (alreadyReturned[key] ?: 0.0)
                 if (qty > remaining + EPSILON) {
                     throw IllegalStateException(
-                        "الكمية المرجعة أكبر من القابلة للإرجاع للمنتج: ${snapshot.productName}"
+                        "الكمية المرجعة أكبر من القابلة للإرجاع للمنتج: ${snapshot.displayName}"
                     )
                 }
-                lines += ReturnLine(productId, snapshot.productName, qty, snapshot.unitPrice)
+                lines += ReturnLine(
+                    productId = key.productId,
+                    name = snapshot.displayName,
+                    qty = qty,
+                    price = snapshot.unitPrice,
+                    variantId = key.variantId,
+                    variantName = snapshot.variantName
+                )
             }
             require(lines.isNotEmpty()) { "اختر منتجًا واحدًا على الأقل للإرجاع" }
 
@@ -225,6 +267,8 @@ class SalesRepository(private val db: AppDatabase) {
                         put("name", line.name)
                         put("qty", line.qty)
                         put("price", line.price)
+                        put("variantId", line.variantId ?: JSONObject.NULL)
+                        put("variantName", line.variantName ?: JSONObject.NULL)
                     })
                 }
             }.toString()
@@ -238,10 +282,19 @@ class SalesRepository(private val db: AppDatabase) {
                 )
             )
 
-            // (b) restore stock (skip products deleted since the sale — their
-            // inventory row is gone via FK cascade and must not be resurrected)
+            // (b) restore stock to the SAME pool the sale drew from: variant lines
+            // go back to their variant row, plain lines to the product's inventory.
+            // A variant (or product) deleted since the sale skips the stock restore
+            // — its pool is gone and must not be resurrected — while the returns
+            // row and the ledger credit above still stand.
             for (line in lines) {
-                if (productDao.getById(line.productId) != null) {
+                val variantId = line.variantId
+                if (variantId != null) {
+                    val variant = variantDao.getById(variantId)
+                    if (variant != null) {
+                        variantDao.setQuantity(variantId, variant.quantity + line.qty)
+                    }
+                } else if (productDao.getById(line.productId) != null) {
                     val current = inventoryDao.getQuantity(line.productId)
                     if (current == null) {
                         inventoryDao.upsert(InventoryEntity(line.productId, line.qty))
@@ -283,14 +336,24 @@ class SalesRepository(private val db: AppDatabase) {
     ): Long {
         require(lines.isNotEmpty()) { "السلة فارغة" }
         return db.withTransaction {
-            // 1) verify stock for every line before changing anything
-            val stockSnapshot = HashMap<Long, Double>()
-            for (line in lines) {
-                val available = inventoryDao.getQuantity(line.productId) ?: 0.0
-                if (line.quantity > available + EPSILON) {
-                    throw InsufficientStockException(line.productName)
+            // 1) verify stock for every stock pool before changing anything.
+            // Pools are keyed by (productId, variantId): a variant line draws ONLY
+            // from its variant row — the product total looking healthy can never
+            // mask an oversold variant (v1.6).
+            val requestedByKey = lines.groupBy { it.stockKey }
+                .mapValues { entry -> entry.value.sumOf { it.quantity } }
+            val nameByKey = lines.associate { it.stockKey to it.displayName }
+            val stockSnapshot = HashMap<StockLineKey, Double>()
+            for ((key, requested) in requestedByKey) {
+                val available = if (key.variantId != null) {
+                    variantDao.getById(key.variantId)?.quantity ?: 0.0
+                } else {
+                    inventoryDao.getQuantity(key.productId) ?: 0.0
                 }
-                stockSnapshot[line.productId] = available
+                if (requested > available + EPSILON) {
+                    throw InsufficientStockException(nameByKey[key] ?: "")
+                }
+                stockSnapshot[key] = available
             }
 
             val total = lines.sumOf { it.lineTotal }
@@ -326,16 +389,21 @@ class SalesRepository(private val db: AppDatabase) {
                         unit = line.unit,
                         quantity = line.quantity,
                         unitPrice = line.unitPrice,
-                        lineTotal = line.lineTotal
+                        lineTotal = line.lineTotal,
+                        variantId = line.variantId,
+                        variantName = line.variantName
                     )
                 }
             )
 
-            // 3) decrement stock
-            for (line in lines) {
-                val available = stockSnapshot.getValue(line.productId)
-                inventoryDao.setQuantity(line.productId, (available - line.quantity).coerceAtLeast(0.0))
-                stockSnapshot[line.productId] = available - line.quantity
+            // 3) decrement each pool exactly once (per key, not per cart line)
+            for ((key, requested) in requestedByKey) {
+                val remainingQty = (stockSnapshot.getValue(key) - requested).coerceAtLeast(0.0)
+                if (key.variantId != null) {
+                    variantDao.setQuantity(key.variantId, remainingQty)
+                } else {
+                    inventoryDao.setQuantity(key.productId, remainingQty)
+                }
             }
 
             // 4) payment + debt ledger for registered customers

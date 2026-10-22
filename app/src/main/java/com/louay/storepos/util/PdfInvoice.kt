@@ -291,7 +291,7 @@ object InvoiceRenderer {
             cellBold.textAlign = Paint.Align.RIGHT
             val nameMaxWidth = (nameRight - unitRight) - 16f
             canvas.drawText(
-                ellipsize(cellBold, item.productName, nameMaxWidth),
+                ellipsize(cellBold, item.displayName, nameMaxWidth),
                 nameRight - 8f, ty, cellBold
             )
             cellPaint.textAlign = Paint.Align.RIGHT
@@ -466,7 +466,7 @@ class InvoicePdfGenerator(private val context: Context) {
             sb.append("التاريخ: ").append(Numbers.formatDateTime(data.invoice.createdAt)).append('\n')
             sb.append("--------------------------").append('\n')
             data.items.forEach { item ->
-                sb.append(item.productName).append(" × ").append(Numbers.qty(item.quantity))
+                sb.append(item.displayName).append(" × ").append(Numbers.qty(item.quantity))
                     .append(" = ").append(Numbers.money(item.lineTotal)).append('\n')
             }
             sb.append("--------------------------").append('\n')

@@ -1,0 +1,205 @@
+package com.louay.storepos.util
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import com.louay.storepos.data.local.InvoiceWithItems
+import com.louay.storepos.data.local.PaymentModes
+
+/**
+ * Thermal receipt renderer (v1.6): draws the invoice as a monochrome BITMAP at
+ * the printer's roll width (384 dots = 58mm, 576 = 80mm). Arabic is rendered by
+ * the Android text stack into pixels — raw ESC/POS text bytes could never shape
+ * or bidi Arabic correctly on these printers, pixels always can.
+ * Layout mirrors the PDF invoice's language (identity band, serial/date,
+ * customer, items, totals, tafqeet, thanks footer) in thermal idiom: a black
+ * band with white type, hairline dividers, two-line items.
+ */
+object ThermalInvoiceRenderer {
+
+    fun render(
+        data: InvoiceWithItems,
+        storeName: String,
+        storePhone: String,
+        widthDots: Int
+    ): Bitmap {
+        val invoice = data.invoice
+        val s = widthDots / 384f
+        val pad = (12 * s).toInt()
+        val contentW = widthDots - 2 * pad
+
+        val black = Paint().apply { color = Color.BLACK }
+        val linePaint = Paint().apply {
+            color = Color.BLACK; strokeWidth = (1.6f * s).coerceAtLeast(1f)
+        }
+        fun textPaint(size: Float, bold: Boolean = false, white: Boolean = false) =
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (white) Color.WHITE else Color.BLACK
+                textSize = size * s
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+            }
+        val storePaint = textPaint(30f, bold = true, white = true)
+        val bandSubPaint = textPaint(19f, white = true)
+        val boldPaint = textPaint(23f, bold = true)
+        val bodyPaint = textPaint(22f)
+        val smallPaint = textPaint(19f)
+        val totalPaint = textPaint(27f, bold = true)
+
+        // Estimate, then crop: generous per-item allowance (wrapped name + detail).
+        val estHeight = ((760f + data.items.size * 118f) * s).toInt().coerceIn(400, 16000)
+        val bitmap = Bitmap.createBitmap(widthDots, estHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        var y = 0f
+
+        fun layoutOf(text: String, paint: TextPaint, align: Layout.Alignment, width: Int = contentW) =
+            StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+                .setAlignment(align)
+                .setLineSpacing(0f, 1.12f)
+                .build()
+
+        fun drawWrapped(
+            text: String, paint: TextPaint,
+            align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL,
+            width: Int = contentW, x: Int = pad
+        ) {
+            val layout = layoutOf(text, paint, align, width)
+            canvas.save()
+            canvas.translate(x.toFloat(), y)
+            layout.draw(canvas)
+            canvas.restore()
+            y += layout.height.toFloat()
+        }
+
+        /** One row: [right] block flush right (Arabic labels), [left] flush left (values). */
+        fun row(right: String, left: String, paint: TextPaint) {
+            val rightLayout = layoutOf(right, paint, Layout.Alignment.ALIGN_NORMAL)
+            val leftW = (contentW * 0.42f).toInt()
+            val leftLayout = layoutOf(left, paint, Layout.Alignment.ALIGN_OPPOSITE, leftW)
+            val h = maxOf(rightLayout.height, leftLayout.height)
+            canvas.save(); canvas.translate(pad.toFloat(), y); rightLayout.draw(canvas); canvas.restore()
+            canvas.save()
+            canvas.translate((widthDots - pad - leftW).toFloat(), y)
+            leftLayout.draw(canvas)
+            canvas.restore()
+            y += h.toFloat()
+        }
+
+        fun divider(gap: Float = 8f) {
+            y += gap * s
+            canvas.drawLine(pad.toFloat(), y, (widthDots - pad).toFloat(), y, linePaint)
+            y += gap * s
+        }
+
+        fun gap(v: Float) { y += v * s }
+
+        // ---- Identity band: black block, white store name / subtitle / phone ----
+        val nameLayout = layoutOf(storeName, storePaint, Layout.Alignment.ALIGN_CENTER)
+        val subLayout = layoutOf("فاتورة مبيعات", bandSubPaint, Layout.Alignment.ALIGN_CENTER)
+        val phoneLayout = if (storePhone.isNotBlank()) {
+            layoutOf(storePhone, bandSubPaint, Layout.Alignment.ALIGN_CENTER)
+        } else null
+        val bandH = nameLayout.height + subLayout.height + (phoneLayout?.height ?: 0) + (26 * s)
+        canvas.drawRect(0f, 0f, widthDots.toFloat(), bandH, black)
+        var by = 10 * s
+        for (layout in listOfNotNull(nameLayout, subLayout, phoneLayout)) {
+            canvas.save()
+            canvas.translate(pad.toFloat(), by)
+            layout.draw(canvas)
+            canvas.restore()
+            by += layout.height.toFloat()
+        }
+        y = bandH + 8 * s
+
+        // ---- Serial / date / customer ----
+        row("رقم الفاتورة:", invoice.serial, boldPaint)
+        row("التاريخ:", Numbers.formatDateTime(invoice.createdAt), bodyPaint)
+        drawWrapped("الزبون: ${invoice.customerName}", boldPaint)
+        if (invoice.customerPhone.isNotBlank()) {
+            drawWrapped("الهاتف: ${invoice.customerPhone}", bodyPaint)
+        }
+
+        // ---- Items ----
+        divider()
+        row("المنتج", "المجموع", boldPaint)
+        divider(4f)
+        data.items.forEach { item ->
+            drawWrapped(item.displayName, bodyPaint)
+            row(
+                "${Numbers.qty(item.quantity)} ${item.unit} × ${Numbers.money(item.unitPrice)}",
+                Numbers.money(item.lineTotal),
+                smallPaint
+            )
+            gap(4f)
+        }
+
+        // ---- Totals + tafqeet ----
+        divider()
+        row("المجموع", Numbers.money(invoice.total) + " ل.س", bodyPaint)
+        row("المدفوع", Numbers.money(invoice.paid) + " ل.س", bodyPaint)
+        row("المتبقي", Numbers.money(invoice.remaining) + " ل.س", bodyPaint)
+        gap(4f)
+        row("الإجمالي المستحق", Numbers.money(invoice.total) + " ل.س", totalPaint)
+        row("طريقة الدفع:", PaymentModes.label(invoice.paymentMode), smallPaint)
+        val words = Tafqeet.amountWords(invoice.total)
+        if (words != null) {
+            gap(6f)
+            drawWrapped("المبلغ بالأحرف: $words فقط لا غير", smallPaint, Layout.Alignment.ALIGN_CENTER)
+        }
+
+        // ---- Footer ----
+        divider()
+        drawWrapped("شكراً لتعاملكم معنا", boldPaint, Layout.Alignment.ALIGN_CENTER)
+        drawWrapped(storeName, smallPaint, Layout.Alignment.ALIGN_CENTER)
+        gap(26f)
+
+        val finalHeight = y.toInt().coerceIn(1, bitmap.height)
+        if (finalHeight == bitmap.height) return bitmap
+        return Bitmap.createBitmap(bitmap, 0, 0, widthDots, finalHeight).also {
+            if (it !== bitmap) bitmap.recycle()
+        }
+    }
+
+    /** Small self-test receipt (Settings → «طباعة تجريبية»). */
+    fun renderTest(storeName: String, widthDots: Int): Bitmap {
+        val s = widthDots / 384f
+        val pad = (12 * s).toInt()
+        val contentW = widthDots - 2 * pad
+        val height = (430 * s).toInt()
+        val bitmap = Bitmap.createBitmap(widthDots, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        fun paint(size: Float, bold: Boolean = false, white: Boolean = false) =
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (white) Color.WHITE else Color.BLACK
+                textSize = size * s
+                if (bold) typeface = Typeface.DEFAULT_BOLD
+            }
+        var y = 0f
+        fun centered(text: String, p: TextPaint) {
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, p, contentW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+            canvas.save(); canvas.translate(pad.toFloat(), y); layout.draw(canvas); canvas.restore()
+            y += layout.height.toFloat()
+        }
+        val black = Paint().apply { color = Color.BLACK }
+        val nameLayout = StaticLayout.Builder.obtain(
+            storeName, 0, storeName.length, paint(30f, bold = true, white = true), contentW
+        ).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        val bandH = nameLayout.height + 20 * s
+        canvas.drawRect(0f, 0f, widthDots.toFloat(), bandH, black)
+        canvas.save(); canvas.translate(pad.toFloat(), 8 * s); nameLayout.draw(canvas); canvas.restore()
+        y = bandH + 18 * s
+        centered("صفحة اختبار الطباعة الحرارية", paint(24f, bold = true))
+        y += 10 * s
+        centered("إذا قرأت هذه السطور بوضوح فالطابعة جاهزة.", paint(20f))
+        y += 10 * s
+        centered(Numbers.formatDateTime(System.currentTimeMillis()), paint(19f))
+        return bitmap
+    }
+}
