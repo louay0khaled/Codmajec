@@ -1,5 +1,6 @@
 package com.louay.storepos
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -38,6 +39,10 @@ import com.louay.storepos.ui.theme.StorePosTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Lock hook (v1.9.2): keep the task-removal watchdog alive while
+        // the app runs, so a Recents swipe locks the session even in the
+        // cases where this activity is already destroyed by then.
+        runCatching { startService(Intent(this, LockOnTaskRemovedService::class.java)) }
         val container = (application as StorePosApp).container
         setContent {
             // The user's theme choice (فاتح / داكن / حسب النظام) decides the color scheme.
@@ -69,5 +74,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * Lock hook (v1.9.2): a REAL finish — the task was swiped away from
+     * Recents, or the activity otherwise closed for good — locks the
+     * session, so the next entry authenticates. Config-change destroys
+     * (rotation, theme/night-mode recreation) arrive with
+     * isFinishing == false and deliberately do NOT lock: nothing was
+     * closed, the owner is still inside his session.
+     */
+    override fun onDestroy() {
+        if (isFinishing) {
+            (application as? StorePosApp)?.container?.sessionRepository?.lock()
+        }
+        super.onDestroy()
     }
 }

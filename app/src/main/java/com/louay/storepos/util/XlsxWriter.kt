@@ -38,7 +38,14 @@ data class XlsxSheet(
     val headers: List<String>,
     val rows: List<List<XlsxCell>>,
     val columnWidths: List<Double>? = null,
-    /** Optional header image anchored at the sheet's top-left cell (v1.9). */
+    /**
+     * Optional header image (v1.9; reserved-band layout since v1.9.2): when
+     * present, the writer reserves a band of empty rows at the top of the
+     * sheet sized to the image's displayed height, anchors the image wholly
+     * inside that band, and shifts the header + data rows below it — the
+     * image can never overlap table data (the v1.9 layout floated it over
+     * the header corner and the first data rows).
+     */
     val headerImage: XlsxImage? = null
 )
 
@@ -148,13 +155,8 @@ object XlsxWriter {
             """<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image$drawingIndex.png"/>""" +
             """</Relationships>"""
 
-    /**
-     * The drawing part: the logo as a one-cell-anchored picture at the
-     * sheet's top-left (A1), aspect preserved, display size capped at
-     * 190×64 px (9525 EMU per pixel). It floats over the header row's corner
-     * — tasteful branding, zero data displacement.
-     */
-    private fun drawingXml(image: XlsxImage): String {
+    /** Displayed size of [image] in pixels: aspect preserved, capped at 190×64 px. */
+    private fun displaySizePx(image: XlsxImage): Pair<Int, Int> {
         val srcW = image.widthPx.coerceAtLeast(1)
         val srcH = image.heightPx.coerceAtLeast(1)
         var wPx = minOf(srcW, 190)
@@ -163,6 +165,39 @@ object XlsxWriter {
             hPx = 64
             wPx = srcW * hPx / srcH
         }
+        return wPx to hPx
+    }
+
+    /** Height of one reserved band row, in points (SpreadsheetML row units). */
+    private const val BAND_ROW_HEIGHT_PT = 20.0
+
+    /**
+     * Rows of reserved band a sheet with [image] needs above its table
+     * (v1.9.2): their summed height — BAND_ROW_HEIGHT_PT points each, i.e.
+     * ×96/72 px per point — covers the image's displayed height plus a
+     * small breathing margin, so the anchored image ends strictly inside
+     * the band rows (1..bandRows) and the header row (bandRows + 1) and
+     * everything below it stay image-free by construction.
+     */
+    private fun bandRowCount(image: XlsxImage): Int {
+        val (_, hPx) = displaySizePx(image)
+        val bandRowPx = BAND_ROW_HEIGHT_PT * 96.0 / 72.0
+        return kotlin.math.ceil((hPx + 2.0) / bandRowPx).toInt().coerceIn(1, 6)
+    }
+
+    /** 1-based row index of the sheet's header row (1 when there is no image band). */
+    private fun headerRowOf(sheet: XlsxSheet): Int =
+        sheet.headerImage?.let { bandRowCount(it) + 1 } ?: 1
+
+    /**
+     * The drawing part: the logo as a one-cell-anchored picture at the
+     * sheet's top-left (A1), aspect preserved, display size capped at
+     * 190×64 px (9525 EMU per pixel). Since v1.9.2 the anchor cell sits in
+     * the reserved band above the table, so the picture occupies band rows
+     * only — never the header or data rows (v1.9 floated it over them).
+     */
+    private fun drawingXml(image: XlsxImage): String {
+        val (wPx, hPx) = displaySizePx(image)
         val cx = (wPx * 9525).toLong()
         val cy = (hPx * 9525).toLong()
         return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
@@ -213,11 +248,14 @@ object XlsxWriter {
             sb.append("""<sheet name="${escape(sheet.name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>""")
         }
         sb.append("</sheets>")
-        // Print titles: repeat row 1 (the header) on every printed page of every sheet.
+        // Print titles: repeat the HEADER row on every printed page of every
+        // sheet — row 1 normally, or the shifted header row (below the
+        // reserved image band) on logo-bearing sheets (v1.9.2).
         sb.append("<definedNames>")
         sheets.forEachIndexed { index, sheet ->
+            val headerRow = headerRowOf(sheet)
             sb.append(
-                """<definedName name="_xlnm.Print_Titles" localSheetId="$index">'${escape(sheet.name)}'!${'$'}1:${'$'}1</definedName>"""
+                """<definedName name="_xlnm.Print_Titles" localSheetId="$index">'${escape(sheet.name)}'!${'$'}$headerRow:${'$'}$headerRow</definedName>"""
             )
         }
         sb.append("</definedNames>")
@@ -265,15 +303,21 @@ object XlsxWriter {
             """</styleSheet>"""
 
     private fun worksheet(sheet: XlsxSheet, hasDrawing: Boolean = false): String {
+        // v1.9.2 reserved image band: with a header image, bandRows empty
+        // rows sit above the table and the header/data shift below them;
+        // without one, headerRow = 1 and the sheet is exactly pre-v1.9.2.
+        val headerRow = headerRowOf(sheet)
+        val bandRows = headerRow - 1
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sb.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
-        // Freeze the header row.
+        // Freeze everything above the first data row (the band + header).
+        val firstDataRow = headerRow + 1
         sb.append(
             """<sheetViews><sheetView workbookViewId="0" rightToLeft="1">""" +
-                """<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>""" +
-                """<selection pane="bottomLeft" activeCell="A2" sqref="A2"/>""" +
+                """<pane ySplit="$headerRow" topLeftCell="A$firstDataRow" activePane="bottomLeft" state="frozen"/>""" +
+                """<selection pane="bottomLeft" activeCell="A$firstDataRow" sqref="A$firstDataRow"/>""" +
                 """</sheetView></sheetViews>"""
         )
         sb.append("""<sheetFormatPr defaultRowHeight="15"/>""")
@@ -286,14 +330,18 @@ object XlsxWriter {
             sb.append("</cols>")
         }
         sb.append("<sheetData>")
+        // Reserved band rows (logo only): empty, heights sized to the image.
+        for (bandRow in 1..bandRows) {
+            sb.append("""<row r="$bandRow" ht="${formatNumber(BAND_ROW_HEIGHT_PT)}" customHeight="1"/>""")
+        }
         // Header row
-        sb.append("""<row r="1" ht="22" customHeight="1">""")
+        sb.append("""<row r="$headerRow" ht="22" customHeight="1">""")
         sheet.headers.forEachIndexed { col, header ->
-            sb.append(inlineStringCell(cellRef(col, 1), header, STYLE_HEADER))
+            sb.append(inlineStringCell(cellRef(col, headerRow), header, STYLE_HEADER))
         }
         sb.append("</row>")
         sheet.rows.forEachIndexed { rowIndex, row ->
-            val r = rowIndex + 2
+            val r = headerRow + 1 + rowIndex
             sb.append("""<row r="$r">""")
             row.forEachIndexed { col, cell ->
                 sb.append(

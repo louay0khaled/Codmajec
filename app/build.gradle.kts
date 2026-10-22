@@ -13,8 +13,8 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "1.9.1"
+        versionCode = 16
+        versionName = "1.9.2"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -68,9 +68,9 @@ dependencies {
 
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
-    // ProcessLifecycleOwner: the v1.9 lock-on-exit observer lives in the
-    // Application class and locks the session when the whole app backgrounds.
-    implementation("androidx.lifecycle:lifecycle-process:2.8.4")
+    // NOTE: no lifecycle-process since v1.9.2 — the lock-on-background
+    // observer that used ProcessLifecycleOwner was removed when the owner
+    // reversed the lock rule (lock only when the app is CLOSED).
 
     // Fingerprint unlock (v1.9): the platform biometric prompt. USE_BIOMETRIC
     // is a normal (install-time) permission; no network, no Google services.

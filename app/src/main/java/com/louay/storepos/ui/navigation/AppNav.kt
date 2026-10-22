@@ -136,12 +136,14 @@ private val SECTION_ROUTES = SECTIONS.map { it.route }.toSet()
  * Session and identity choice both live in DataStore, so the picker survives
  * process death and shows exactly once per install.
  *
- * v1.9 security gate: with the Settings master switch ON (and a PIN set),
- * entry demands authentication whenever this process has not been unlocked —
- * cold starts (the in-memory flag starts false) and every return from the
- * background (StorePosApp's lifecycle observer calls lock() on ON_STOP).
- * With the switch OFF the gate behaves exactly as it always did (the
- * persisted loggedIn flag alone decides).
+ * Security gate (v1.9; semantics v1.9.2): with the Settings master switch
+ * ON (and a PIN set), entry demands authentication whenever this process
+ * has not been unlocked. The session lock()s only when the app is CLOSED —
+ * cold start (the in-memory flag starts false), Recents task swipe
+ * (LockOnTaskRemovedService), a real MainActivity finish, or an explicit
+ * logout — never on mere backgrounding (the v1.9 lock-on-every-exit rule
+ * was reversed by the owner as too annoying). With the switch OFF the gate
+ * behaves exactly as it always did (the persisted loggedIn flag decides).
  *
  * This root also renders the active identity's backdrop and publishes its
  * [HazeState] so bars/drawer/sheets can frost themselves against it.

@@ -47,14 +47,17 @@ class SessionRepository(private val context: Context) {
     }
 
     /**
-     * In-memory "unlocked during THIS process" flag (v1.9 lock-on-exit).
-     * Starts false in every fresh process — so with the security switch ON a
-     * cold start demands authentication even though [SessionState.loggedIn]
-     * is persisted — and flips synchronously (no DataStore round-trip) from
-     * [unlock] / [lock], which is what makes the lifecycle observer's
-     * background lock instantaneous. The security gate in AppRoot consults
-     * it ONLY when the master switch is on; with the switch off the app
-     * never locks, exactly as before.
+     * In-memory "unlocked during THIS process" flag (v1.9; semantics
+     * changed in v1.9.2). Starts false in every fresh process — so with
+     * the security switch ON a cold start demands authentication even
+     * though [SessionState.loggedIn] is persisted — and flips
+     * synchronously (no DataStore round-trip) from [unlock] / [lock].
+     * Since v1.9.2 [lock] is called ONLY when the app is closed: the
+     * Recents task is swiped away (LockOnTaskRemovedService), MainActivity
+     * finishes for real, or the owner logs out. Mere backgrounding never
+     * locks anymore (the v1.9 lock-on-exit observer was removed as too
+     * annoying). The security gate in AppRoot consults this flag ONLY when
+     * the master switch is on; with the switch off the app never locks.
      */
     private val _unlockedInProcess = MutableStateFlow(false)
     val unlockedInProcess: StateFlow<Boolean> = _unlockedInProcess

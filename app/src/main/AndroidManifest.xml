@@ -68,6 +68,16 @@
             android:exported="false"
             android:theme="@style/Theme.StorePOS.BiometricPrompt" />
 
+        <!-- Lock hook (v1.9.2): a do-nothing started service whose only
+             job is receiving onTaskRemoved when the owner swipes the app
+             away from Recents, so the session locks. stopWithTask="false"
+             keeps it alive long enough to get that callback. It never
+             runs in the background for any other purpose. -->
+        <service
+            android:name=".LockOnTaskRemovedService"
+            android:exported="false"
+            android:stopWithTask="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

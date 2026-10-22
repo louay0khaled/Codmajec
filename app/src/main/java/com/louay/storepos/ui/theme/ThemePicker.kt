@@ -279,6 +279,15 @@ fun ThemePickerScreen(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        // Skip lives at the TOP since v1.9.2 (owner: it was buried under
+        // eight cards): visible immediately, no scrolling — keeps the
+        // current default identity and can be changed later in Settings.
+        TextButton(
+            onClick = onSkip,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("لاحقًا — المتابعة بالمظهر الحالي وتغييره من الإعدادات")
+        }
         AppTheme.entries.forEach { theme ->
             ThemeOptionCard(
                 theme = theme,
@@ -286,12 +295,6 @@ fun ThemePickerScreen(
                 onSelect = { onPick(theme) },
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-        TextButton(
-            onClick = onSkip,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("لاحقًا — المتابعة بالمظهر الحالي")
         }
         Spacer(Modifier.height(12.dp))
     }

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,13 +58,16 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.ui.theme.ThemeOptionCard
+import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.util.BiometricAuth
+import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.ShopShortcut
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
@@ -116,6 +120,38 @@ fun SettingsScreen(container: AppContainer) {
     // owner completes the create-PIN dialog, the switch turns itself on.
     var enableSecurityAfterPinSet by remember { mutableStateOf(false) }
 
+    // ---- Home-screen shortcut (v1.9.2) ----
+    // Best-effort refresh of the pinned shortcut after name/logo changes,
+    // and the pin action itself. All silent-on-failure (see ShopShortcut).
+    var pinningShortcut by remember { mutableStateOf(false) }
+    fun shortcutLogoBitmap(logoPath: String): android.graphics.Bitmap? =
+        if (logoPath.isBlank()) null
+        else ImageStore.decodeSampled(logoPath, 192)
+    fun refreshShopShortcut(name: String, logoPath: String) {
+        scope.launch {
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { shortcutLogoBitmap(logoPath) }.getOrNull()
+            }
+            ShopShortcut.update(context, name, bmp)
+        }
+    }
+    fun pinShopShortcut() {
+        val name = session?.storeName.orEmpty()
+        val logoPath = session?.logoPath.orEmpty()
+        pinningShortcut = true
+        scope.launch {
+            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { shortcutLogoBitmap(logoPath) }.getOrNull()
+            }
+            val accepted = ShopShortcut.requestPin(context, name, bmp)
+            snackbar.showSnackbar(
+                if (accepted) "إذا ظهرت نافذة من النظام، أكّد تثبيت الاختصار"
+                else "تعذّر طلب التثبيت — مشغّل الشاشة لا يدعمه"
+            )
+            pinningShortcut = false
+        }
+    }
+
     // ---- Owner logo (v1.9) ----
     var logoBusy by remember { mutableStateOf(false) }
     val logoLauncher = rememberLauncherForActivityResult(
@@ -130,6 +166,7 @@ fun SettingsScreen(container: AppContainer) {
                     }
                 }.onSuccess { path ->
                     container.sessionRepository.setLogoPath(path)
+                    refreshShopShortcut(session?.storeName.orEmpty(), path)
                     snackbar.showSnackbar("تم حفظ شعار المحل")
                 }.onFailure {
                     snackbar.showSnackbar("تعذّر استيراد الشعار: ${it.message}")
@@ -196,6 +233,7 @@ fun SettingsScreen(container: AppContainer) {
                                     profileError = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
                                 else -> scope.launch {
                                     container.sessionRepository.updateProfile(storeName.trim(), ownerPhone)
+                                    refreshShopShortcut(storeName.trim(), current?.logoPath.orEmpty())
                                     snackbar.showSnackbar("تم حفظ بيانات المحل")
                                 }
                             }
@@ -241,6 +279,7 @@ fun SettingsScreen(container: AppContainer) {
                                                 runCatching { java.io.File(logoPath).delete() }
                                             }
                                             container.sessionRepository.setLogoPath("")
+                                            refreshShopShortcut(session?.storeName.orEmpty(), "")
                                             snackbar.showSnackbar("تمت إزالة الشعار")
                                         }
                                     }
@@ -260,7 +299,84 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ---- الأمان (v1.9: مفتاح رئيسي + قفل عند الخروج + بصمة) ----
+            // ---- اختصار الشاشة الرئيسية (v1.9.2) ----
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "اختصار باسم محلك على الشاشة الرئيسية",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "ثبّت اختصارًا على شاشتك الرئيسية باسم محلك وشعاره — لمسة واحدة وتفتح تطبيقك. " +
+                            "وعند تغيير الاسم أو الشعار لاحقًا يُحدَّث الاختصار المثبّت تلقائيًا.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val logoPath = current?.logoPath.orEmpty()
+                        if (logoPath.isNotBlank()) {
+                            LogoImage(
+                                path = logoPath,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .background(androidx.compose.ui.graphics.Color(0xFF0C0C0F)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BrandMark(
+                                    modifier = Modifier.size(34.dp),
+                                    tint = androidx.compose.ui.graphics.Color(0xFFD4AF37)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.padding(horizontal = 8.dp))
+                        Column {
+                            Text(
+                                current?.storeName?.takeIf { it.isNotBlank() } ?: "متجري POS",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "هكذا سيظهر الاختصار على شاشتك",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (ShopShortcut.isSupported(context)) {
+                        GradientButton(
+                            text = if (pinningShortcut) "جارٍ الطلب…" else "تثبيت الاختصار",
+                            onClick = { pinShopShortcut() },
+                            enabled = !pinningShortcut,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            "مشغّل الشاشة الرئيسية (Launcher) في هاتفك لا يدعم تثبيت الاختصارات.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Text(
+                        "ملاحظة: اسم التطبيق وأيقونته داخل درج التطبيقات يبقيان بهوية «متجري POS» — " +
+                            "أندرويد لا يسمح لأي تطبيق بتغيير اسمه أو أيقونته بعد التثبيت، والاختصار هو الطريق المتاح.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ---- الأمان (v1.9: مفتاح رئيسي + بصمة؛ v1.9.2: القفل عند الإغلاق فقط) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
@@ -274,7 +390,8 @@ fun SettingsScreen(container: AppContainer) {
                         Column(Modifier.weight(1f)) {
                             Text("قفل التطبيق", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "عند التفعيل يقفل التطبيق في كل مرة تخرج منه، ولا يفتح إلا برقمك السري أو بصمتك.",
+                                "عند التفعيل يقفل التطبيق عند إغلاقه نهائيًا فقط (إزالته من التطبيقات الحديثة)، " +
+                                    "ويبقى مفتوحًا ما دام يعمل في الخلفية — ولا يفتح عند الإغلاق إلا برقمك السري أو بصمتك.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

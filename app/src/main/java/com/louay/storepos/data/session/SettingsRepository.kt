@@ -165,8 +165,10 @@ class SettingsRepository(private val context: Context) {
      * App-lock master switch (v1.9, owner: «خيار الأمان زر تشغيل وإيقاف»).
      * OFF (default) = the app never locks: a stored PIN stays unused.
      * ON = a PIN must exist (Settings routes through PIN creation when the
-     * switch is flipped with no PIN) and the app re-locks every time it
-     * leaves the foreground (see StorePosApp's lifecycle observer).
+     * switch is flipped with no PIN) and the app locks when it is CLOSED
+     * (cold start, Recents swipe, real activity finish, explicit logout).
+     * Since v1.9.2 backgrounding alone NEVER locks — the owner found the
+     * v1.9 lock-on-every-exit rule «مزعج جدًا» and reversed it.
      */
     val securityEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.SECURITY_ENABLED] ?: false
