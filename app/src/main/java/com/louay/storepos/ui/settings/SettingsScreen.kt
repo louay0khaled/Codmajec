@@ -157,6 +157,9 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = 0)
     val soundEnabled by container.settingsRepository.soundEnabled
         .collectAsStateWithLifecycle(initialValue = true)
+    // v1.2 — chosen sound pack (0 = «احترافية هادئة», 1 = «كاشير كلاسيكية»).
+    val soundPack by container.settingsRepository.soundPack
+        .collectAsStateWithLifecycle(initialValue = 0)
     val animationsEnabled by container.settingsRepository.animationsEnabled
         .collectAsStateWithLifecycle(initialValue = true)
     val thermal by container.settingsRepository.thermalPrinter
@@ -168,6 +171,9 @@ fun SettingsScreen(container: AppContainer) {
     // the cached quote's provenance («يدوي» / «تلقائي»).
     val rateAutoRefresh by container.settingsRepository.rateAutoRefresh
         .collectAsStateWithLifecycle(initialValue = true)
+    // v1.2-dev.3 — dual-currency master switch (default OFF).
+    val usdEnabled by container.settingsRepository.usdEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
     val lastRateSource by container.settingsRepository.lastRateSource
         .collectAsStateWithLifecycle(initialValue = "")
     var rateFetchState by remember { mutableStateOf<RateFetchUiState>(RateFetchUiState.Idle) }
@@ -718,9 +724,9 @@ fun SettingsScreen(container: AppContainer) {
                 ) {
                     Text("أصوات العمليات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "أصوات قصيرة بأسلوب الأصوات الشهيرة (الكاشير عند البيع، العملة عند " +
-                            "التسديد، بيب الماسح) — مُصنّعة داخل التطبيق نفسه، وليست تسجيلات " +
-                            "تجارية. اختر نغمة كل عملية أو أسكتها، وجرّبها قبل الاعتماد.",
+                        "حزمتان صوتيتان احترافيتان مسجّلتان خصيصًا لعمليات المتجر " +
+                            "(الكاشير عند البيع، بيب الماسح، تأكيد التسديد…) — اختر " +
+                            "الحزمة التي تناسب محلّك، وجرّب كل صوت قبل الاعتماد.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -734,15 +740,24 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                     if (soundEnabled) {
+                        Text("حزمة الأصوات", style = MaterialTheme.typography.bodyLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            com.louay.storepos.util.SoundManager.PACK_LABELS.forEachIndexed { index, label ->
+                                FilterChip(
+                                    selected = soundPack == index,
+                                    onClick = {
+                                        scope.launch {
+                                            container.settingsRepository.setSoundPack(index)
+                                        }
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
                         com.louay.storepos.util.SoundEvent.entries.forEach { event ->
                             SoundEventRow(
                                 container = container,
-                                event = event,
-                                onPickVariant = { variant ->
-                                    scope.launch {
-                                        container.settingsRepository.setSoundVariant(event.name, variant)
-                                    }
-                                }
+                                event = event
                             )
                         }
                     }
@@ -1074,11 +1089,35 @@ fun SettingsScreen(container: AppContainer) {
                     Text(
                         "يفتح التطبيق صفحة «الليرة اليوم» في الخلفية داخل متصفح مخفي " +
                             "(WebView) — تمامًا كمتصفح حقيقي — ويقرأ سعري شراء الدولار " +
-                            "ومبيعه منها مباشرة. هذا اختبار للآلية فقط: لا يؤثر السعر " +
-                            "المجلوب على أسعار المنتجات بعد.",
+                            "ومبيعه منها مباشرة. عند «تفعيل الدولار» يصبح هذا السعر " +
+                            "المحفوظ أساس عرض الأسعار بالعملتين والبيع والشراء بالدولار.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // تفعيل الدولار (v1.2-dev.3): المفتاح الرئيسي للعملتين.
+                    // عند إيقافه لا يظهر أي سعر أو بيع بالدولار في التطبيق
+                    // كله؛ وعند تشغيله تبقى كل أسطح الدولار مشروطة بوجود
+                    // سعر محفوظ — بلا سعر، بلا أرقام مخترعة.
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("تفعيل الدولار (USD)", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "تظهر أسعار المنتجات بالليرة القديمة والجديدة والدولار معًا، " +
+                                    "ويمكن البيع والشراء بالدولار بسعر الصرف المحفوظ.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = usdEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch { container.settingsRepository.setUsdEnabled(enabled) }
+                            }
+                        )
+                    }
                     // التحديث التلقائي (v1.2-dev.2): عامل خلفي كل 30 دقيقة
                     // + تحديث عند فتح التطبيق إذا كان السعر أقدم من ذلك.
                     // العامل نفسه يفرض هذا المفتاح — لا إعادة جدولة هنا.
@@ -1386,53 +1425,30 @@ private fun RateQuoteLines(quote: RateQuote, title: String, source: String? = nu
 }
 
 /**
- * One sound event's Settings row (v1.10): the Arabic event label, a
- * preview button for the currently chosen variant, and the variant
- * chips — «النغمة 1..N» from [com.louay.storepos.util.SoundCatalog] plus
- * «بدون صوت» (-1). Extracted as its own composable so the per-event
- * variant flow is collected at a stable call site.
+ * One sound event's Settings row (v1.2): the Arabic event label plus a
+ * preview button that plays the event in the currently selected pack.
+ * Preview-only — pack selection replaced the v1.10 per-event variant
+ * chips, so there is nothing to pick per event anymore.
  */
 @Composable
 private fun SoundEventRow(
     container: AppContainer,
-    event: com.louay.storepos.util.SoundEvent,
-    onPickVariant: (Int) -> Unit
+    event: com.louay.storepos.util.SoundEvent
 ) {
-    val chosen by container.settingsRepository.soundVariant(event.name)
-        .collectAsStateWithLifecycle(initialValue = 0)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                event.label,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            AnimatedIconButton(
-                onClick = {
-                    container.soundManager.preview(event, if (chosen >= 0) chosen else 0)
-                },
-                playClick = false
-            ) {
-                Icon(
-                    Icons.Filled.PlayArrow,
-                    contentDescription = "تجربة الصوت",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val count = com.louay.storepos.util.SoundCatalog.variantCount(event)
-            for (index in 0 until count) {
-                FilterChip(
-                    selected = chosen == index,
-                    onClick = { onPickVariant(index) },
-                    label = { Text("النغمة ${index + 1}") }
-                )
-            }
-            FilterChip(
-                selected = chosen < 0,
-                onClick = { onPickVariant(-1) },
-                label = { Text("بدون صوت") }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            event.label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        AnimatedIconButton(
+            onClick = { container.soundManager.preview(event) },
+            playClick = false
+        ) {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = "تجربة الصوت",
+                tint = MaterialTheme.colorScheme.primary
             )
         }
     }

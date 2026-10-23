@@ -177,6 +177,14 @@ fun InventoryScreen(
     val lowOnly by viewModel.lowStockOnly.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
+    // v1.2-dev.3 — dual currency: the effective quote exists ONLY when the
+    // master switch is on AND a rate was actually fetched; otherwise the
+    // cards below render exactly the pre-dev.3 single-price layout.
+    val usdEnabled by container.settingsRepository.usdEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val lastRateQuote by container.settingsRepository.lastRateQuote
+        .collectAsStateWithLifecycle(initialValue = null)
+    val rateQuote = if (usdEnabled) lastRateQuote else null
     var sortMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
@@ -345,6 +353,7 @@ fun InventoryScreen(
                 ) { index, product ->
                     ProductGridCard(
                         product,
+                        rateQuote = rateQuote,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
                 }
@@ -361,6 +370,7 @@ fun InventoryScreen(
                 ) { index, product ->
                     ProductListRow(
                         product,
+                        rateQuote = rateQuote,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
                 }
@@ -414,6 +424,7 @@ fun InventoryScreen(
 @Composable
 private fun ProductGridCard(
     product: ProductWithStock,
+    rateQuote: com.louay.storepos.util.RateQuote? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -451,6 +462,18 @@ private fun ProductGridCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // v1.2-dev.3: compact triple-price secondary line (new lira
+                // + USD at the saved sell rate); absent without a quote.
+                com.louay.storepos.util.Currency.secondaryLine(
+                    product.sellPrice, rateQuote?.sellOld
+                )?.let { secondary ->
+                    Text(
+                        secondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
                 Text(
                     "قيمة المخزون: ${Numbers.money(product.quantity * product.sellPrice)} ل.س",
                     style = MaterialTheme.typography.labelMedium,
@@ -465,6 +488,7 @@ private fun ProductGridCard(
 @Composable
 private fun ProductListRow(
     product: ProductWithStock,
+    rateQuote: com.louay.storepos.util.RateQuote? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -489,6 +513,17 @@ private fun ProductListRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // v1.2-dev.3: same compact secondary line as the grid card.
+                com.louay.storepos.util.Currency.secondaryLine(
+                    product.sellPrice, rateQuote?.sellOld
+                )?.let { secondary ->
+                    Text(
+                        secondary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
                 Text(
                     "القيمة: ${Numbers.money(product.quantity * product.sellPrice)} ل.س",
                     style = MaterialTheme.typography.labelMedium,

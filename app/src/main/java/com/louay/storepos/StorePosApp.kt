@@ -21,6 +21,7 @@ import com.louay.storepos.util.DataChangeBus
 import com.louay.storepos.util.ExchangeRateFetcher
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.InvoicePdfGenerator
+import com.louay.storepos.util.PurchasePdfGenerator
 import com.louay.storepos.util.RateRefreshWorker
 import com.louay.storepos.util.SoundManager
 import java.util.concurrent.TimeUnit
@@ -52,6 +53,9 @@ class AppContainer(application: Application) {
     val productImporter: ProductImporter = ProductImporter(application, database, dataChangeBus)
     val imageStore: ImageStore = ImageStore(application)
     val pdfGenerator: InvoicePdfGenerator = InvoicePdfGenerator(application)
+
+    /** v1.2-dev.4: purchase-invoice PDF generator (the buying side's mirror). */
+    val purchasePdfGenerator: PurchasePdfGenerator = PurchasePdfGenerator(application)
 
     /** v1.10: synthesized operation sounds (SoundPool, fire-and-forget). */
     val soundManager: SoundManager = SoundManager(application, settingsRepository, appScope)

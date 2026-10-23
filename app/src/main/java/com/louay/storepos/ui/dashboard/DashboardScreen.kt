@@ -47,15 +47,21 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.DayRevenueRow
 import com.louay.storepos.data.local.DebtorRow
 import com.louay.storepos.data.local.PeriodFigures
+import com.louay.storepos.data.local.PurchasePeriodFigures
 import com.louay.storepos.data.local.TopProductRow
 import com.louay.storepos.data.repo.LowStockEntry
+import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.repo.computeLowStockEntries
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.People
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.ShimmerBox
+import com.louay.storepos.ui.components.StatCard
+import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.AccentRed
@@ -94,7 +100,8 @@ class DashboardViewModel(
     storeRepository: StoreRepository,
     salesRepository: SalesRepository,
     sessionRepository: SessionRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    purchaseRepository: PurchaseRepository
 ) : ViewModel() {
 
     // ---- Period boundaries: local day / ISO week (Monday) / calendar month.
@@ -160,6 +167,18 @@ class DashboardViewModel(
         salesRepository.observePeriodFigures(monthBounds.from, monthBounds.to)
     ) { today, week, month -> listOf(today, week, month) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // ---- Buying side (v1.2-dev.4): what the shop owes its suppliers, and
+    // today's purchasing volume — the payables half of the hero row. ----
+    /** Σ outstanding supplier balances (one SQL aggregate in the DAO). */
+    val supplierPayables: StateFlow<Double> = purchaseRepository.observeSupplierBalances()
+        .map { rows -> rows.sumOf { it.balance } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    /** Today's purchase count + total (DB v6 period aggregate). */
+    val todayPurchases: StateFlow<PurchasePeriodFigures?> =
+        purchaseRepository.observePurchasePeriodFigures(todayBounds.from, todayBounds.to)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** The period the owner is currently studying (drives both money cards). */
     val period = MutableStateFlow(StudyPeriod.TODAY)
@@ -245,7 +264,8 @@ fun DashboardScreen(
                 container.storeRepository,
                 container.salesRepository,
                 container.sessionRepository,
-                container.settingsRepository
+                container.settingsRepository,
+                container.purchaseRepository
             )
         }
     })
@@ -256,6 +276,8 @@ fun DashboardScreen(
     val topProducts by viewModel.topProducts.collectAsStateWithLifecycle()
     val topDebtors by viewModel.topDebtors.collectAsStateWithLifecycle()
     val weekBars by viewModel.weekBars.collectAsStateWithLifecycle()
+    val supplierPayables by viewModel.supplierPayables.collectAsStateWithLifecycle()
+    val todayPurchases by viewModel.todayPurchases.collectAsStateWithLifecycle()
     val inventoryCost by viewModel.inventoryCostValue.collectAsStateWithLifecycle()
     val inventorySale by viewModel.inventorySaleValue.collectAsStateWithLifecycle()
     val lowStockEntries by viewModel.lowStockEntries.collectAsStateWithLifecycle()
@@ -290,6 +312,102 @@ fun DashboardScreen(
             phone = session?.ownerPhone ?: "",
             glass = glass
         )
+
+        // ---------------- Hero KPI card (v1.2-dev.4 overhaul) ----------------
+        // ONE hero, per the overhaul spec: TODAY's sales as the dominant
+        // number (28–32sp ramp) on the identity gradient, with estimated
+        // profit + invoice count as its two supporting figures. Always
+        // TODAY — the period selector below studies other windows.
+        val todayFigures = figures?.getOrNull(StudyPeriod.TODAY.ordinal)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(primaryGradient())
+                .padding(20.dp)
+        ) {
+            if (todayFigures == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(72.dp))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "مبيعات اليوم",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                    Text(
+                        "${Numbers.money(todayFigures.revenue)} ل.س",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "الربح التقديري اليوم",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                            Text(
+                                "${Numbers.money(todayFigures.estimatedProfit)} ل.س",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "فواتير اليوم",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                            Text(
+                                Numbers.int(todayFigures.invoiceCount),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "مشتريات اليوم",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.8f)
+                            )
+                            Text(
+                                "${Numbers.money(todayPurchases?.purchasesTotal ?: 0.0)} ل.س",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // -------- Receivables / payables row (v1.2-dev.4) --------
+        // The two debt directions side by side: what customers owe the shop
+        // (shared-ledger positive side) vs what the shop owes its suppliers
+        // (Σ purchase remaining). StatCard is the shared stat treatment.
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatCard(
+                title = "ديون لي — على الزبائن",
+                value = "${Numbers.money(stats?.outstandingDebts ?: 0.0)} ل.س",
+                icon = Icons.Filled.People,
+                chipColor = AccentRed,
+                modifier = Modifier.weight(1f)
+            )
+            StatCard(
+                title = "ديون عليّ — للمورّدين",
+                value = "${Numbers.money(supplierPayables)} ل.س",
+                icon = Icons.Filled.LocalShipping,
+                chipColor = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         // One period selector drives the whole money study below.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

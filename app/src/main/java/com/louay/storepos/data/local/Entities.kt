@@ -29,6 +29,20 @@ object PaymentModes {
 }
 
 /**
+ * Invoice currency codes (DB v7, app v1.2-dev.3). SYP (old lira) is the
+ * canonical accounting currency — every total/paid/remaining in the DB is
+ * SYP regardless of this code; USD only marks that the invoice was ISSUED
+ * in dollars, with the captured rates + its USD total snapshotted on the
+ * invoice itself (see [InvoiceEntity.rateSellOld]). Mirrors the constants
+ * in util.Currency (kept string-identical; the data layer does not depend
+ * on the util layer for its stored values).
+ */
+object Currencies {
+    const val SYP = "SYP"
+    const val USD = "USD"
+}
+
+/**
  * Owner-defined product category (v1.6, DB v3 — table #10). Deleting a category
  * only detaches its products (their categoryId is nulled); it never deletes a product.
  * No FK is declared on products.categoryId — the v3 migration SQL is the contract,
@@ -130,8 +144,24 @@ data class InvoiceEntity(
     val paid: Double,
     val remaining: Double,
     val paymentMode: String,
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Issue currency (DB v7): [Currencies.SYP] for every pre-dev.3 invoice
+     * and every lira sale; [Currencies.USD] when the sale was rung up in
+     * dollars. [total]/[paid]/[remaining] stay SYP-canonical in BOTH cases
+     * — the fields below are the frozen display/entry snapshot only.
+     */
+    @ColumnInfo(defaultValue = "SYP") val currency: String = Currencies.SYP,
+    /** Captured SELL-old rate (SYP per $1) at issue time; null on SYP invoices. */
+    val rateSellOld: Double? = null,
+    /** Captured BUY-old rate at issue time; null on SYP invoices. */
+    val rateBuyOld: Double? = null,
+    /** The invoice total in its issue currency (USD, cents-rounded); null on SYP invoices. */
+    val totalCurrency: Double? = null
+) {
+    /** True when this invoice was issued in USD (its SYP figures stay canonical). */
+    val isUsd: Boolean get() = currency == Currencies.USD
+}
 
 @Entity(
     tableName = "invoice_items",
@@ -182,8 +212,24 @@ data class PurchaseInvoiceEntity(
     val paid: Double,
     val remaining: Double,
     val paymentMode: String,
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Issue currency (DB v7), the exact mirror of [InvoiceEntity.currency]:
+     * [total]/[paid]/[remaining] stay SYP-canonical; a USD purchase carries
+     * the captured rates + its USD total as a frozen snapshot. Item unit
+     * costs are stored SYP too (entered in USD × the captured buy rate).
+     */
+    @ColumnInfo(defaultValue = "SYP") val currency: String = Currencies.SYP,
+    /** Captured SELL-old rate (SYP per $1) at purchase time; null on SYP purchases. */
+    val rateSellOld: Double? = null,
+    /** Captured BUY-old rate at purchase time — the rate USD costs were converted at. */
+    val rateBuyOld: Double? = null,
+    /** The purchase total in its issue currency (USD, cents-rounded); null on SYP purchases. */
+    val totalCurrency: Double? = null
+) {
+    /** True when this purchase was issued in USD (its SYP figures stay canonical). */
+    val isUsd: Boolean get() = currency == Currencies.USD
+}
 
 /**
  * One line of a purchase invoice (DB v6 — table #15), mirroring

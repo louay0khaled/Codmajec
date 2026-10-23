@@ -1,0 +1,683 @@
+package com.louay.storepos.ui.purchases
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.Currencies
+import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.ProductVariantEntity
+import com.louay.storepos.data.local.ProductWithStock
+import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.data.local.Units
+import com.louay.storepos.data.repo.PurchaseLine
+import com.louay.storepos.ui.components.BarcodeScannerDialog
+import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.RateQuote
+import com.louay.storepos.util.SoundEvent
+import kotlinx.coroutines.launch
+
+/** One editable purchase line on the create form (costs are ENTRY-currency text). */
+private data class DraftLine(
+    val key: Long,
+    val productId: Long,
+    val variantId: Long?,
+    val productName: String,
+    val variantName: String?,
+    val unit: String,
+    val qtyText: String,
+    val costText: String
+) {
+    val displayName: String
+        get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
+    val quantity: Double get() = Numbers.parseDecimal(qtyText)
+    val unitCost: Double get() = Numbers.parseDecimal(costText)
+    val lineTotal: Double get() = quantity * unitCost
+}
+
+/**
+ * New purchase invoice (v1.2-dev.4): supplier + restock lines + payment,
+ * mirroring the sales checkout sheet's discipline. The repository's
+ * contract does the rest atomically (supplier resolution, stock-in,
+ * last-cost update, PUR serial).
+ *
+ * Currency (dev.3 contract): while the entry currency is $, line costs
+ * arrive at the repository ENTERED IN USD and are stored as SYP × the
+ * captured BUY rate; [paid] must reach it in SYP, so a USD paid entry is
+ * converted here at the same captured buy rate. Switching the entry
+ * currency CLEARS every typed cost and the paid amount — figures are
+ * never converted silently behind the owner's back (the POS rule).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PurchaseCreateScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onCreated: (Long) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sounds = container.soundManager
+
+    val products by container.storeRepository.observeProductsWithStock()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val variants by container.storeRepository.observeAllVariants()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val suppliers by container.purchaseRepository.observeSuppliers()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    // Effective quote exists ONLY with the master switch on AND a fetched
+    // rate — the same single gate as the POS (dev.3).
+    val usdEnabled by container.settingsRepository.usdEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val lastRateQuote by container.settingsRepository.lastRateQuote
+        .collectAsStateWithLifecycle(initialValue = null)
+    val rateQuote: RateQuote? = if (usdEnabled) lastRateQuote else null
+
+    var entryCurrency by remember { mutableStateOf(Currencies.SYP) }
+    LaunchedEffect(rateQuote) {
+        if (rateQuote == null && entryCurrency != Currencies.SYP) {
+            entryCurrency = Currencies.SYP
+        }
+    }
+    val inUsd = entryCurrency == Currencies.USD && rateQuote != null
+    val buyRate = rateQuote?.buyOld
+
+    // ---- Supplier state ----
+    var selectedSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
+    var supplierQuery by remember { mutableStateOf("") }
+    var newSupplierName by remember { mutableStateOf("") }
+    var newSupplierPhone by remember { mutableStateOf("") }
+
+    // ---- Lines state ----
+    val lines = remember { mutableStateListOf<DraftLine>() }
+    var nextKey by remember { mutableStateOf(1L) }
+    var productQuery by remember { mutableStateOf("") }
+    var pickerProduct by remember { mutableStateOf<ProductWithStock?>(null) }
+    var showScanner by remember { mutableStateOf(false) }
+
+    // ---- Payment state ----
+    var paymentMode by remember { mutableStateOf(PaymentModes.FULL) }
+    var paidText by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val total = lines.sumOf { it.lineTotal }
+    val variantsByProduct = remember(variants) { variants.groupBy { it.productId } }
+
+    fun stepFor(unit: String): Double = if (unit == Units.KILO) 0.5 else 1.0
+
+    /** Entry-currency text for a product's current SYP purchase price (prefill). */
+    fun costPrefill(sypPrice: Double): String =
+        if (inUsd && buyRate != null && buyRate > 0.0) {
+            Numbers.editable(Currency.roundUsd(sypPrice / buyRate))
+        } else {
+            Numbers.editable(sypPrice)
+        }
+
+    fun addLine(product: ProductWithStock, variant: ProductVariantEntity?) {
+        val existingIndex = lines.indexOfFirst {
+            it.productId == product.id && it.variantId == variant?.id
+        }
+        if (existingIndex >= 0) {
+            val existing = lines[existingIndex]
+            val bumped = existing.quantity + stepFor(product.unit)
+            lines[existingIndex] = existing.copy(qtyText = Numbers.editable(bumped))
+        } else {
+            val sypCost = variant?.effectivePurchasePrice(product.purchasePrice)
+                ?: product.purchasePrice
+            lines += DraftLine(
+                key = nextKey++,
+                productId = product.id,
+                variantId = variant?.id,
+                productName = product.name,
+                variantName = variant?.name,
+                unit = product.unit,
+                qtyText = Numbers.editable(stepFor(product.unit)),
+                costText = costPrefill(sypCost)
+            )
+        }
+        sounds.play(SoundEvent.ADD_TO_CART)
+        error = null
+    }
+
+    fun onScanned(code: String) {
+        // Resolution order mirrors the POS: a VARIANT barcode first, then the product's.
+        val variant = variants.firstOrNull { it.barcode != null && it.barcode == code }
+        if (variant != null) {
+            val product = products.firstOrNull { it.id == variant.productId }
+            if (product != null) {
+                addLine(product, variant)
+                return
+            }
+        }
+        val product = products.firstOrNull { it.barcode != null && it.barcode == code }
+        if (product == null) {
+            Toast.makeText(context, "منتج غير معروف: $code", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (product.hasVariants) {
+            pickerProduct = product
+            showScanner = false
+            return
+        }
+        addLine(product, null)
+    }
+
+    val productResults = remember(products, productQuery) {
+        if (productQuery.isBlank()) emptyList()
+        else products.filter {
+            it.name.contains(productQuery.trim(), ignoreCase = true) ||
+                (it.barcode != null && it.barcode == productQuery.trim())
+        }.take(8)
+    }
+    val supplierResults = remember(suppliers, supplierQuery) {
+        if (supplierQuery.isBlank()) suppliers.take(5)
+        else suppliers.filter {
+            it.name.contains(supplierQuery.trim(), ignoreCase = true) ||
+                it.phone.contains(supplierQuery.trim())
+        }.take(5)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
+            }
+            Text("فاتورة شراء جديدة", style = MaterialTheme.typography.titleLarge)
+        }
+
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            // ---------- Currency toggle (exists only with a saved quote) ----------
+            if (rateQuote != null) {
+                val currencies = listOf(Currencies.SYP to "ل.س", Currencies.USD to "$ دولار")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    currencies.forEachIndexed { index, (code, label) ->
+                        SegmentedButton(
+                            selected = entryCurrency == code,
+                            onClick = {
+                                if (entryCurrency != code) {
+                                    entryCurrency = code
+                                    // Never convert typed figures silently:
+                                    // costs + paid restart in the new currency.
+                                    for (i in lines.indices) {
+                                        lines[i] = lines[i].copy(costText = "")
+                                    }
+                                    paidText = ""
+                                }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index, count = currencies.size
+                            )
+                        ) { Text(label) }
+                    }
+                }
+                if (inUsd) {
+                    Text(
+                        "سعر الصرف (شراء): ${Numbers.money(buyRate ?: 0.0)} ل.س/$ — " +
+                            "أدخل أسعار الشراء بالدولار وستُخزّن بالليرة بهذا السعر.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ---------- Supplier ----------
+            SectionHeader("المورّد")
+            val supplier = selectedSupplier
+            if (supplier != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "${supplier.name} — ${supplier.phone}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { selectedSupplier = null },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "إزالة المورّد")
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = supplierQuery,
+                    onValueChange = { supplierQuery = it },
+                    placeholder = { Text("ابحث عن مورّد مسجل…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (supplierResults.isNotEmpty()) {
+                    Column {
+                        supplierResults.forEach { result ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedSupplier = result
+                                        supplierQuery = ""
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(result.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        result.phone,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.Filled.LocalShipping, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "أو مورّد جديد يُسجَّل مع الفاتورة:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PremiumTextField(
+                    value = newSupplierName,
+                    onValueChange = { newSupplierName = it },
+                    label = "اسم المورّد الجديد"
+                )
+                PremiumTextField(
+                    value = newSupplierPhone,
+                    onValueChange = { newSupplierPhone = Numbers.sanitizePhone(it) },
+                    label = "هاتف المورّد الجديد",
+                    keyboardType = KeyboardType.Phone
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            // ---------- Product picker ----------
+            SectionHeader("أصناف الشراء")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = productQuery,
+                    onValueChange = { productQuery = it },
+                    placeholder = { Text("ابحث عن منتج للإضافة…") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { showScanner = true }) {
+                    Icon(Icons.Filled.QrCodeScanner, contentDescription = "مسح باركود")
+                }
+            }
+            if (productResults.isNotEmpty()) {
+                Column {
+                    productResults.forEach { product ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (product.hasVariants) pickerProduct = product
+                                    else addLine(product, null)
+                                    productQuery = ""
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(product.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "المخزون الحالي: ${Numbers.qty(product.quantity)} ${product.unit} • " +
+                                        "آخر شراء: ${Numbers.money(product.purchasePrice)} ل.س",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                Icons.Filled.ShoppingCart, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---------- Lines ----------
+            if (lines.isEmpty()) {
+                Text(
+                    "لا أصناف بعد — ابحث عن منتج أو امسح باركوده لإضافته.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                lines.forEachIndexed { index, line ->
+                    PremiumCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    line.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { lines.removeAt(index) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete, contentDescription = "حذف الصنف",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                PremiumTextField(
+                                    value = line.qtyText,
+                                    onValueChange = { value ->
+                                        lines[index] = line.copy(
+                                            qtyText = Numbers.sanitizeDecimal(value)
+                                        )
+                                        error = null
+                                    },
+                                    label = "الكمية (${line.unit})",
+                                    keyboardType = KeyboardType.Decimal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PremiumTextField(
+                                    value = line.costText,
+                                    onValueChange = { value ->
+                                        lines[index] = line.copy(
+                                            costText = Numbers.sanitizeDecimal(value)
+                                        )
+                                        error = null
+                                    },
+                                    label = if (inUsd) "سعر الشراء ($)" else "سعر الشراء (ل.س)",
+                                    keyboardType = KeyboardType.Decimal,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Text(
+                                "مجموع الصنف: " + (
+                                    if (inUsd) Currency.moneyUsd(line.lineTotal)
+                                    else Numbers.money(line.lineTotal) + " ل.س"
+                                    ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            // ---------- Payment ----------
+            SectionHeader("الدفع")
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("إجمالي الشراء", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    if (inUsd) Currency.moneyUsd(total) else Numbers.money(total) + " ل.س",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (inUsd) {
+                Text(
+                    "المعادل بالليرة: ${Numbers.money(total * (buyRate ?: 0.0))} ل.س",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val modes = listOf(
+                PaymentModes.FULL to "كامل",
+                PaymentModes.PARTIAL to "جزئي",
+                PaymentModes.CREDIT to "آجل"
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                modes.forEachIndexed { index, (mode, label) ->
+                    SegmentedButton(
+                        selected = paymentMode == mode,
+                        onClick = { paymentMode = mode; error = null },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size)
+                    ) { Text(label) }
+                }
+            }
+            if (paymentMode == PaymentModes.PARTIAL) {
+                PremiumTextField(
+                    value = paidText,
+                    onValueChange = { paidText = Numbers.sanitizeDecimal(it); error = null },
+                    label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (ل.س)",
+                    keyboardType = KeyboardType.Decimal
+                )
+            }
+            if (paymentMode != PaymentModes.FULL) {
+                val remainingEntry = when (paymentMode) {
+                    PaymentModes.PARTIAL -> (total - Numbers.parseDecimal(paidText)).coerceAtLeast(0.0)
+                    else -> total
+                }
+                Text(
+                    "سيبقى للمورّد: " + (
+                        if (inUsd) Currency.moneyUsd(remainingEntry)
+                        else Numbers.money(remainingEntry) + " ل.س"
+                        ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            GradientButton(
+                text = "تأكيد الشراء وترحيل المخزون",
+                icon = Icons.Filled.LocalShipping,
+                enabled = !busy && lines.isNotEmpty(),
+                onClick = {
+                    // Validation happens in the ENTRY currency; the single
+                    // conversion to canonical SYP happens here (paid) and
+                    // in the repository (line costs), per the dev.3 contract.
+                    val paidEntry = when (paymentMode) {
+                        PaymentModes.FULL -> total
+                        PaymentModes.PARTIAL -> Numbers.parseDecimal(paidText)
+                        else -> 0.0
+                    }
+                    val hasSupplierIdentity = selectedSupplier != null || newSupplierName.isNotBlank()
+                    error = when {
+                        lines.isEmpty() -> "أضف صنفًا واحدًا على الأقل"
+                        lines.any { it.quantity <= 0.0 } -> "كمية كل صنف يجب أن تكون أكبر من صفر"
+                        lines.any { it.costText.isBlank() } -> "أدخل سعر شراء كل صنف"
+                        paymentMode == PaymentModes.PARTIAL &&
+                            (paidEntry <= 0.0 || paidEntry >= total) ->
+                            "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
+                        paymentMode != PaymentModes.FULL && !hasSupplierIdentity ->
+                            "اختر مورّدًا أو اكتب اسمه — المبلغ المتبقي يحتاج مورّدًا مسجلًا عليه"
+                        else -> null
+                    }
+                    if (error == null) {
+                        busy = true
+                        val paidSyp = when (paymentMode) {
+                            PaymentModes.FULL -> 0.0 // repository forces FULL = total itself
+                            PaymentModes.PARTIAL ->
+                                if (inUsd) Currency.usdToSyp(paidEntry, buyRate ?: 1.0) else paidEntry
+                            else -> 0.0
+                        }
+                        scope.launch {
+                            runCatching {
+                                container.purchaseRepository.createPurchase(
+                                    supplierId = selectedSupplier?.id,
+                                    supplierName = selectedSupplier?.name ?: newSupplierName,
+                                    supplierPhone = selectedSupplier?.phone ?: newSupplierPhone,
+                                    lines = lines.map { line ->
+                                        PurchaseLine(
+                                            productId = line.productId,
+                                            productName = line.productName,
+                                            unit = line.unit,
+                                            unitCost = line.unitCost,
+                                            quantity = line.quantity,
+                                            variantId = line.variantId,
+                                            variantName = line.variantName
+                                        )
+                                    },
+                                    paid = paidSyp,
+                                    paymentMode = paymentMode,
+                                    currency = if (inUsd) Currencies.USD else Currencies.SYP,
+                                    rateBuyOld = if (inUsd) buyRate else null,
+                                    rateSellOld = if (inUsd) rateQuote?.sellOld else null
+                                )
+                            }.onSuccess { purchaseId ->
+                                busy = false
+                                sounds.play(SoundEvent.SALE_COMPLETE)
+                                onCreated(purchaseId)
+                            }.onFailure { e ->
+                                busy = false
+                                sounds.play(SoundEvent.ERROR)
+                                error = "فشل تسجيل الشراء: ${e.message}"
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(Spacing.lg))
+        }
+    }
+
+    // Variant chooser for a variant-managed product (mirrors the POS picker).
+    pickerProduct?.let { product ->
+        val productVariants = variantsByProduct[product.id].orEmpty()
+        AlertDialog(
+            onDismissRequest = { pickerProduct = null },
+            title = { Text(product.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "اختر المتغير الذي اشتريته:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    productVariants.forEach { variant ->
+                        TextButton(
+                            onClick = {
+                                addLine(product, variant)
+                                pickerProduct = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "${variant.name} — مخزونه ${Numbers.qty(variant.quantity)}",
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickerProduct = null }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showScanner) {
+        BarcodeScannerDialog(
+            continuous = false,
+            onCode = { code ->
+                showScanner = false
+                onScanned(code)
+            },
+            onDismiss = { showScanner = false }
+        )
+    }
+}

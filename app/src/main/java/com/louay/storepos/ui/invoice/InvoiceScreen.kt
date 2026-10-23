@@ -254,6 +254,42 @@ fun InvoiceScreen(
                             else MaterialTheme.colorScheme.onSurface
                         )
                     }
+                    // v1.2-dev.3 — currency block, USD-issued invoices ONLY:
+                    // the frozen USD total + its SYP equivalent (the canonical
+                    // total above) + the rate captured at issue time. Figures
+                    // derive from the invoice's own snapshot — later rates
+                    // never rewrite this invoice. SYP invoices: nothing added.
+                    if (invoice.isUsd) {
+                        Spacer(Modifier.height(6.dp))
+                        val capturedRate = invoice.rateSellOld
+                        val usdTotal = invoice.totalCurrency
+                            ?: com.louay.storepos.util.Currency.sypToUsd(invoice.total, capturedRate)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("الإجمالي بالدولار", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                usdTotal?.let { com.louay.storepos.util.Currency.moneyUsd(it) } ?: "—",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("المدفوع بالدولار", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                com.louay.storepos.util.Currency.sypToUsd(invoice.paid, capturedRate)
+                                    ?.let { com.louay.storepos.util.Currency.moneyUsd(it) } ?: "—",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        if (capturedRate != null) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("سعر الصرف عند البيع (مبيع)", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    Numbers.money(capturedRate) + " ل.س/$",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

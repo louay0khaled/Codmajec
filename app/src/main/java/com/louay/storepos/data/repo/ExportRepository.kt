@@ -219,7 +219,13 @@ class ExportRepository(
 
         val salesSheet = XlsxSheet(
             name = "المبيعات",
-            headers = listOf("الرقم", "التاريخ", "الزبون", "الإجمالي", "المدفوع", "المتبقي", "طريقة الدفع"),
+            // v1.2-dev.3: three currency columns appended additively — the
+            // pre-dev.3 columns keep their order and meaning; a SYP invoice
+            // shows its own total as the currency total and «—» for the rate.
+            headers = listOf(
+                "الرقم", "التاريخ", "الزبون", "الإجمالي", "المدفوع", "المتبقي", "طريقة الدفع",
+                "عملة الفاتورة", "الإجمالي بعملة الفاتورة", "سعر الصرف الملتقط (مبيع)"
+            ),
             rows = invoices.map { invoice ->
                 listOf(
                     XlsxCell.Text(invoice.serial),
@@ -228,10 +234,17 @@ class ExportRepository(
                     XlsxCell.Num(invoice.total, XlsxNumFormat.MONEY),
                     XlsxCell.Num(invoice.paid, XlsxNumFormat.MONEY),
                     XlsxCell.Num(remainingByInvoice[invoice.id] ?: invoice.remaining, XlsxNumFormat.MONEY),
-                    XlsxCell.Text(PaymentModes.label(invoice.paymentMode))
+                    XlsxCell.Text(PaymentModes.label(invoice.paymentMode)),
+                    XlsxCell.Text(invoice.currency),
+                    XlsxCell.Num(invoice.totalCurrency ?: invoice.total, XlsxNumFormat.MONEY),
+                    if (invoice.rateSellOld != null) {
+                        XlsxCell.Num(invoice.rateSellOld, XlsxNumFormat.MONEY)
+                    } else {
+                        XlsxCell.Text("—")
+                    }
                 )
             },
-            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 16.0)
+            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 16.0, 14.0, 20.0, 22.0)
         )
         val itemsSheet = XlsxSheet(
             name = "بنود المبيعات",
@@ -274,13 +287,76 @@ class ExportRepository(
         )
     }
 
+    /** المشتريات: purchase register + purchase line-items register (v1.2-dev.4). */
+    suspend fun exportPurchases(): ExportedFile = withContext(Dispatchers.IO) {
+        writeAndMirror("purchases_${Numbers.todayFileStamp()}.xlsx", purchasesSheets())
+    }
+
+    /**
+     * Sheet builder for المشتريات: invoice register + line-items register,
+     * mirroring the sales sheets. The stored per-invoice remaining IS the
+     * supplier balance truth on the buying side (no shared ledger there),
+     * and the currency columns are appended additively exactly like sales
+     * (issue currency, its total, and the captured BUY rate — the rate the
+     * USD costs were converted at).
+     */
+    private suspend fun purchasesSheets(): List<XlsxSheet> {
+        val purchases = db.purchaseDao().getAllOnce()
+        val items = db.purchaseItemDao().getAllOnce()
+        val serialById = purchases.associate { it.id to it.serial }
+
+        val purchasesSheet = XlsxSheet(
+            name = "المشتريات",
+            headers = listOf(
+                "الرقم", "التاريخ", "المورّد", "الإجمالي", "المدفوع", "المتبقي للمورّد", "طريقة الدفع",
+                "عملة الفاتورة", "الإجمالي بعملة الفاتورة", "سعر الصرف الملتقط (شراء)"
+            ),
+            rows = purchases.map { purchase ->
+                listOf(
+                    XlsxCell.Text(purchase.serial),
+                    XlsxCell.Text(Numbers.formatDateTime(purchase.createdAt)),
+                    XlsxCell.Text(purchase.supplierName),
+                    XlsxCell.Num(purchase.total, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(purchase.paid, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(purchase.remaining, XlsxNumFormat.MONEY),
+                    XlsxCell.Text(PaymentModes.label(purchase.paymentMode)),
+                    XlsxCell.Text(purchase.currency),
+                    XlsxCell.Num(purchase.totalCurrency ?: purchase.total, XlsxNumFormat.MONEY),
+                    if (purchase.rateBuyOld != null) {
+                        XlsxCell.Num(purchase.rateBuyOld, XlsxNumFormat.MONEY)
+                    } else {
+                        XlsxCell.Text("—")
+                    }
+                )
+            },
+            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 17.0, 16.0, 14.0, 20.0, 22.0)
+        )
+        val itemsSheet = XlsxSheet(
+            name = "بنود المشتريات",
+            headers = listOf("الفاتورة", "المنتج", "الوحدة", "الكمية", "سعر الشراء", "المجموع"),
+            rows = items.map { item ->
+                listOf(
+                    XlsxCell.Text(serialById[item.invoiceId] ?: "—"),
+                    XlsxCell.Text(item.displayName),
+                    XlsxCell.Text(item.unit),
+                    XlsxCell.Num(item.quantity, XlsxNumFormat.QTY),
+                    XlsxCell.Num(item.unitCost, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(item.lineTotal, XlsxNumFormat.MONEY)
+                )
+            },
+            columnWidths = listOf(16.0, 32.0, 12.0, 12.0, 15.0, 15.0)
+        )
+        return listOf(purchasesSheet, itemsSheet)
+    }
+
     /**
      * التصدير الشامل: ONE workbook with every section — a «ملخص» headline sheet first,
-     * then المخزون, الزبائن/المدفوعات/الديون and المبيعات/بنود المبيعات (the same sheet
-     * builders the per-section exports use).
+     * then المخزون, الزبائن/المدفوعات/الديون, المبيعات/بنود المبيعات and (v1.2-dev.4)
+     * المشتريات/بنود المشتريات (the same sheet builders the per-section exports use).
      */
     suspend fun exportAll(): ExportedFile = withContext(Dispatchers.IO) {
-        val sheets = summarySheets() + inventorySheets() + customersSheets() + salesSheets()
+        val sheets = summarySheets() + inventorySheets() + customersSheets() + salesSheets() +
+            purchasesSheets()
         writeAndMirror("storepos_all_${Numbers.todayFileStamp()}.xlsx", sheets)
     }
 
@@ -344,6 +420,20 @@ class ExportRepository(
         if (customerCredits > 0.0) {
             summaryRows += row("أرصدة دائنة للزبائن (ل.س)", XlsxCell.Num(customerCredits, XlsxNumFormat.MONEY))
         }
+        // v1.2-dev.4 (additive rows, appended last): the buying side's
+        // headline figures — purchase count, total bought in, and what the
+        // shop still owes its suppliers (Σ stored per-invoice remaining,
+        // the buying side's balance truth).
+        val purchases = db.purchaseDao().getAllOnce()
+        summaryRows += row("عدد فواتير الشراء", XlsxCell.Num(purchases.size.toDouble()))
+        summaryRows += row(
+            "إجمالي المشتريات (ل.س)",
+            XlsxCell.Num(purchases.sumOf { it.total }, XlsxNumFormat.MONEY)
+        )
+        summaryRows += row(
+            "المستحق الحالي للمورّدين (ل.س)",
+            XlsxCell.Num(purchases.sumOf { it.remaining }, XlsxNumFormat.MONEY)
+        )
         val sheet = XlsxSheet(
             name = "ملخص",
             headers = listOf("البند", "القيمة"),

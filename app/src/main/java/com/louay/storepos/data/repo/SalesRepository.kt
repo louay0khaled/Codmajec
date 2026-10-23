@@ -2,6 +2,7 @@ package com.louay.storepos.data.repo
 
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.Currencies
 import com.louay.storepos.data.local.CustomerBalanceRow
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.DayRevenueRow
@@ -281,6 +282,12 @@ class SalesRepository(
      * Quantities are re-validated inside the transaction against sold − already
      * returned, so two partial returns can never over-return a line.
      * Returns the new returns-row id.
+     *
+     * Currency note (v1.2-dev.3): returns stay SYP-canonical even against
+     * a USD-issued invoice — refund values derive from the invoice's own
+     * SYP line snapshots and settle through the SYP ledger, with NO FX
+     * re-conversion at return time (the captured invoice rate is a display
+     * snapshot, never a re-pricing source).
      */
     suspend fun processReturn(
         invoiceId: Long,
@@ -429,13 +436,34 @@ class SalesRepository(
      * its items, the payment (when any money was paid) and the debt record (when a remainder exists).
      * Walk-in customers (customer == null) must pay in full — enforced by the UI.
      * Returns the new invoice id.
+     *
+     * Dual currency (v1.2-dev.3): [paidInput] is ALWAYS SYP — the POS
+     * converts a USD-typed payment at the captured rate before calling.
+     * When [currency] is [Currencies.USD], the caller must also pass the
+     * captured [rateSellOld]/[rateBuyOld] snapshot and [totalCurrency]
+     * (the cart total in USD, cents-rounded); they are frozen onto the
+     * invoice and never re-derived. total/paid/remaining, the payment row
+     * and the debt row stay SYP-canonical exactly as for a lira sale, so
+     * the shared customer ledger needs no currency awareness at all.
      */
     suspend fun checkout(
         lines: List<CartLine>,
         customer: CustomerEntity?,
         paymentMode: String,
-        paidInput: Double
+        paidInput: Double,
+        currency: String = Currencies.SYP,
+        rateSellOld: Double? = null,
+        rateBuyOld: Double? = null,
+        totalCurrency: Double? = null
     ): Long {
+        if (currency == Currencies.USD) {
+            require(rateSellOld != null && rateSellOld > 0.0) {
+                "بيع بالدولار يتطلب سعر صرف مبيع ملتقطًا"
+            }
+            require(totalCurrency != null && totalCurrency > 0.0) {
+                "بيع بالدولار يتطلب إجمالي الفاتورة بالدولار"
+            }
+        }
         require(lines.isNotEmpty()) { "السلة فارغة" }
         return db.withTransaction {
             // 1) verify stock for every stock pool before changing anything.
@@ -479,7 +507,13 @@ class SalesRepository(
                     paid = paid,
                     remaining = remaining,
                     paymentMode = paymentMode,
-                    createdAt = now
+                    createdAt = now,
+                    // v1.2-dev.3: the frozen currency snapshot (all four
+                    // stay at their SYP defaults for a lira sale).
+                    currency = currency,
+                    rateSellOld = rateSellOld,
+                    rateBuyOld = rateBuyOld,
+                    totalCurrency = totalCurrency
                 )
             )
             itemDao.insertAll(

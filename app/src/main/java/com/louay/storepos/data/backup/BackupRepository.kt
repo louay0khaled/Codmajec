@@ -137,6 +137,13 @@ class BackupRepository(
                     put("customerName", inv.customerName); put("customerPhone", inv.customerPhone)
                     put("total", inv.total); put("paid", inv.paid); put("remaining", inv.remaining)
                     put("paymentMode", inv.paymentMode); put("createdAt", inv.createdAt)
+                    // DB v7 (app v1.2-dev.3): the frozen currency snapshot.
+                    // Additive fields — older readers ignore them, and
+                    // restores of older backups default to SYP on the way in.
+                    put("currency", inv.currency)
+                    put("rateSellOld", inv.rateSellOld ?: JSONObject.NULL)
+                    put("rateBuyOld", inv.rateBuyOld ?: JSONObject.NULL)
+                    put("totalCurrency", inv.totalCurrency ?: JSONObject.NULL)
                 })
             }
         })
@@ -162,6 +169,12 @@ class BackupRepository(
                     put("supplierName", pur.supplierName); put("supplierPhone", pur.supplierPhone)
                     put("total", pur.total); put("paid", pur.paid); put("remaining", pur.remaining)
                     put("paymentMode", pur.paymentMode); put("createdAt", pur.createdAt)
+                    // DB v7 (app v1.2-dev.3): frozen currency snapshot,
+                    // additive exactly like the sales side above.
+                    put("currency", pur.currency)
+                    put("rateSellOld", pur.rateSellOld ?: JSONObject.NULL)
+                    put("rateBuyOld", pur.rateBuyOld ?: JSONObject.NULL)
+                    put("totalCurrency", pur.totalCurrency ?: JSONObject.NULL)
                 })
             }
         })
@@ -423,7 +436,18 @@ class BackupRepository(
                         paid = o.getDouble("paid"),
                         remaining = o.getDouble("remaining"),
                         paymentMode = o.getString("paymentMode"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        // Backups from app < dev.3 have no currency keys — restore as SYP.
+                        currency = o.optString("currency", "SYP").ifBlank { "SYP" },
+                        rateSellOld = if (o.has("rateSellOld") && !o.isNull("rateSellOld")) {
+                            o.getDouble("rateSellOld")
+                        } else null,
+                        rateBuyOld = if (o.has("rateBuyOld") && !o.isNull("rateBuyOld")) {
+                            o.getDouble("rateBuyOld")
+                        } else null,
+                        totalCurrency = if (o.has("totalCurrency") && !o.isNull("totalCurrency")) {
+                            o.getDouble("totalCurrency")
+                        } else null
                     )
                 }
                 if (invoices.isNotEmpty()) db.invoiceDao().insertAll(invoices)
@@ -468,7 +492,18 @@ class BackupRepository(
                         paid = o.getDouble("paid"),
                         remaining = o.getDouble("remaining"),
                         paymentMode = o.getString("paymentMode"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        // Backups from app < dev.3 have no currency keys — restore as SYP.
+                        currency = o.optString("currency", "SYP").ifBlank { "SYP" },
+                        rateSellOld = if (o.has("rateSellOld") && !o.isNull("rateSellOld")) {
+                            o.getDouble("rateSellOld")
+                        } else null,
+                        rateBuyOld = if (o.has("rateBuyOld") && !o.isNull("rateBuyOld")) {
+                            o.getDouble("rateBuyOld")
+                        } else null,
+                        totalCurrency = if (o.has("totalCurrency") && !o.isNull("totalCurrency")) {
+                            o.getDouble("totalCurrency")
+                        } else null
                     )
                 }
                 if (purchases.isNotEmpty()) db.purchaseDao().insertAll(purchases)

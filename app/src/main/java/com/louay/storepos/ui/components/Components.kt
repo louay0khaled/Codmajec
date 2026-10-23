@@ -108,6 +108,68 @@ fun PremiumCard(
 }
 
 /**
+ * Spacing scale (v1.2-dev.4 UI overhaul): the ONLY spacing values screens
+ * should use — a strict 8pt grid with a 4dp half-step. The overhaul's core
+ * diagnosis was composition, not color: identical rhythm everywhere is
+ * what makes the app read as one designed product instead of assembled
+ * screens. New screens (purchases) are built on these tokens from birth;
+ * existing screens adopt them as they are touched.
+ */
+object Spacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 16.dp
+    val lg = 24.dp
+    val xl = 32.dp
+}
+
+/**
+ * Section title (v1.2-dev.4): ONE treatment for every screen's group
+ * headings — titleLarge (20sp per the type ramp), bold, onSurface. Screens
+ * must not invent local title styles anymore.
+ */
+@Composable
+fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier
+    )
+}
+
+/**
+ * Paid/remaining status chips for invoice-style rows (v1.2-dev.4): the
+ * sales list's language, shared — a neutral «المدفوع» chip, a red debt
+ * chip while money is outstanding, a settled chip when it is not. Used by
+ * the sales and purchases lists alike so both sides of the shop speak the
+ * same visual dialect.
+ */
+@Composable
+fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
+    val color = when {
+        debt -> AccentRed
+        settled -> AccentGreen
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(color.copy(alpha = 0.10f))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
  * The brand gradient (drawer header band): for INSTAGRAM it IS the famous
  * five-stop gradient; for every other identity it is the identity's own
  * primary deepened toward black — one gradient language, eight colors.

@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PurchaseInvoiceEntity::class,
         PurchaseItemEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -208,12 +208,38 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v6 → v7 (app v1.2-dev.3): dual currency. `invoices` and
+         * `purchase_invoices` each gain the same four columns: `currency`
+         * (TEXT NOT NULL DEFAULT 'SYP' — matching the entities'
+         * @ColumnInfo(defaultValue = "SYP"), so every pre-existing invoice
+         * reads as a lira invoice), plus the nullable captured-rate/total
+         * snapshot columns `rateSellOld`, `rateBuyOld`, `totalCurrency`
+         * (REAL, no default). Pure ADD COLUMNs: no data moves, and the
+         * SYP-canonical money columns are untouched.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE invoices ADD COLUMN `currency` TEXT NOT NULL DEFAULT 'SYP'")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN `rateSellOld` REAL")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN `rateBuyOld` REAL")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN `totalCurrency` REAL")
+                db.execSQL("ALTER TABLE purchase_invoices ADD COLUMN `currency` TEXT NOT NULL DEFAULT 'SYP'")
+                db.execSQL("ALTER TABLE purchase_invoices ADD COLUMN `rateSellOld` REAL")
+                db.execSQL("ALTER TABLE purchase_invoices ADD COLUMN `rateBuyOld` REAL")
+                db.execSQL("ALTER TABLE purchase_invoices ADD COLUMN `totalCurrency` REAL")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "storepos.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            ).addMigrations(
+                MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                MIGRATION_5_6, MIGRATION_6_7
+            )
                 .build().also { instance = it }
         }
     }

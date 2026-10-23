@@ -2,6 +2,7 @@ package com.louay.storepos.data.repo
 
 import androidx.room.withTransaction
 import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.Currencies
 import com.louay.storepos.data.local.InventoryEntity
 import com.louay.storepos.data.local.PaymentModes
 import com.louay.storepos.data.local.PurchaseInvoiceEntity
@@ -122,6 +123,17 @@ class PurchaseRepository(
      * Paid follows the checkout rules: FULL pays the whole total, PARTIAL
      * clamps [paid] into [0, total], CREDIT pays nothing; remaining is what
      * the shop still owes the supplier. Returns the new purchase invoice id.
+     *
+     * Dual currency (v1.2-dev.3): when [currency] is [Currencies.USD], each
+     * line's [PurchaseLine.unitCost] arrives ENTERED IN USD and is stored
+     * as SYP (× the captured [rateBuyOld]) — the product's last-cost price,
+     * the line totals and the invoice total all derive from the converted
+     * SYP costs, exactly like a lira purchase. [paid] stays SYP-canonical
+     * (the future purchase UI converts at the captured buy rate before
+     * calling, the same contract as the sales POS). The invoice freezes
+     * [currency], both captured rates, and [totalCurrency] — its total in
+     * USD, derived as the converted SYP total ÷ buy rate (equivalently,
+     * the sum of the USD-entered line costs, cents-rounded).
      */
     suspend fun createPurchase(
         supplierId: Long?,
@@ -129,12 +141,34 @@ class PurchaseRepository(
         supplierPhone: String,
         lines: List<PurchaseLine>,
         paid: Double,
-        paymentMode: String
+        paymentMode: String,
+        currency: String = Currencies.SYP,
+        rateBuyOld: Double? = null,
+        rateSellOld: Double? = null
     ): Long {
         require(lines.isNotEmpty()) { "فاتورة الشراء فارغة" }
         lines.forEach { line ->
             require(line.quantity > 0.0) { "كمية غير صالحة للمنتج: ${line.displayName}" }
             require(line.unitCost >= 0.0) { "سعر شراء غير صالح للمنتج: ${line.displayName}" }
+        }
+        // USD entry → SYP storage: convert the unit costs ONCE, here, so
+        // every figure below (stock-in price updates, totals, balances)
+        // is computed from the same converted lines.
+        val effectiveLines: List<PurchaseLine>
+        val totalCurrency: Double?
+        if (currency == Currencies.USD) {
+            val buyRate = rateBuyOld
+                ?: throw IllegalArgumentException("شراء بالدولار يتطلب سعر صرف شراء ملتقطًا")
+            require(buyRate > 0.0) { "شراء بالدولار يتطلب سعر صرف شراء ملتقطًا" }
+            effectiveLines = lines.map { line ->
+                line.copy(unitCost = line.unitCost * buyRate)
+            }
+            totalCurrency = com.louay.storepos.util.Currency.roundUsd(
+                effectiveLines.sumOf { it.lineTotal } / buyRate
+            )
+        } else {
+            effectiveLines = lines
+            totalCurrency = null
         }
         return db.withTransaction {
             // (a) supplier resolution + snapshots
@@ -153,7 +187,7 @@ class PurchaseRepository(
             }
             if (snapshotName.isBlank()) snapshotName = NO_SUPPLIER_NAME
 
-            val total = lines.sumOf { it.lineTotal }
+            val total = effectiveLines.sumOf { it.lineTotal }
             val paidAmount = when (paymentMode) {
                 PaymentModes.FULL -> total
                 PaymentModes.PARTIAL -> paid.coerceIn(0.0, total)
@@ -174,11 +208,17 @@ class PurchaseRepository(
                     paid = paidAmount,
                     remaining = remaining,
                     paymentMode = paymentMode,
-                    createdAt = now
+                    createdAt = now,
+                    // v1.2-dev.3: the frozen currency snapshot (SYP
+                    // defaults for a lira purchase).
+                    currency = currency,
+                    rateSellOld = rateSellOld,
+                    rateBuyOld = rateBuyOld,
+                    totalCurrency = totalCurrency
                 )
             )
             purchaseItemDao.insertAll(
-                lines.map { line ->
+                effectiveLines.map { line ->
                     PurchaseItemEntity(
                         invoiceId = purchaseId,
                         productId = line.productId,
@@ -196,9 +236,9 @@ class PurchaseRepository(
             // (c)+(d) stock-in + last-cost price update, once per pool: two
             // lines on the same pool sum their quantities, and the LAST
             // line's cost is the one that wins.
-            val qtyByKey = lines.groupBy { it.stockKey }
+            val qtyByKey = effectiveLines.groupBy { it.stockKey }
                 .mapValues { entry -> entry.value.sumOf { it.quantity } }
-            val costByKey = lines.groupBy { it.stockKey }
+            val costByKey = effectiveLines.groupBy { it.stockKey }
                 .mapValues { entry -> entry.value.last().unitCost }
             for ((key, qty) in qtyByKey) {
                 val cost = costByKey.getValue(key)

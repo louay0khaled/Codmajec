@@ -61,7 +61,10 @@ object ThermalInvoiceRenderer {
         // Estimate, then crop: generous per-item allowance (wrapped name + detail).
         // A logo adds its fitted height (≤170·s) plus breathing room.
         val logoAllowance = if (logo != null) 200f else 0f
-        val estHeight = ((760f + logoAllowance + data.items.size * 118f) * s).toInt().coerceIn(400, 16000)
+        // v1.2-dev.3: a USD invoice's currency block (3 rows + divider).
+        val usdAllowance = if (invoice.isUsd) 130f else 0f
+        val estHeight = ((760f + logoAllowance + usdAllowance + data.items.size * 118f) * s)
+            .toInt().coerceIn(400, 16000)
         val bitmap = Bitmap.createBitmap(widthDots, estHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(Color.WHITE)
@@ -178,6 +181,20 @@ object ThermalInvoiceRenderer {
         gap(4f)
         row("الإجمالي المستحق", Numbers.money(invoice.total) + " ل.س", totalPaint)
         row("طريقة الدفع:", PaymentModes.label(invoice.paymentMode), smallPaint)
+        if (invoice.isUsd) {
+            // Currency block (v1.2-dev.3), USD-issued invoices ONLY — the
+            // frozen dollar total + captured sell rate; the SYP equivalent
+            // is the canonical total printed above. SYP receipts unchanged.
+            divider(4f)
+            val usdTotal = invoice.totalCurrency
+                ?: Currency.sypToUsd(invoice.total, invoice.rateSellOld)
+            if (usdTotal != null) {
+                row("الإجمالي بالدولار", Currency.moneyUsd(usdTotal), bodyPaint)
+            }
+            if (invoice.rateSellOld != null) {
+                row("سعر الصرف (مبيع)", Numbers.money(invoice.rateSellOld) + " ل.س/$", smallPaint)
+            }
+        }
         val words = Tafqeet.amountWords(invoice.total)
         if (words != null) {
             gap(6f)

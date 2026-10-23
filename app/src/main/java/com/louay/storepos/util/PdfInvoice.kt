@@ -64,6 +64,7 @@ object InvoiceRenderer {
     private const val TABLE_HEADER_H = 30f
     private const val ROW_H = 30f
     private const val TOTALS_H = 160f
+    private const val USD_TOTALS_EXTRA_H = 52f
     private const val FOOTER_RESERVE = 104f
 
     private const val INK = 0xFF0F1B24.toInt()
@@ -86,8 +87,22 @@ object InvoiceRenderer {
     private fun bottomLimit(pageHeight: Float, margin: Float): Float =
         pageHeight - margin - FOOTER_RESERVE
 
+    /**
+     * Totals-block height for one invoice (v1.2-dev.3): a USD-issued
+     * invoice's totals box carries two extra currency rows, so its block
+     * is taller. SYP invoices keep the exact pre-dev.3 height — their
+     * pagination and layout are byte-identical to before.
+     */
+    private fun totalsHeight(data: InvoiceWithItems): Float =
+        if (data.invoice.isUsd) TOTALS_H + USD_TOTALS_EXTRA_H else TOTALS_H
+
     /** Deterministic pagination shared by [pageCount] and [renderPage] — they can never disagree. */
-    private fun layout(itemCount: Int, pageHeight: Float, margin: Float): List<Slice> {
+    private fun layout(
+        itemCount: Int,
+        pageHeight: Float,
+        margin: Float,
+        totalsH: Float = TOTALS_H
+    ): List<Slice> {
         val slices = mutableListOf<Slice>()
         var from = 0
         var page = 0
@@ -101,11 +116,11 @@ object InvoiceRenderer {
                     break
                 }
                 remaining <= capacity -> {
-                    if (avail - remaining * ROW_H >= TOTALS_H) {
+                    if (avail - remaining * ROW_H >= totalsH) {
                         slices += Slice(from, itemCount, totals = true)
                         break
                     }
-                    val withTotals = ((avail - TOTALS_H) / ROW_H).toInt().coerceAtLeast(0)
+                    val withTotals = ((avail - totalsH) / ROW_H).toInt().coerceAtLeast(0)
                     if (withTotals in 1 until remaining) {
                         slices += Slice(from, from + withTotals, totals = false)
                         from += withTotals
@@ -139,7 +154,7 @@ object InvoiceRenderer {
         pageWidth: Float,
         pageHeight: Float,
         margin: Float
-    ): Int = layout(data.items.size, pageHeight, margin).size
+    ): Int = layout(data.items.size, pageHeight, margin, totalsHeight(data)).size
 
     fun renderPage(
         canvas: Canvas,
@@ -154,7 +169,7 @@ object InvoiceRenderer {
         remainingOverride: Double? = null,
         logo: Bitmap? = null
     ) {
-        val slices = layout(data.items.size, pageHeight, margin)
+        val slices = layout(data.items.size, pageHeight, margin, totalsHeight(data))
         val slice = slices.getOrElse(pageIndex) { slices.last() }
         val invoice = data.invoice
         // v1.8.1 outputs audit: «المتبقي» (and the status derived from it)
@@ -343,7 +358,9 @@ object InvoiceRenderer {
             val boxLeft = left
             val boxRight = left + width * 0.46f
             val boxTop = tableBottom + 14f
-            val rowsH = 78f
+            // v1.2-dev.3: USD invoices grow the rows area by exactly the
+            // pagination reserve (USD_TOTALS_EXTRA_H) for two currency rows.
+            val rowsH = if (invoice.isUsd) 78f + USD_TOTALS_EXTRA_H else 78f
             val stripH = 36f
             val boxH = rowsH + stripH
             val boxRect = RectF(boxLeft, boxTop, boxRight, boxTop + boxH)
@@ -368,6 +385,24 @@ object InvoiceRenderer {
                 typeface = Typeface.DEFAULT_BOLD
             }
             totalRow("المتبقي", Numbers.money(displayRemaining), boxTop + 74f, remainingPaint)
+            if (invoice.isUsd) {
+                // Currency block (v1.2-dev.3): the frozen USD total and the
+                // rate captured at issue — the SYP equivalent is the
+                // canonical total printed directly above. Latin values stay
+                // their own drawText runs, per this renderer's bidi rule.
+                val usdTotal = invoice.totalCurrency
+                    ?: Currency.sypToUsd(invoice.total, invoice.rateSellOld)
+                if (usdTotal != null) {
+                    totalRow("الإجمالي بالدولار", Currency.moneyUsd(usdTotal), boxTop + 98f, totalValue)
+                }
+                if (invoice.rateSellOld != null) {
+                    totalRow(
+                        "سعر الصرف (مبيع)",
+                        Numbers.money(invoice.rateSellOld) + " ل.س/$",
+                        boxTop + 122f, totalValue
+                    )
+                }
+            }
 
             // Grand-total strip: label right, amount left with «ل.س» immediately left of the digits.
             val stripBaseline = stripTop + 24f
@@ -521,6 +556,18 @@ class InvoicePdfGenerator(private val context: Context) {
             // v1.8.1 outputs audit: the summary sent to the customer carries
             // the same truthful remaining as the screen and the PDF.
             sb.append("المتبقي: ").append(Numbers.money(remainingOverride ?: data.invoice.remaining)).append(" ل.س")
+            // v1.2-dev.3: a USD-issued invoice's summary names its frozen
+            // dollar total + captured rate; SYP summaries are unchanged.
+            if (data.invoice.isUsd) {
+                val usdTotal = data.invoice.totalCurrency
+                    ?: Currency.sypToUsd(data.invoice.total, data.invoice.rateSellOld)
+                if (usdTotal != null) {
+                    sb.append('\n').append("الإجمالي بالدولار: ").append(Currency.moneyUsd(usdTotal))
+                    data.invoice.rateSellOld?.let { rate ->
+                        sb.append(" (بسعر صرف ").append(Numbers.money(rate)).append(" ل.س/$)")
+                    }
+                }
+            }
             return Uri.parse("https://wa.me/$digits?text=${Uri.encode(sb.toString())}")
         }
     }

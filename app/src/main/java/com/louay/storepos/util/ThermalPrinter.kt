@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.louay.storepos.data.local.InvoiceWithItems
+import com.louay.storepos.data.local.PurchaseWithItems
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -42,6 +43,33 @@ object ThermalPrinter {
             send(settings) { out ->
                 val bitmap = ThermalInvoiceRenderer.render(
                     data, storeName, storePhone, settings.widthDots, remainingOverride,
+                    logo = logo
+                )
+                out.write(rasterBytes(bitmap))
+                bitmap.recycle()
+            }
+        }.recoverCatching { e ->
+            throw IllegalStateException(friendlyMessage(e), e)
+        }
+    }
+
+    /**
+     * Prints one PURCHASE invoice (v1.2-dev.4) — same socket framing and
+     * failure contract as [printInvoice], rasterized by
+     * [ThermalPurchaseRenderer]. Never throws.
+     */
+    suspend fun printPurchase(
+        context: Context,
+        settings: ThermalPrinterSettings,
+        data: PurchaseWithItems,
+        storeName: String,
+        storePhone: String,
+        logo: Bitmap? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            send(settings) { out ->
+                val bitmap = ThermalPurchaseRenderer.render(
+                    data, storeName, storePhone, settings.widthDots,
                     logo = logo
                 )
                 out.write(rasterBytes(bitmap))

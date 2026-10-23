@@ -13,14 +13,15 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        // 1.2 round, in development: "1.2.0-dev.2" is a DEBUG build (adds
-        // the automatic 30-minute USD rate refresh on top of the dev.1
-        // hidden-WebView fetcher prototype), NOT a commercial release.
-        // Commercial numbering restarted at "1.1.1" (owner's explicit
-        // decision — not a typo for 1.11.x) and versionCode keeps rising
-        // monotonically (22) so upgrades install.
-        versionName = "1.2.0-dev.2"
+        versionCode = 24
+        // 1.2 round, in development: "1.2.0-dev.4" is the COMBINED DEBUG
+        // build of the round — dev.3's dual-currency core + the sound
+        // packs + the full UI overhaul + purchase screens and purchase
+        // outputs (PDF / thermal / Excel) on DB v6/v7 — NOT a commercial
+        // release. Commercial numbering restarted at "1.1.1" (owner's
+        // explicit decision — not a typo for 1.11.x) and versionCode
+        // keeps rising monotonically (24) so upgrades install.
+        versionName = "1.2.0-dev.4"
         vectorDrawables {
             useSupportLibrary = true
         }

@@ -81,6 +81,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_LAST_AT = longPreferencesKey("auto_backup_last_at")
         val AUTO_BACKUP_STATUS = intPreferencesKey("auto_backup_status")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val SOUND_PACK = intPreferencesKey("sound_pack")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         // v1.2 (Phase-0 prototype) — last fetched USD quote, both scales.
         val USD_BUY_OLD = doublePreferencesKey("usd_buy_old")
@@ -95,10 +96,14 @@ class SettingsRepository(private val context: Context) {
         // «مسح السعر المحفوظ» proof action can wipe everything at once.
         val USD_AUTO_REFRESH = booleanPreferencesKey("usd_auto_refresh")
         val USD_RATE_SOURCE = stringPreferencesKey("usd_rate_source")
+        // v1.2-dev.3 — dual currency master switch (default OFF).
+        val USD_ENABLED = booleanPreferencesKey("usd_enabled")
     }
 
-    /** Per-event sound variant key (v1.10): variant index, or -1 = «بدون صوت». */
-    private fun soundVariantKey(eventName: String) = intPreferencesKey("sound_variant_$eventName")
+    // NOTE (v1.2): the v1.10 per-event variant keys ("sound_variant_*")
+    // are intentionally left in stored preferences untouched — harmless
+    // orphans now that pack selection replaced them. No user data is
+    // migrated or deleted.
 
     companion object {
         /** The threshold the stock chips have always used (LOW below 5) — the default. */
@@ -293,16 +298,29 @@ class SettingsRepository(private val context: Context) {
     }
 
     // ------------------------------------------------------------------
-    // v1.10 — sounds & motion masters + per-event variants
+    // v1.10 — sounds & motion masters (v1.2: pack selection, see below)
     // ------------------------------------------------------------------
 
-    /** Master sound switch (default ON); per-event variants live under it. */
+    /** Master sound switch (default ON); the chosen pack lives under it. */
     val soundEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.SOUND_ENABLED] ?: true
     }
 
     suspend fun setSoundEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.SOUND_ENABLED] = enabled }
+    }
+
+    /**
+     * Chosen sound pack (v1.2): 0 = «احترافية هادئة» (pack A),
+     * 1 = «كاشير كلاسيكية» (pack B). Absent = 0. One pack applies to
+     * every event — this replaces the v1.10 per-event synth variants.
+     */
+    val soundPack: Flow<Int> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.SOUND_PACK] ?: 0
+    }
+
+    suspend fun setSoundPack(pack: Int) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.SOUND_PACK] = pack }
     }
 
     /** Master animation switch (default ON) — the calm/accessibility mode. */
@@ -312,15 +330,6 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAnimationsEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.ANIMATIONS_ENABLED] = enabled }
-    }
-
-    /** Chosen variant for one sound event; -1 = «بدون صوت», absent = 0 (first variant). */
-    fun soundVariant(eventName: String): Flow<Int> = context.settingsDataStore.data.map { prefs ->
-        prefs[soundVariantKey(eventName)] ?: 0
-    }
-
-    suspend fun setSoundVariant(eventName: String, variant: Int) {
-        context.settingsDataStore.edit { prefs -> prefs[soundVariantKey(eventName)] = variant }
     }
 
     // ------------------------------------------------------------------
@@ -366,6 +375,22 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setRateAutoRefresh(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.USD_AUTO_REFRESH] = enabled }
+    }
+
+    /**
+     * Dual-currency master switch (v1.2-dev.3, spec: «مفتاح تفعيل الدولار
+     * رئيسي») — OFF by default. While off, NOTHING in the app shows or
+     * accepts dollars: prices render exactly as before dev.3 and the POS
+     * has no currency toggle. On top of this switch, every USD surface
+     * additionally requires a saved quote — with no rate there are no
+     * dollar figures anywhere, invented or otherwise.
+     */
+    val usdEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.USD_ENABLED] ?: false
+    }
+
+    suspend fun setUsdEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.USD_ENABLED] = enabled }
     }
 
     /**
