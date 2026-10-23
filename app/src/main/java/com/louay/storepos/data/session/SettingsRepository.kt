@@ -89,6 +89,12 @@ class SettingsRepository(private val context: Context) {
         val USD_SELL_NEW = doublePreferencesKey("usd_sell_new")
         val USD_FETCHED_AT = longPreferencesKey("usd_fetched_at")
         val USD_SOURCE_URL = stringPreferencesKey("usd_source_url")
+        // v1.2-dev.2 — automatic refresh: the owner's on/off preference and
+        // HOW the cached quote was fetched (manual vs automatic), stored
+        // alongside the quote so Settings can show its provenance and the
+        // «مسح السعر المحفوظ» proof action can wipe everything at once.
+        val USD_AUTO_REFRESH = booleanPreferencesKey("usd_auto_refresh")
+        val USD_RATE_SOURCE = stringPreferencesKey("usd_rate_source")
     }
 
     /** Per-event sound variant key (v1.10): variant index, or -1 = «بدون صوت». */
@@ -97,6 +103,12 @@ class SettingsRepository(private val context: Context) {
     companion object {
         /** The threshold the stock chips have always used (LOW below 5) — the default. */
         const val DEFAULT_LOW_STOCK_THRESHOLD = 5.0
+
+        /** [lastRateSource] value: the owner pressed «جلب السعر الآن» in Settings. */
+        const val RATE_SOURCE_MANUAL = "يدوي"
+
+        /** [lastRateSource] value: the 30-minute worker or the on-resume check fetched it. */
+        const val RATE_SOURCE_AUTO = "تلقائي"
     }
 
     val themeMode: Flow<ThemeMode> = context.settingsDataStore.data.map { prefs ->
@@ -342,8 +354,34 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    /** Persists a freshly fetched quote, replacing the previous cached one. */
-    suspend fun setLastRateQuote(quote: RateQuote) {
+    /**
+     * Automatic-refresh preference (v1.2-dev.2, owner: «خليه تلقائي كل
+     * نص ساعة») — ON by default. The periodic worker is always scheduled
+     * and enforces this flag itself, and the on-resume check reads it too,
+     * so toggling needs no re-scheduling anywhere.
+     */
+    val rateAutoRefresh: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.USD_AUTO_REFRESH] ?: true
+    }
+
+    suspend fun setRateAutoRefresh(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.USD_AUTO_REFRESH] = enabled }
+    }
+
+    /**
+     * How the cached quote was fetched: [RATE_SOURCE_MANUAL] («يدوي») or
+     * [RATE_SOURCE_AUTO] («تلقائي»); "" when no quote has ever been saved
+     * (or a dev.1 install saved one before provenance existed).
+     */
+    val lastRateSource: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.USD_RATE_SOURCE] ?: ""
+    }
+
+    /**
+     * Persists a freshly fetched quote, replacing the previous cached one,
+     * together with its [source] provenance (see [lastRateSource]).
+     */
+    suspend fun setLastRateQuote(quote: RateQuote, source: String) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.USD_BUY_OLD] = quote.buyOld
             prefs[Keys.USD_SELL_OLD] = quote.sellOld
@@ -351,6 +389,26 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.USD_SELL_NEW] = quote.sellNew
             prefs[Keys.USD_FETCHED_AT] = quote.fetchedAt
             prefs[Keys.USD_SOURCE_URL] = quote.sourceUrl
+            prefs[Keys.USD_RATE_SOURCE] = source
+        }
+    }
+
+    /**
+     * Wipes the cached quote AND its provenance (v1.2-dev.2) — the
+     * owner's proof that no rate is pre-baked into the app: after this,
+     * Settings shows «لم يتم جلب السعر بعد» until a fetch actually runs.
+     * The auto-refresh preference itself is NOT cleared: it is a setting,
+     * not fetched data.
+     */
+    suspend fun clearLastRateQuote() {
+        context.settingsDataStore.edit { prefs ->
+            prefs.remove(Keys.USD_BUY_OLD)
+            prefs.remove(Keys.USD_SELL_OLD)
+            prefs.remove(Keys.USD_BUY_NEW)
+            prefs.remove(Keys.USD_SELL_NEW)
+            prefs.remove(Keys.USD_FETCHED_AT)
+            prefs.remove(Keys.USD_SOURCE_URL)
+            prefs.remove(Keys.USD_RATE_SOURCE)
         }
     }
 

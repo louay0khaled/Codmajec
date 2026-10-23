@@ -19,8 +19,11 @@ import com.louay.storepos.data.local.InvoiceItemEntity
 import com.louay.storepos.data.local.PaymentEntity
 import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.ProductVariantEntity
+import com.louay.storepos.data.local.PurchaseInvoiceEntity
+import com.louay.storepos.data.local.PurchaseItemEntity
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
+import com.louay.storepos.data.local.SupplierEntity
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
@@ -113,6 +116,19 @@ class BackupRepository(
                 })
             }
         })
+        // DB v6 (app v1.2): suppliers travel too — purchases reference them
+        // and their balances derive from purchase invoices, so a restore
+        // without them would orphan the whole buying side. Additive root
+        // key in the held_sales tradition: the format version stays 4, and
+        // backups written before v1.2 simply have no such key.
+        root.put("suppliers", JSONArray().apply {
+            db.supplierDao().getAllOnce().forEach { s ->
+                put(JSONObject().apply {
+                    put("id", s.id); put("name", s.name); put("phone", s.phone)
+                    put("createdAt", s.createdAt)
+                })
+            }
+        })
         root.put("invoices", JSONArray().apply {
             db.invoiceDao().getAllOnce().forEach { inv ->
                 put(JSONObject().apply {
@@ -130,6 +146,31 @@ class BackupRepository(
                     put("id", item.id); put("invoiceId", item.invoiceId); put("productId", item.productId)
                     put("productName", item.productName); put("unit", item.unit)
                     put("quantity", item.quantity); put("unitPrice", item.unitPrice)
+                    put("lineTotal", item.lineTotal)
+                    put("variantId", item.variantId ?: JSONObject.NULL)
+                    put("variantName", item.variantName ?: JSONObject.NULL)
+                })
+            }
+        })
+        // DB v6 (app v1.2): purchase invoices + their items, same fidelity
+        // as sales invoices (snapshots and variant keys included).
+        root.put("purchase_invoices", JSONArray().apply {
+            db.purchaseDao().getAllOnce().forEach { pur ->
+                put(JSONObject().apply {
+                    put("id", pur.id); put("serial", pur.serial)
+                    put("supplierId", pur.supplierId ?: JSONObject.NULL)
+                    put("supplierName", pur.supplierName); put("supplierPhone", pur.supplierPhone)
+                    put("total", pur.total); put("paid", pur.paid); put("remaining", pur.remaining)
+                    put("paymentMode", pur.paymentMode); put("createdAt", pur.createdAt)
+                })
+            }
+        })
+        root.put("purchase_items", JSONArray().apply {
+            db.purchaseItemDao().getAllOnce().forEach { item ->
+                put(JSONObject().apply {
+                    put("id", item.id); put("invoiceId", item.invoiceId); put("productId", item.productId)
+                    put("productName", item.productName); put("unit", item.unit)
+                    put("quantity", item.quantity); put("unitCost", item.unitCost)
                     put("lineTotal", item.lineTotal)
                     put("variantId", item.variantId ?: JSONObject.NULL)
                     put("variantName", item.variantName ?: JSONObject.NULL)
@@ -353,6 +394,21 @@ class BackupRepository(
                 }
                 if (customers.isNotEmpty()) db.customerDao().insertAll(customers)
             }
+            // Suppliers (DB v6 files only — older backups have no key and
+            // restore with an empty suppliers table).
+            root.optJSONArray("suppliers")?.let { arr ->
+                val suppliers = ArrayList<SupplierEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    suppliers += SupplierEntity(
+                        id = o.getLong("id"),
+                        name = o.getString("name"),
+                        phone = o.getString("phone"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                }
+                if (suppliers.isNotEmpty()) db.supplierDao().insertAll(suppliers)
+            }
             root.optJSONArray("invoices")?.let { arr ->
                 val invoices = ArrayList<InvoiceEntity>()
                 for (i in 0 until arr.length()) {
@@ -395,6 +451,50 @@ class BackupRepository(
                     )
                 }
                 if (items.isNotEmpty()) db.invoiceItemDao().insertAll(items)
+            }
+            // Purchase invoices + items (DB v6 files only). Invoices are
+            // inserted before their items — purchase_items carries the FK.
+            root.optJSONArray("purchase_invoices")?.let { arr ->
+                val purchases = ArrayList<PurchaseInvoiceEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    purchases += PurchaseInvoiceEntity(
+                        id = o.getLong("id"),
+                        serial = o.getString("serial"),
+                        supplierId = if (o.isNull("supplierId")) null else o.getLong("supplierId"),
+                        supplierName = o.getString("supplierName"),
+                        supplierPhone = o.optString("supplierPhone", ""),
+                        total = o.getDouble("total"),
+                        paid = o.getDouble("paid"),
+                        remaining = o.getDouble("remaining"),
+                        paymentMode = o.getString("paymentMode"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                }
+                if (purchases.isNotEmpty()) db.purchaseDao().insertAll(purchases)
+            }
+            root.optJSONArray("purchase_items")?.let { arr ->
+                val items = ArrayList<PurchaseItemEntity>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    items += PurchaseItemEntity(
+                        id = o.getLong("id"),
+                        invoiceId = o.getLong("invoiceId"),
+                        productId = o.getLong("productId"),
+                        productName = o.getString("productName"),
+                        unit = o.getString("unit"),
+                        quantity = o.getDouble("quantity"),
+                        unitCost = o.getDouble("unitCost"),
+                        lineTotal = o.getDouble("lineTotal"),
+                        variantId = if (o.has("variantId") && !o.isNull("variantId")) {
+                            o.getLong("variantId")
+                        } else null,
+                        variantName = if (o.has("variantName") && !o.isNull("variantName")) {
+                            o.getString("variantName")
+                        } else null
+                    )
+                }
+                if (items.isNotEmpty()) db.purchaseItemDao().insertAll(items)
             }
             root.optJSONArray("payments")?.let { arr ->
                 val payments = ArrayList<PaymentEntity>()

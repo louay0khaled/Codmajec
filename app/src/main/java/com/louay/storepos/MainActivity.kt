@@ -16,9 +16,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.data.session.AppTheme
+import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.ui.navigation.AppRoot
 import com.louay.storepos.ui.theme.StorePosTheme
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * A plain [ComponentActivity] — deliberately NOT a FragmentActivity.
@@ -37,6 +42,13 @@ import com.louay.storepos.ui.theme.StorePosTheme
  * class where registry request codes are legal.
  */
 class MainActivity : ComponentActivity() {
+
+    /**
+     * Refresh-on-resume guard (v1.2-dev.2): at most one automatic rate
+     * fetch in flight at a time, however often onResume fires.
+     */
+    private val rateRefreshInFlight = AtomicBoolean(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Lock hook (v1.9.2): keep the task-removal watchdog alive while
@@ -77,6 +89,51 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Automatic USD-rate refresh (v1.2-dev.2, owner: «خليه تلقائي كل نص
+     * ساعة») — the foreground half of the feature (the 30-minute worker
+     * in StorePosApp is the background half): whenever the owner returns
+     * to the app and the cached quote is missing or older than
+     * [RATE_STALE_MS], re-fetch it in the background and save it with
+     * source «تلقائي». Fully non-blocking and silent on failure: the UI
+     * never waits on it, the cached quote (if any) stays as-is, and fetch
+     * failures remain visible only in the manual Settings card.
+     */
+    override fun onResume() {
+        super.onResume()
+        refreshRateIfStale()
+    }
+
+    private fun refreshRateIfStale() {
+        val container = (application as? StorePosApp)?.container ?: return
+        container.appScope.launch {
+            if (!rateRefreshInFlight.compareAndSet(false, true)) return@launch
+            try {
+                val settingsRepository = container.settingsRepository
+                if (!settingsRepository.rateAutoRefresh.first()) return@launch
+                val saved = settingsRepository.lastRateQuote.first()
+                val stale = saved == null ||
+                    System.currentTimeMillis() - saved.fetchedAt > RATE_STALE_MS
+                if (!stale) return@launch
+                container.exchangeRateFetcher.fetch(this@MainActivity)
+                    .onSuccess { quote ->
+                        settingsRepository.setLastRateQuote(
+                            quote,
+                            SettingsRepository.RATE_SOURCE_AUTO
+                        )
+                    }
+                // onFailure: deliberately silent here (see KDoc above).
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Silent by design: a background convenience refresh must
+                // never surface errors or disturb the owner's session.
+            } finally {
+                rateRefreshInFlight.set(false)
+            }
+        }
+    }
+
+    /**
      * Lock hook (v1.9.2): a REAL finish — the task was swiped away from
      * Recents, or the activity otherwise closed for good — locks the
      * session, so the next entry authenticates. Config-change destroys
@@ -89,5 +146,10 @@ class MainActivity : ComponentActivity() {
             (application as? StorePosApp)?.container?.sessionRepository?.lock()
         }
         super.onDestroy()
+    }
+
+    private companion object {
+        /** A cached USD quote counts as stale 30 minutes after its fetch. */
+        const val RATE_STALE_MS = 30L * 60L * 1000L
     }
 }

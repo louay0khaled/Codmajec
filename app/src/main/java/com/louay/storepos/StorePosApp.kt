@@ -1,11 +1,17 @@
 package com.louay.storepos
 
 import android.app.Application
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import com.louay.storepos.data.backup.AutoBackupManager
 import com.louay.storepos.data.backup.BackupRepository
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ProductImporter
+import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.SessionRepository
@@ -15,7 +21,9 @@ import com.louay.storepos.util.DataChangeBus
 import com.louay.storepos.util.ExchangeRateFetcher
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.InvoicePdfGenerator
+import com.louay.storepos.util.RateRefreshWorker
 import com.louay.storepos.util.SoundManager
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +42,9 @@ class AppContainer(application: Application) {
 
     val storeRepository: StoreRepository = StoreRepository(database, dataChangeBus)
     val salesRepository: SalesRepository = SalesRepository(database, dataChangeBus)
+
+    /** v1.2 (DB v6): suppliers + purchase invoices — the buying side. */
+    val purchaseRepository: PurchaseRepository = PurchaseRepository(database, dataChangeBus)
     val backupRepository: BackupRepository = BackupRepository(application, database)
     val exportRepository: ExportRepository = ExportRepository(application, database)
 
@@ -66,6 +77,26 @@ class StorePosApp : Application() {
         CrashTrap.install(this)
         super.onCreate()
         container = AppContainer(this)
+
+        // Automatic USD-rate refresh (v1.2-dev.2, owner: «خليه تلقائي كل
+        // نص ساعة»): unique periodic work every 30 minutes, network-only.
+        // KEEP: an already-scheduled chain survives app updates untouched.
+        // The schedule is static by design — RateRefreshWorker itself
+        // checks the owner's auto-refresh preference on every run, so the
+        // Settings toggle never triggers re-enqueue logic here.
+        val rateRefreshRequest =
+            PeriodicWorkRequestBuilder<RateRefreshWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            RateRefreshWorker.UNIQUE_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            rateRefreshRequest
+        )
 
         // Lock semantics (v1.9.2, owner reversed the v1.9 rule: «الدخول
         // المتكرر مزعج جدًا»): with the security switch ON the app locks

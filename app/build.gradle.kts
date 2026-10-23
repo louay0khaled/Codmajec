@@ -13,13 +13,14 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        // 1.2 round, in development: "1.2.0-dev.1" is a DEBUG PROTOTYPE
-        // build (Phase-0: hidden-WebView USD exchange-rate fetcher), NOT a
-        // commercial release. Commercial numbering restarted at "1.1.1"
-        // (owner's explicit decision — not a typo for 1.11.x) and
-        // versionCode keeps rising monotonically (21) so upgrades install.
-        versionName = "1.2.0-dev.1"
+        versionCode = 22
+        // 1.2 round, in development: "1.2.0-dev.2" is a DEBUG build (adds
+        // the automatic 30-minute USD rate refresh on top of the dev.1
+        // hidden-WebView fetcher prototype), NOT a commercial release.
+        // Commercial numbering restarted at "1.1.1" (owner's explicit
+        // decision — not a typo for 1.11.x) and versionCode keeps rising
+        // monotonically (22) so upgrades install.
+        versionName = "1.2.0-dev.2"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -94,6 +95,12 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Background scheduling for the automatic USD exchange-rate refresh
+    // (v1.2-dev.2): a 30-minute periodic worker re-runs the hidden-WebView
+    // fetcher. 2.9.0 is the current stable WorkManager line compatible
+    // with compileSdk 34 / Kotlin 2.0.
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
 
     // Offline barcode scanning (ZXing embedded — no Google services, no network).
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

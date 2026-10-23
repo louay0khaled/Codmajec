@@ -67,6 +67,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.AppTheme
+import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.ui.components.AnimatedIconButton
@@ -163,6 +164,12 @@ fun SettingsScreen(container: AppContainer) {
     // v1.2 (Phase-0) — USD rate-fetch prototype state.
     val lastRateQuote by container.settingsRepository.lastRateQuote
         .collectAsStateWithLifecycle(initialValue = null)
+    // v1.2-dev.2 — automatic refresh: the owner's on/off preference and
+    // the cached quote's provenance («يدوي» / «تلقائي»).
+    val rateAutoRefresh by container.settingsRepository.rateAutoRefresh
+        .collectAsStateWithLifecycle(initialValue = true)
+    val lastRateSource by container.settingsRepository.lastRateSource
+        .collectAsStateWithLifecycle(initialValue = "")
     var rateFetchState by remember { mutableStateOf<RateFetchUiState>(RateFetchUiState.Idle) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -1072,6 +1079,29 @@ fun SettingsScreen(container: AppContainer) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    // التحديث التلقائي (v1.2-dev.2): عامل خلفي كل 30 دقيقة
+                    // + تحديث عند فتح التطبيق إذا كان السعر أقدم من ذلك.
+                    // العامل نفسه يفرض هذا المفتاح — لا إعادة جدولة هنا.
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("تحديث تلقائي كل 30 دقيقة", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "يُحدّث التطبيق سعر الصرف تلقائيًا في الخلفية، وعند فتحه " +
+                                    "إذا كان السعر المحفوظ أقدم من 30 دقيقة.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = rateAutoRefresh,
+                            onCheckedChange = { enabled ->
+                                scope.launch { container.settingsRepository.setRateAutoRefresh(enabled) }
+                            }
+                        )
+                    }
                     val fetching = rateFetchState is RateFetchUiState.Loading
                     GradientButton(
                         text = if (fetching) "جارٍ الجلب…" else "جلب السعر الآن",
@@ -1080,7 +1110,10 @@ fun SettingsScreen(container: AppContainer) {
                             scope.launch {
                                 container.exchangeRateFetcher.fetch(context)
                                     .onSuccess { quote ->
-                                        container.settingsRepository.setLastRateQuote(quote)
+                                        container.settingsRepository.setLastRateQuote(
+                                            quote,
+                                            SettingsRepository.RATE_SOURCE_MANUAL
+                                        )
                                         rateFetchState = RateFetchUiState.Success(quote)
                                     }
                                     .onFailure { error ->
@@ -1105,7 +1138,11 @@ fun SettingsScreen(container: AppContainer) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        is RateFetchUiState.Success -> RateQuoteLines(state.quote, "تم الجلب بنجاح")
+                        is RateFetchUiState.Success -> RateQuoteLines(
+                            state.quote,
+                            "تم الجلب بنجاح",
+                            source = SettingsRepository.RATE_SOURCE_MANUAL
+                        )
                         is RateFetchUiState.Failure -> SelectionContainer {
                             Text(
                                 "فشل الجلب: ${state.reason}",
@@ -1117,7 +1154,20 @@ fun SettingsScreen(container: AppContainer) {
                         RateFetchUiState.Idle -> {
                             val saved = lastRateQuote
                             if (saved != null) {
-                                RateQuoteLines(saved, "آخر سعر محفوظ")
+                                RateQuoteLines(
+                                    saved,
+                                    "آخر سعر محفوظ",
+                                    source = lastRateSource.takeIf { it.isNotBlank() }
+                                )
+                                // مسح السعر المحفوظ (v1.2-dev.2): إثبات
+                                // المالك أن لا سعر مُدخلًا مسبقًا في
+                                // التطبيق — بعد المسح لا تعرض البطاقة
+                                // شيئًا حتى يحدث جلب فعلي.
+                                TextButton(onClick = {
+                                    scope.launch { container.settingsRepository.clearLastRateQuote() }
+                                }) {
+                                    Text("مسح السعر المحفوظ", color = MaterialTheme.colorScheme.error)
+                                }
                             } else {
                                 Text(
                                     "لم يتم جلب السعر بعد على هذا الجهاز.",
@@ -1306,7 +1356,7 @@ fun SettingsScreen(container: AppContainer) {
  * All figures go through [Numbers] — English numerals only.
  */
 @Composable
-private fun RateQuoteLines(quote: RateQuote, title: String) {
+private fun RateQuoteLines(quote: RateQuote, title: String, source: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             title,
@@ -1322,7 +1372,13 @@ private fun RateQuoteLines(quote: RateQuote, title: String) {
             style = MaterialTheme.typography.bodyMedium
         )
         Text(
-            "وقت الجلب: ${Numbers.formatDateTime(quote.fetchedAt)}",
+            // With provenance (v1.2-dev.2): «آخر جلب: <time> — <source>»;
+            // without it, the plain fetch-time line as before.
+            if (source.isNullOrBlank()) {
+                "وقت الجلب: ${Numbers.formatDateTime(quote.fetchedAt)}"
+            } else {
+                "آخر جلب: ${Numbers.formatDateTime(quote.fetchedAt)} — $source"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -202,6 +202,36 @@ interface CustomerDao {
 }
 
 @Dao
+interface SupplierDao {
+    @Insert
+    suspend fun insert(supplier: SupplierEntity): Long
+
+    @Insert
+    suspend fun insertAll(suppliers: List<SupplierEntity>): List<Long>
+
+    @Update
+    suspend fun update(supplier: SupplierEntity)
+
+    @Delete
+    suspend fun delete(supplier: SupplierEntity)
+
+    @Query("SELECT * FROM suppliers WHERE id = :id")
+    suspend fun getById(id: Long): SupplierEntity?
+
+    @Query("SELECT * FROM suppliers ORDER BY name ASC")
+    fun observeAll(): Flow<List<SupplierEntity>>
+
+    @Query("SELECT * FROM suppliers WHERE name LIKE '%' || :query || '%' ORDER BY name ASC")
+    fun searchByName(query: String): Flow<List<SupplierEntity>>
+
+    @Query("SELECT * FROM suppliers ORDER BY id ASC")
+    suspend fun getAllOnce(): List<SupplierEntity>
+
+    @Query("SELECT COUNT(*) FROM suppliers")
+    fun observeCount(): Flow<Int>
+}
+
+@Dao
 interface InvoiceDao {
     @Insert
     suspend fun insert(invoice: InvoiceEntity): Long
@@ -289,6 +319,63 @@ interface InvoiceItemDao {
             "ORDER BY soldQty DESC, revenue DESC LIMIT 5"
     )
     fun observeTopProducts(from: Long, to: Long): Flow<List<TopProductRow>>
+}
+
+@Dao
+interface PurchaseDao {
+    @Insert
+    suspend fun insert(purchase: PurchaseInvoiceEntity): Long
+
+    @Insert
+    suspend fun insertAll(purchases: List<PurchaseInvoiceEntity>): List<Long>
+
+    @Query("SELECT * FROM purchase_invoices WHERE id = :id")
+    suspend fun getById(id: Long): PurchaseInvoiceEntity?
+
+    @Query("SELECT * FROM purchase_invoices ORDER BY id DESC")
+    fun observeAll(): Flow<List<PurchaseInvoiceEntity>>
+
+    @Query("SELECT * FROM purchase_invoices WHERE supplierId = :supplierId ORDER BY id DESC")
+    fun observeBySupplier(supplierId: Long): Flow<List<PurchaseInvoiceEntity>>
+
+    @Query("SELECT * FROM purchase_invoices ORDER BY id ASC")
+    suspend fun getAllOnce(): List<PurchaseInvoiceEntity>
+
+    /**
+     * Every supplier's outstanding balance in ONE aggregate statement (DB v6),
+     * mirroring PaymentDao.observeCustomerBalances: balance = Σ remaining over
+     * the supplier's purchase invoices — money the SHOP owes, never the
+     * reverse. Suppliers with no purchases read as 0.
+     */
+    @Query(
+        "SELECT s.id AS supplierId, s.name AS name, " +
+            "COALESCE((SELECT SUM(p.remaining) FROM purchase_invoices p " +
+            "WHERE p.supplierId = s.id), 0) AS balance " +
+            "FROM suppliers s ORDER BY s.name ASC"
+    )
+    fun observeSupplierBalances(): Flow<List<SupplierBalanceRow>>
+
+    /** Purchase count + total for the period [from, to) in ONE aggregate (DB v6). */
+    @Query(
+        "SELECT " +
+            "(SELECT COUNT(*) FROM purchase_invoices " +
+            "WHERE createdAt >= :from AND createdAt < :to) AS purchaseCount, " +
+            "(SELECT COALESCE(SUM(total), 0) FROM purchase_invoices " +
+            "WHERE createdAt >= :from AND createdAt < :to) AS purchasesTotal"
+    )
+    fun observePeriodFigures(from: Long, to: Long): Flow<PurchasePeriodFigures>
+}
+
+@Dao
+interface PurchaseItemDao {
+    @Insert
+    suspend fun insertAll(items: List<PurchaseItemEntity>)
+
+    @Query("SELECT * FROM purchase_items WHERE invoiceId = :invoiceId ORDER BY id ASC")
+    suspend fun getByInvoice(invoiceId: Long): List<PurchaseItemEntity>
+
+    @Query("SELECT * FROM purchase_items ORDER BY id ASC")
+    suspend fun getAllOnce(): List<PurchaseItemEntity>
 }
 
 @Dao

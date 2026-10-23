@@ -1,0 +1,240 @@
+package com.louay.storepos.data.repo
+
+import androidx.room.withTransaction
+import com.louay.storepos.data.local.AppDatabase
+import com.louay.storepos.data.local.InventoryEntity
+import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.PurchaseInvoiceEntity
+import com.louay.storepos.data.local.PurchaseItemEntity
+import com.louay.storepos.data.local.PurchasePeriodFigures
+import com.louay.storepos.data.local.PurchaseWithItems
+import com.louay.storepos.data.local.SettingEntity
+import com.louay.storepos.data.local.SupplierBalanceRow
+import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.util.DataChangeBus
+import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+
+/** One purchase line at entry time (product snapshot + quantity + unit cost). */
+data class PurchaseLine(
+    val productId: Long,
+    val productName: String,
+    val unit: String,
+    val unitCost: Double,
+    val quantity: Double,
+    /** Variant identity: lines stock into (productId, variantId) pools, exactly like sales. */
+    val variantId: Long? = null,
+    val variantName: String? = null
+) {
+    val lineTotal: Double get() = unitCost * quantity
+
+    /** Display name: «product — variant» when a variant was bought. */
+    val displayName: String
+        get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
+
+    /** The stock-pool identity of this line (shared with sales, see [StockLineKey]). */
+    val stockKey: StockLineKey get() = StockLineKey(productId, variantId)
+}
+
+/**
+ * Suppliers and purchase invoices — the buying side of the store (DB v6).
+ * The deliberate mirror of [SalesRepository]: where a sale takes stock OUT
+ * and records what a customer owes the shop, a purchase puts stock IN and
+ * records what the shop owes a supplier.
+ */
+class PurchaseRepository(
+    private val db: AppDatabase,
+    private val dataChangeBus: DataChangeBus? = null
+) {
+
+    /** Every successful mutation pings the auto-backup trigger. */
+    private fun changed() = dataChangeBus?.ping()
+
+    private val supplierDao = db.supplierDao()
+    private val purchaseDao = db.purchaseDao()
+    private val purchaseItemDao = db.purchaseItemDao()
+    private val inventoryDao = db.inventoryDao()
+    private val productDao = db.productDao()
+    private val variantDao = db.variantDao()
+    private val settingDao = db.settingDao()
+
+    // ---- Suppliers (mirror of the StoreRepository customer section) ----
+
+    fun observeSuppliers(): Flow<List<SupplierEntity>> = supplierDao.observeAll()
+
+    fun searchSuppliers(query: String): Flow<List<SupplierEntity>> =
+        supplierDao.searchByName(query.trim())
+
+    fun observeSupplierCount(): Flow<Int> = supplierDao.observeCount()
+
+    suspend fun getSupplier(id: Long): SupplierEntity? = supplierDao.getById(id)
+
+    suspend fun addSupplier(supplier: SupplierEntity): Long {
+        val id = supplierDao.insert(supplier)
+        changed()
+        return id
+    }
+
+    suspend fun updateSupplier(supplier: SupplierEntity) {
+        supplierDao.update(supplier)
+        changed()
+    }
+
+    suspend fun deleteSupplier(supplier: SupplierEntity) {
+        supplierDao.delete(supplier)
+        changed()
+    }
+
+    // ---- Purchases ----
+
+    fun observePurchases(): Flow<List<PurchaseInvoiceEntity>> = purchaseDao.observeAll()
+
+    fun observePurchasesBySupplier(supplierId: Long): Flow<List<PurchaseInvoiceEntity>> =
+        purchaseDao.observeBySupplier(supplierId)
+
+    /** Every supplier's outstanding balance (SQL aggregate — what the shop owes). */
+    fun observeSupplierBalances(): Flow<List<SupplierBalanceRow>> =
+        purchaseDao.observeSupplierBalances()
+
+    fun observePurchasePeriodFigures(from: Long, to: Long): Flow<PurchasePeriodFigures> =
+        purchaseDao.observePeriodFigures(from, to)
+
+    suspend fun purchaseWithItems(purchaseId: Long): PurchaseWithItems? {
+        val purchase = purchaseDao.getById(purchaseId) ?: return null
+        return PurchaseWithItems(purchase, purchaseItemDao.getByInvoice(purchaseId))
+    }
+
+    /**
+     * Atomic purchase, all inside ONE Room transaction — the exact inverse of
+     * [SalesRepository.checkout]:
+     *  (a) resolves the supplier: an existing [supplierId] is verified, a NEW
+     *      supplier (null id + non-blank name) is inserted first, inside the
+     *      same transaction; a blank name stays an unregistered purchase.
+     *  (b) writes the purchase invoice (serial PUR-0001…) with supplier
+     *      name/phone snapshots and its items (unit-cost snapshots).
+     *  (c) INCREASES stock per pool: variant lines into their variant row,
+     *      plain lines into the product's inventory row (created when the
+     *      product has none yet).
+     *  (d) updates each bought product's purchasePrice to the line's unit
+     *      cost — the owner's model: last purchase price wins. A variant
+     *      line updates the VARIANT's purchasePrice instead, mirroring how
+     *      variant prices override the product's everywhere else.
+     * Paid follows the checkout rules: FULL pays the whole total, PARTIAL
+     * clamps [paid] into [0, total], CREDIT pays nothing; remaining is what
+     * the shop still owes the supplier. Returns the new purchase invoice id.
+     */
+    suspend fun createPurchase(
+        supplierId: Long?,
+        supplierName: String,
+        supplierPhone: String,
+        lines: List<PurchaseLine>,
+        paid: Double,
+        paymentMode: String
+    ): Long {
+        require(lines.isNotEmpty()) { "فاتورة الشراء فارغة" }
+        lines.forEach { line ->
+            require(line.quantity > 0.0) { "كمية غير صالحة للمنتج: ${line.displayName}" }
+            require(line.unitCost >= 0.0) { "سعر شراء غير صالح للمنتج: ${line.displayName}" }
+        }
+        return db.withTransaction {
+            // (a) supplier resolution + snapshots
+            var resolvedSupplierId = supplierId
+            var snapshotName = supplierName.trim()
+            var snapshotPhone = supplierPhone.trim()
+            if (resolvedSupplierId != null) {
+                val supplier = supplierDao.getById(resolvedSupplierId)
+                    ?: throw IllegalStateException("المورّد غير موجود")
+                if (snapshotName.isBlank()) snapshotName = supplier.name
+                if (snapshotPhone.isBlank()) snapshotPhone = supplier.phone
+            } else if (snapshotName.isNotBlank()) {
+                resolvedSupplierId = supplierDao.insert(
+                    SupplierEntity(name = snapshotName, phone = snapshotPhone)
+                )
+            }
+            if (snapshotName.isBlank()) snapshotName = NO_SUPPLIER_NAME
+
+            val total = lines.sumOf { it.lineTotal }
+            val paidAmount = when (paymentMode) {
+                PaymentModes.FULL -> total
+                PaymentModes.PARTIAL -> paid.coerceIn(0.0, total)
+                else -> 0.0 // CREDIT
+            }
+            val remaining = (total - paidAmount).coerceAtLeast(0.0)
+            val now = System.currentTimeMillis()
+            val serial = nextPurchaseSerialLocked()
+
+            // (b) purchase invoice + items
+            val purchaseId = purchaseDao.insert(
+                PurchaseInvoiceEntity(
+                    serial = serial,
+                    supplierId = resolvedSupplierId,
+                    supplierName = snapshotName,
+                    supplierPhone = snapshotPhone,
+                    total = total,
+                    paid = paidAmount,
+                    remaining = remaining,
+                    paymentMode = paymentMode,
+                    createdAt = now
+                )
+            )
+            purchaseItemDao.insertAll(
+                lines.map { line ->
+                    PurchaseItemEntity(
+                        invoiceId = purchaseId,
+                        productId = line.productId,
+                        productName = line.productName,
+                        unit = line.unit,
+                        quantity = line.quantity,
+                        unitCost = line.unitCost,
+                        lineTotal = line.lineTotal,
+                        variantId = line.variantId,
+                        variantName = line.variantName
+                    )
+                }
+            )
+
+            // (c)+(d) stock-in + last-cost price update, once per pool: two
+            // lines on the same pool sum their quantities, and the LAST
+            // line's cost is the one that wins.
+            val qtyByKey = lines.groupBy { it.stockKey }
+                .mapValues { entry -> entry.value.sumOf { it.quantity } }
+            val costByKey = lines.groupBy { it.stockKey }
+                .mapValues { entry -> entry.value.last().unitCost }
+            for ((key, qty) in qtyByKey) {
+                val cost = costByKey.getValue(key)
+                val variantId = key.variantId
+                if (variantId != null) {
+                    val variant = variantDao.getById(variantId)
+                        ?: throw IllegalStateException("المتغير غير موجود")
+                    variantDao.update(
+                        variant.copy(quantity = variant.quantity + qty, purchasePrice = cost)
+                    )
+                } else {
+                    val product = productDao.getById(key.productId)
+                        ?: throw IllegalStateException("المنتج غير موجود")
+                    val current = inventoryDao.getQuantity(key.productId)
+                    if (current == null) {
+                        inventoryDao.upsert(InventoryEntity(key.productId, qty))
+                    } else {
+                        inventoryDao.setQuantity(key.productId, current + qty)
+                    }
+                    productDao.update(product.copy(purchasePrice = cost))
+                }
+            }
+            purchaseId
+        }.also { changed() }
+    }
+
+    /** Must only be called inside a transaction: reads and bumps the purchase counter in `settings`. */
+    private suspend fun nextPurchaseSerialLocked(): String {
+        val current = settingDao.getValue(KEY_PURCHASE_COUNTER)?.toIntOrNull() ?: 0
+        val next = current + 1
+        settingDao.put(SettingEntity(KEY_PURCHASE_COUNTER, next.toString()))
+        return String.format(Locale.US, "PUR-%04d", next)
+    }
+
+    companion object {
+        private const val KEY_PURCHASE_COUNTER = "purchase_counter"
+        const val NO_SUPPLIER_NAME = "بدون مورّد"
+    }
+}

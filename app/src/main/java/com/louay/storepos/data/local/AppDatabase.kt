@@ -20,9 +20,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReturnEntity::class,
         CategoryEntity::class,
         ProductVariantEntity::class,
-        HeldSaleEntity::class
+        HeldSaleEntity::class,
+        SupplierEntity::class,
+        PurchaseInvoiceEntity::class,
+        PurchaseItemEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,6 +41,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun variantDao(): VariantDao
     abstract fun heldSaleDao(): HeldSaleDao
+    abstract fun supplierDao(): SupplierDao
+    abstract fun purchaseDao(): PurchaseDao
+    abstract fun purchaseItemDao(): PurchaseItemDao
 
     companion object {
         @Volatile
@@ -144,12 +150,70 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 → v6 (app v1.2): the buying side — suppliers (table #13),
+         * purchase_invoices (#14) and purchase_items (#15). The CREATE TABLEs
+         * mirror exactly what Room generates for the entities on a fresh v6
+         * install — same column order (entity field order), types and
+         * nullability; the entities declare no @ColumnInfo defaults, so the
+         * SQL carries no DEFAULT clauses. purchase_items keeps the FK to its
+         * invoice (ON DELETE CASCADE) and the two indices invoice_items has.
+         * Pure table creation: no existing data moves.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `suppliers` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`phone` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `purchase_invoices` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`serial` TEXT NOT NULL, " +
+                        "`supplierId` INTEGER, " +
+                        "`supplierName` TEXT NOT NULL, " +
+                        "`supplierPhone` TEXT NOT NULL, " +
+                        "`total` REAL NOT NULL, " +
+                        "`paid` REAL NOT NULL, " +
+                        "`remaining` REAL NOT NULL, " +
+                        "`paymentMode` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `purchase_items` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`invoiceId` INTEGER NOT NULL, " +
+                        "`productId` INTEGER NOT NULL, " +
+                        "`productName` TEXT NOT NULL, " +
+                        "`unit` TEXT NOT NULL, " +
+                        "`quantity` REAL NOT NULL, " +
+                        "`unitCost` REAL NOT NULL, " +
+                        "`lineTotal` REAL NOT NULL, " +
+                        "`variantId` INTEGER, " +
+                        "`variantName` TEXT, " +
+                        "FOREIGN KEY(`invoiceId`) REFERENCES `purchase_invoices`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purchase_items_invoiceId` " +
+                        "ON `purchase_items` (`invoiceId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_purchase_items_productId` " +
+                        "ON `purchase_items` (`productId`)"
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "storepos.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build().also { instance = it }
         }
     }

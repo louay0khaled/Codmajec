@@ -105,6 +105,20 @@ data class CustomerEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/**
+ * A supplier the shop buys stock from (DB v6 — table #13). The mirror of
+ * [CustomerEntity] on the buying side: purchase invoices snapshot the
+ * supplier's name/phone at purchase time, so editing a supplier later never
+ * rewrites purchase history.
+ */
+@Entity(tableName = "suppliers")
+data class SupplierEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val phone: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "invoices")
 data class InvoiceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -145,6 +159,65 @@ data class InvoiceItemEntity(
     val variantName: String? = null
 ) {
     /** Display name used by invoice/PDF/WhatsApp/exports: «product — variant». */
+    val displayName: String
+        get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
+}
+
+/**
+ * One purchase invoice (DB v6 — table #14): stock the shop bought IN from a
+ * supplier. The mirror of [InvoiceEntity] on the buying side — serial
+ * «PUR-0001…», supplier name/phone snapshots, and the same money triple
+ * (total / paid / remaining) under the same [PaymentModes]: [remaining] is
+ * what the SHOP still owes the supplier. A null [supplierId] is an
+ * unregistered supplier («بدون مورّد»); the snapshots still carry the name.
+ */
+@Entity(tableName = "purchase_invoices")
+data class PurchaseInvoiceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val serial: String,
+    val supplierId: Long? = null,
+    val supplierName: String,
+    val supplierPhone: String,
+    val total: Double,
+    val paid: Double,
+    val remaining: Double,
+    val paymentMode: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * One line of a purchase invoice (DB v6 — table #15), mirroring
+ * [InvoiceItemEntity]: product/unit snapshots plus [unitCost] — the purchase
+ * price per unit AT PURCHASE TIME. Later purchases overwrite the product's
+ * live purchasePrice (last purchase price wins), but this snapshot is what
+ * keeps old purchase invoices truthful.
+ */
+@Entity(
+    tableName = "purchase_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = PurchaseInvoiceEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["invoiceId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("invoiceId"), Index("productId")]
+)
+data class PurchaseItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val invoiceId: Long,
+    val productId: Long,
+    val productName: String,
+    val unit: String,
+    val quantity: Double,
+    val unitCost: Double,
+    val lineTotal: Double,
+    /** Variant snapshot: which variant was bought in, under its name at purchase time. */
+    val variantId: Long? = null,
+    val variantName: String? = null
+) {
+    /** Display name, composed exactly like a sales line: «product — variant». */
     val displayName: String
         get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
 }
@@ -253,6 +326,12 @@ data class InvoiceWithItems(
     val items: List<InvoiceItemEntity>
 )
 
+/** Ready-made purchase invoice with its items, for detail / PDF / sharing. */
+data class PurchaseWithItems(
+    val purchase: PurchaseInvoiceEntity,
+    val items: List<PurchaseItemEntity>
+)
+
 // ---------------------------------------------------------------------------
 // Dashboard economic-study aggregates (v1.8). Every figure below is produced
 // by ONE SQL aggregate query in the DAOs — the dashboard never loads full
@@ -300,6 +379,25 @@ data class CustomerBalanceRow(
     val customerId: Long,
     val name: String,
     val balance: Double
+)
+
+/**
+ * One supplier's outstanding balance (DB v6): Σ remaining over their purchase
+ * invoices — what the SHOP still owes them. Computed by ONE SQL aggregate in
+ * the DAOs, mirroring [CustomerBalanceRow]; unlike the customer side there is
+ * no separate supplier-payments ledger, so the stored per-invoice remaining
+ * IS the balance source.
+ */
+data class SupplierBalanceRow(
+    val supplierId: Long,
+    val name: String,
+    val balance: Double
+)
+
+/** Purchase figures for one period [from, to): count + total bought in (DB v6). */
+data class PurchasePeriodFigures(
+    val purchaseCount: Int,
+    val purchasesTotal: Double
 )
 
 /** Revenue of one local calendar day; [day] is 'yyyy-MM-dd' in local time. */
