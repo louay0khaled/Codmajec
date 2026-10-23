@@ -582,6 +582,43 @@ fun PosScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
+            // dev.5 header block: title/shop row + search + categories +
+            // rate strip read as ONE designed header. The product tile
+            // geometry below is untouched (the owner praised it).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.PointOfSale, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "نقطة البيع",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        session?.storeName?.ifBlank { "متجري" } ?: "متجري",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
             // Sticky live search + continuous-scan entry point. USB/Bluetooth HID
             // scanners type straight into this field (barcode matches exactly).
             Row(
@@ -609,6 +646,33 @@ fun PosScreen(
                     Spacer(Modifier.size(6.dp))
                     Text("مسح")
                 }
+            }
+
+            // Exchange-rate strip (dev.5: part of the header block — moved
+            // up from above the cart bar, where dev.4 put it): the saved
+            // quote's two sides, shown only while a quote exists; the
+            // cashier sees the rate the cart converts at before checkout.
+            if (rateQuote != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        "دولار اليوم — شراء ${Numbers.money(rateQuote.buyOld)} • " +
+                            "مبيع ${Numbers.money(rateQuote.sellOld)} ل.س",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
             }
 
             // Category filter chips (owner-defined categories; hidden when none exist)
@@ -702,6 +766,8 @@ fun PosScreen(
                 itemCount = itemCount,
                 total = total,
                 rateQuote = rateQuote,
+                cartCurrency = cartCurrency,
+                onCurrencyChange = { cartCurrency = it },
                 enabled = cart.isNotEmpty(),
                 heldCount = heldSales.size,
                 onHold = {
@@ -1264,11 +1330,14 @@ private fun PosTile(
 }
 
 /** Persistent bottom bar: hold/resume row + item count + total + checkout button. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CartSummaryBar(
     itemCount: Int,
     total: Double,
     rateQuote: RateQuote? = null,
+    cartCurrency: String = Currencies.SYP,
+    onCurrencyChange: (String) -> Unit = {},
     enabled: Boolean,
     heldCount: Int,
     onHold: () -> Unit,
@@ -1305,34 +1374,18 @@ private fun CartSummaryBar(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        // Exchange-rate strip (v1.2-dev.4, spec: فوق السلة): the saved
-        // quote's two sides, shown only while the USD feature has a quote —
-        // the cashier sees the rate the cart converts at before checkout.
-        if (rateQuote != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    "دولار اليوم — شراء ${Numbers.money(rateQuote.buyOld)} • " +
-                        "مبيع ${Numbers.money(rateQuote.sellOld)} ل.س",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1
-                )
-            }
-        }
+        // dev.5 redesigned cart bar: the total is the DOMINANT number
+        // (headlineMedium), the item count sits above it, the currency
+        // toggle (same state the checkout sheet drives) sits beside it
+        // while a quote exists, and checkout is a full-height dominant
+        // gradient block. The rate strip moved to the header (dev.5).
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1341,10 +1394,11 @@ private fun CartSummaryBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "المجموع: ${Numbers.money(total)} ل.س",
-                    style = MaterialTheme.typography.titleLarge,
+                    "${Numbers.money(total)} ل.س",
+                    style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
                 )
                 // v1.2-dev.3: the cart total on the other two scales.
                 Currency.secondaryLine(total, rateQuote?.sellOld)?.let { secondary ->
@@ -1356,10 +1410,21 @@ private fun CartSummaryBar(
                     )
                 }
             }
+            if (rateQuote != null) {
+                SingleChoiceSegmentedButtonRow {
+                    listOf(Currencies.SYP to "ل.س", Currencies.USD to "$").forEachIndexed { index, (code, label) ->
+                        SegmentedButton(
+                            selected = cartCurrency == code,
+                            onClick = { onCurrencyChange(code) },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2)
+                        ) { Text(label) }
+                    }
+                }
+            }
             val brush = primaryGradient()
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(
                         if (enabled) brush
                         else androidx.compose.ui.graphics.Brush.linearGradient(
@@ -1370,7 +1435,7 @@ private fun CartSummaryBar(
                         )
                     )
                     .clickable(enabled = enabled, onClick = onCheckout)
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                    .padding(horizontal = 26.dp, vertical = 18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 // v1.10: the cart icon pulses whenever the count grows.
@@ -1379,13 +1444,13 @@ private fun CartSummaryBar(
                     Icon(
                         Icons.Filled.ShoppingCart, contentDescription = null,
                         tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(24.dp)
                             .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
                         "إتمام البيع",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )

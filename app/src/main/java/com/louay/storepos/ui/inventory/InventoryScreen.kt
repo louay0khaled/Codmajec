@@ -2,7 +2,9 @@ package com.louay.storepos.ui.inventory
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,8 +85,10 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StatusBadge
+import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -115,6 +120,11 @@ class InventoryViewModel(
 
     val allProducts: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Header stats strip inputs (dev.5): Σ over ALL products, unfiltered. */
+    fun inventoryCostValue(): Double = allProducts.value.sumOf { it.quantity * it.purchasePrice }
+    fun inventorySaleValue(): Double = allProducts.value.sumOf { it.quantity * it.sellPrice }
+    fun lowStockCount(): Int = allProducts.value.count { it.quantity < 5.0 }
 
     val categories = storeRepository.observeCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -163,7 +173,8 @@ fun InventoryScreen(
     onEditProduct: (Long) -> Unit,
     onAddProduct: () -> Unit,
     onManageCategories: () -> Unit,
-    onImportProducts: () -> Unit
+    onImportProducts: () -> Unit,
+    onCreatePurchase: () -> Unit = {}
 ) {
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
         initializer { InventoryViewModel(container.storeRepository, container.exportRepository) }
@@ -196,6 +207,112 @@ fun InventoryScreen(
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            // dev.5 — the inventory page IS the purchases home (owner's
+            // model): a stats strip, then the DOMINANT purchase-invoice
+            // CTA. A purchase invoice is how products AND stock enter.
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "المنتجات",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Numbers.int(allProducts.size),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "قيمة التكلفة",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Numbers.money(viewModel.inventoryCostValue()),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "قيمة البيع",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Numbers.money(viewModel.inventorySaleValue()),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "منخفض",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Numbers.int(viewModel.lowStockCount()),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (viewModel.lowStockCount() > 0) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            PremiumCard(
+                onClick = {
+                    container.soundManager.play(SoundEvent.CLICK)
+                    onCreatePurchase()
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.tertiary
+                                )
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        Icons.Filled.ShoppingBag,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "فاتورة شراء — إضافة بضاعة",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Text(
+                            "منها تُعرَّف المنتجات الجديدة وتدخل الكميات للمخزون",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { viewModel.query.value = it },
@@ -354,6 +471,7 @@ fun InventoryScreen(
                     ProductGridCard(
                         product,
                         rateQuote = rateQuote,
+                        categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
                 }
@@ -371,6 +489,7 @@ fun InventoryScreen(
                     ProductListRow(
                         product,
                         rateQuote = rateQuote,
+                        categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
                 }
@@ -425,9 +544,13 @@ fun InventoryScreen(
 private fun ProductGridCard(
     product: ProductWithStock,
     rateQuote: com.louay.storepos.util.RateQuote? = null,
+    categoryName: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    // dev.5 recomposition: image band on top, then name + category chip,
+    // a stock PILL, and a triple-price block (sell dominant / cost small /
+    // new-lira+USD secondary) — visibly different from dev.4's text rows.
     PremiumCard(modifier = modifier, onClick = onClick) {
         Column {
             ProductImage(
@@ -438,48 +561,58 @@ private fun ProductGridCard(
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    product.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StockChip(product.quantity, product.unit)
+                    if (categoryName != null) {
+                        Text(
+                            categoryName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        product.name,
+                        "بيع ${Numbers.money(product.sellPrice)} ل.س",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
+                        color = MaterialTheme.colorScheme.primary
                     )
-                    StatusBadge(product.quantity)
-                }
-                Text(
-                    "المتبقي: ${Numbers.qty(product.quantity)} ${product.unit}",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    "سعر البيع: ${Numbers.money(product.sellPrice)} ل.س",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                // v1.2-dev.3: compact triple-price secondary line (new lira
-                // + USD at the saved sell rate); absent without a quote.
-                com.louay.storepos.util.Currency.secondaryLine(
-                    product.sellPrice, rateQuote?.sellOld
-                )?.let { secondary ->
                     Text(
-                        secondary,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        "شراء ${Numbers.money(product.purchasePrice)} ل.س",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    com.louay.storepos.util.Currency.secondaryLine(
+                        product.sellPrice, rateQuote?.sellOld
+                    )?.let { secondary ->
+                        Text(
+                            secondary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
-                Text(
-                    "قيمة المخزون: ${Numbers.money(product.quantity * product.sellPrice)} ل.س",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
             }
         }
     }
@@ -489,31 +622,55 @@ private fun ProductGridCard(
 private fun ProductListRow(
     product: ProductWithStock,
     rateQuote: com.louay.storepos.util.RateQuote? = null,
+    categoryName: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    // dev.5 recomposition: square thumb, name + category chip, stock pill,
+    // and the triple-price block on the trailing side.
     PremiumCard(modifier = modifier, onClick = onClick) {
         Row(
             Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ProductImage(
                 path = product.imagePath,
                 modifier = Modifier
-                    .width(48.dp)
-                    .height(64.dp)
+                    .size(64.dp)
                     .clip(RoundedCornerShape(14.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(product.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StockChip(product.quantity, product.unit)
+                    if (categoryName != null) {
+                        Text(
+                            categoryName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "${Numbers.qty(product.quantity)} ${product.unit} • بيع ${Numbers.money(product.sellPrice)} ل.س",
+                    Numbers.money(product.sellPrice) + " ل.س",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "شراء ${Numbers.money(product.purchasePrice)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                // v1.2-dev.3: same compact secondary line as the grid card.
                 com.louay.storepos.util.Currency.secondaryLine(
                     product.sellPrice, rateQuote?.sellOld
                 )?.let { secondary ->
@@ -524,14 +681,7 @@ private fun ProductListRow(
                         maxLines = 1
                     )
                 }
-                Text(
-                    "القيمة: ${Numbers.money(product.quantity * product.sellPrice)} ل.س",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
             }
-            StatusBadge(product.quantity)
         }
     }
 }

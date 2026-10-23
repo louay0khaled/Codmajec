@@ -5,6 +5,7 @@ import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.Currencies
 import com.louay.storepos.data.local.InventoryEntity
 import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.PurchaseInvoiceEntity
 import com.louay.storepos.data.local.PurchaseItemEntity
 import com.louay.storepos.data.local.PurchasePeriodFigures
@@ -12,20 +13,41 @@ import com.louay.storepos.data.local.PurchaseWithItems
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.SupplierBalanceRow
 import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.data.local.Units
 import com.louay.storepos.util.DataChangeBus
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * A brand-new product defined INLINE on a purchase line (v1.2-dev.5) — the
+ * owner's model: the purchase invoice is how products enter the shop, so a
+ * restock of something the shop has never carried carries the product's
+ * definition with it. [PurchaseRepository.createPurchase] creates the
+ * product (and its inventory row) inside the purchase transaction, then
+ * stocks it in from the same line. [sellPrice] is always SYP (the shop's
+ * canonical scale); the line's unit cost is the purchase price.
+ */
+data class NewProductSpec(
+    val name: String,
+    val unit: String,
+    val sellPrice: Double,
+    val barcode: String? = null,
+    val categoryId: Long? = null
+)
+
 /** One purchase line at entry time (product snapshot + quantity + unit cost). */
 data class PurchaseLine(
-    val productId: Long,
+    /** 0 when this line defines a NEW product inline (see [newProduct]). */
+    val productId: Long = 0,
     val productName: String,
     val unit: String,
     val unitCost: Double,
     val quantity: Double,
     /** Variant identity: lines stock into (productId, variantId) pools, exactly like sales. */
     val variantId: Long? = null,
-    val variantName: String? = null
+    val variantName: String? = null,
+    /** Non-null: this line CREATES the product inside the purchase transaction. */
+    val newProduct: NewProductSpec? = null
 ) {
     val lineTotal: Double get() = unitCost * quantity
 
@@ -150,6 +172,17 @@ class PurchaseRepository(
         lines.forEach { line ->
             require(line.quantity > 0.0) { "كمية غير صالحة للمنتج: ${line.displayName}" }
             require(line.unitCost >= 0.0) { "سعر شراء غير صالح للمنتج: ${line.displayName}" }
+            val spec = line.newProduct
+            if (spec != null) {
+                // Inline NEW product (dev.5): same discipline as the product
+                // form — a name, a known unit, a non-negative sell price.
+                require(spec.name.isNotBlank()) { "اسم المنتج الجديد مطلوب" }
+                require(spec.unit in Units.ALL) { "وحدة غير صالحة للمنتج الجديد: ${spec.name}" }
+                require(spec.sellPrice >= 0.0) { "سعر بيع غير صالح للمنتج الجديد: ${spec.name}" }
+                require(line.variantId == null) { "المنتج الجديد لا يمكن أن يكون متغيرًا" }
+            } else {
+                require(line.productId > 0) { "منتج غير معروف في فاتورة الشراء" }
+            }
         }
         // USD entry → SYP storage: convert the unit costs ONCE, here, so
         // every figure below (stock-in price updates, totals, balances)
@@ -187,7 +220,40 @@ class PurchaseRepository(
             }
             if (snapshotName.isBlank()) snapshotName = NO_SUPPLIER_NAME
 
-            val total = effectiveLines.sumOf { it.lineTotal }
+            // (a2) Inline NEW products (dev.5): create each distinct spec
+            // ONCE inside this same transaction — the exact mirror of
+            // StoreRepository.addProduct (product row + its inventory row
+            // at 0) — then point the line at the new id so the stock-in
+            // below treats it like any restock. The product's purchasePrice
+            // starts at the line's (converted) cost; the stock-in step
+            // re-affirms it as the last-cost price.
+            val resolvedLines = ArrayList<PurchaseLine>(effectiveLines.size)
+            val newProductIds = mutableMapOf<NewProductSpec, Long>()
+            for (line in effectiveLines) {
+                val spec = line.newProduct
+                if (spec == null) {
+                    resolvedLines += line
+                    continue
+                }
+                val createdId = newProductIds[spec] ?: run {
+                    val newId = productDao.insert(
+                        ProductEntity(
+                            name = spec.name.trim(),
+                            unit = spec.unit,
+                            purchasePrice = line.unitCost,
+                            sellPrice = spec.sellPrice,
+                            barcode = spec.barcode?.trim()?.ifBlank { null },
+                            categoryId = spec.categoryId
+                        )
+                    )
+                    inventoryDao.upsert(InventoryEntity(productId = newId, quantity = 0.0))
+                    newProductIds[spec] = newId
+                    newId
+                }
+                resolvedLines += line.copy(productId = createdId, productName = spec.name.trim())
+            }
+
+            val total = resolvedLines.sumOf { it.lineTotal }
             val paidAmount = when (paymentMode) {
                 PaymentModes.FULL -> total
                 PaymentModes.PARTIAL -> paid.coerceIn(0.0, total)
@@ -218,7 +284,7 @@ class PurchaseRepository(
                 )
             )
             purchaseItemDao.insertAll(
-                effectiveLines.map { line ->
+                resolvedLines.map { line ->
                     PurchaseItemEntity(
                         invoiceId = purchaseId,
                         productId = line.productId,
@@ -236,9 +302,9 @@ class PurchaseRepository(
             // (c)+(d) stock-in + last-cost price update, once per pool: two
             // lines on the same pool sum their quantities, and the LAST
             // line's cost is the one that wins.
-            val qtyByKey = effectiveLines.groupBy { it.stockKey }
+            val qtyByKey = resolvedLines.groupBy { it.stockKey }
                 .mapValues { entry -> entry.value.sumOf { it.quantity } }
-            val costByKey = effectiveLines.groupBy { it.stockKey }
+            val costByKey = resolvedLines.groupBy { it.stockKey }
                 .mapValues { entry -> entry.value.last().unitCost }
             for ((key, qty) in qtyByKey) {
                 val cost = costByKey.getValue(key)

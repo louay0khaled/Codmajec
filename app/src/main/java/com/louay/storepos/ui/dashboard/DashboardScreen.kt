@@ -58,7 +58,14 @@ import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Store
+import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.ShimmerBox
 import com.louay.storepos.ui.components.StatCard
 import com.louay.storepos.ui.components.primaryGradient
@@ -256,7 +263,12 @@ class DashboardViewModel(
 fun DashboardScreen(
     container: AppContainer,
     onEditProduct: (Long) -> Unit,
-    onOpenCustomer: (Long) -> Unit
+    onOpenCustomer: (Long) -> Unit,
+    onOpenPos: () -> Unit = {},
+    onCreatePurchase: () -> Unit = {},
+    onAddProduct: () -> Unit = {},
+    onOpenInvoices: () -> Unit = {},
+    onOpenCustomers: () -> Unit = {}
 ) {
     val viewModel: DashboardViewModel = viewModel(factory = viewModelFactory {
         initializer {
@@ -284,9 +296,6 @@ fun DashboardScreen(
     val lowThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
     val lowFilter by viewModel.lowStockFilter.collectAsStateWithLifecycle()
     val seenKeys = remember { mutableSetOf<Any>() }
-    // The greeting panel frosts against the identity backdrop in every
-    // identity since v1.9 (glass chrome is universal now).
-    val glass = true
 
     val visibleLowStock = remember(lowStockEntries, lowFilter) {
         when (lowFilter) {
@@ -304,13 +313,13 @@ fun DashboardScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Greeting panel (fixed in v1.8: explicit onSurface-family colors and a
-        // clean stacked layout — the store name previously rendered black and
-        // overlapped the welcome line on the frosted panel).
-        GreetingPanel(
+        // Shop header band (dev.5 recomposition): the shop's own identity
+        // leads the page — logo + name + phone on the identity gradient,
+        // with today's date — replacing the dev.4 frosted greeting panel.
+        ShopHeaderBand(
             storeName = session?.storeName?.ifBlank { "متجري" } ?: "متجري",
             phone = session?.ownerPhone ?: "",
-            glass = glass
+            logoPath = session?.logoPath ?: ""
         )
 
         // ---------------- Hero KPI card (v1.2-dev.4 overhaul) ----------------
@@ -407,6 +416,55 @@ fun DashboardScreen(
                 chipColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        // -------- Quick actions grid (dev.5) --------
+        // 2 rows × 3 icon tiles: the six moves the owner makes all day,
+        // one tap from the dashboard. «فاتورة بيع» and «نقطة البيع» both
+        // land on the POS (a sale IS made there); «فاتورة شراء» opens the
+        // purchase creator directly.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SectionHeader("إجراءات سريعة")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                QuickActionTile(
+                    icon = Icons.Filled.PointOfSale,
+                    label = "نقطة البيع",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenPos
+                )
+                QuickActionTile(
+                    icon = Icons.Filled.ShoppingBag,
+                    label = "فاتورة شراء",
+                    modifier = Modifier.weight(1f),
+                    onClick = onCreatePurchase
+                )
+                QuickActionTile(
+                    icon = Icons.Filled.Add,
+                    label = "منتج جديد",
+                    modifier = Modifier.weight(1f),
+                    onClick = onAddProduct
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                QuickActionTile(
+                    icon = Icons.Filled.Receipt,
+                    label = "فاتورة بيع",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenPos
+                )
+                QuickActionTile(
+                    icon = Icons.Filled.People,
+                    label = "الزبائن والموردون",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenCustomers
+                )
+                QuickActionTile(
+                    icon = Icons.Filled.ReceiptLong,
+                    label = "الفواتير",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenInvoices
+                )
+            }
         }
 
         // One period selector drives the whole money study below.
@@ -753,45 +811,115 @@ fun DashboardScreen(
 }
 
 /**
- * Greeting panel: welcome line, store name (bold), phone — a clean stack with
- * explicit onSurface-family colors in EVERY identity (the v1.8 fix for the black,
- * overlapping store name on the frosted panel). Frosted via Haze (glass chrome
- * is universal since v1.9).
+ * Shop header band (dev.5): the shop's identity as the page header —
+ * logo in a white disc, store name dominant, phone, and today's date
+ * (Arabic weekday + dd/MM/yyyy with ENGLISH numerals, per house rule),
+ * all on the identity gradient.
  */
 @Composable
-private fun GreetingPanel(storeName: String, phone: String, glass: Boolean) {
-    val textContent: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                "مرحباً بك في متجرك",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                storeName,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (phone.isNotBlank()) {
+private fun ShopHeaderBand(storeName: String, phone: String, logoPath: String) {
+    val weekdayNames = listOf(
+        "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"
+    )
+    val now = Calendar.getInstance()
+    val todayLabel = "${weekdayNames[now.get(Calendar.DAY_OF_WEEK) - 1]} • " +
+        SimpleDateFormat("dd/MM/yyyy", Locale.US).format(now.time)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(primaryGradient())
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (logoPath.isNotBlank()) {
+                    LogoImage(
+                        path = logoPath,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(50))
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.Store,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    phone,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    storeName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1
+                )
+                if (phone.isNotBlank()) {
+                    Text(
+                        phone,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                }
+                Text(
+                    todayLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.85f)
                 )
             }
         }
     }
-    if (glass) {
-        Box(
-            modifier = Modifier
+}
+
+/**
+ * One quick-action tile of the dev.5 dashboard grid: icon in a tinted
+ * disc over a short label, on a PremiumCard. Whole tile is the tap target.
+ */
+@Composable
+private fun QuickActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    PremiumCard(modifier = modifier, onClick = onClick) {
+        Column(
+            Modifier
                 .fillMaxWidth()
-                .glassSurface(RoundedCornerShape(20.dp))
-                .padding(16.dp)
-        ) { textContent() }
-    } else {
-        PremiumCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) { textContent() }
+                .padding(vertical = 14.dp, horizontal = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
         }
     }
 }

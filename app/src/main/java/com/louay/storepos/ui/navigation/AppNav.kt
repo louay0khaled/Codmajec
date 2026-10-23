@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
@@ -94,10 +93,9 @@ import com.louay.storepos.ui.invoice.InvoiceScreen
 import com.louay.storepos.ui.invoice.ReturnScreen
 import com.louay.storepos.ui.pos.PosScreen
 import com.louay.storepos.ui.product.ProductEditScreen
+import com.louay.storepos.ui.invoices.InvoicesScreen
 import com.louay.storepos.ui.purchases.PurchaseCreateScreen
 import com.louay.storepos.ui.purchases.PurchaseDetailScreen
-import com.louay.storepos.ui.purchases.PurchasesScreen
-import com.louay.storepos.ui.sales.SalesScreen
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.theme.GlassBackdrop
 import com.louay.storepos.ui.theme.LocalHazeState
@@ -113,8 +111,7 @@ object Routes {
     const val INVENTORY = "inventory"
     const val CATEGORIES = "categories"
     const val CUSTOMERS = "customers"
-    const val SALES = "sales"
-    const val PURCHASES = "purchases"
+    const val INVOICES = "invoices"
     const val PURCHASE_CREATE = "purchase_create"
     const val PURCHASE = "purchase/{purchaseId}"
     const val CALCULATOR = "calculator"
@@ -139,9 +136,8 @@ private val SECTIONS = listOf(
     Section(Routes.POS, "نقطة البيع", Icons.Filled.PointOfSale),
     Section(Routes.DASHBOARD, "لوحة المتابعة", Icons.Filled.Dashboard),
     Section(Routes.INVENTORY, "المخزون", Icons.Filled.Inventory),
-    Section(Routes.CUSTOMERS, "الزبائن", Icons.Filled.People),
-    Section(Routes.SALES, "المبيعات", Icons.Filled.ReceiptLong),
-    Section(Routes.PURCHASES, "المشتريات", Icons.Filled.ShoppingBag),
+    Section(Routes.CUSTOMERS, "الزبائن والموردون", Icons.Filled.People),
+    Section(Routes.INVOICES, "الفواتير", Icons.Filled.ReceiptLong),
     Section(Routes.CALCULATOR, "الآلة الحاسبة", Icons.Filled.Calculate),
     Section(Routes.SETTINGS, "الإعدادات", Icons.Filled.Settings)
 )
@@ -495,7 +491,14 @@ private fun AppNavHost(
             DashboardScreen(
                 container = container,
                 onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
-                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) }
+                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) },
+                // dev.5 quick actions: sections ride the SAME state-saving
+                // section switch as the drawer (passed down from AppShell).
+                onOpenPos = { navController.navigateToSection(Routes.POS) },
+                onCreatePurchase = { navController.navigate(Routes.PURCHASE_CREATE) },
+                onAddProduct = { navController.navigate(Routes.productEdit()) },
+                onOpenInvoices = { navController.navigateToSection(Routes.INVOICES) },
+                onOpenCustomers = { navController.navigateToSection(Routes.CUSTOMERS) }
             )
         }
         composable(Routes.INVENTORY) {
@@ -504,7 +507,8 @@ private fun AppNavHost(
                 onEditProduct = { id -> navController.navigate(Routes.productEdit(id)) },
                 onAddProduct = { navController.navigate(Routes.productEdit()) },
                 onManageCategories = { navController.navigate(Routes.CATEGORIES) },
-                onImportProducts = { navController.navigate(Routes.PRODUCT_IMPORT) }
+                onImportProducts = { navController.navigate(Routes.PRODUCT_IMPORT) },
+                onCreatePurchase = { navController.navigate(Routes.PURCHASE_CREATE) }
             )
         }
         composable(Routes.PRODUCT_IMPORT) {
@@ -525,17 +529,11 @@ private fun AppNavHost(
                 onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) }
             )
         }
-        composable(Routes.SALES) {
-            SalesScreen(
+        composable(Routes.INVOICES) {
+            InvoicesScreen(
                 container = container,
-                onOpenInvoice = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
-            )
-        }
-        composable(Routes.PURCHASES) {
-            PurchasesScreen(
-                container = container,
-                onOpenPurchase = { purchaseId -> navController.navigate(Routes.purchase(purchaseId)) },
-                onCreatePurchase = { navController.navigate(Routes.PURCHASE_CREATE) }
+                onOpenInvoice = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) },
+                onOpenPurchase = { purchaseId -> navController.navigate(Routes.purchase(purchaseId)) }
             )
         }
         composable(Routes.PURCHASE_CREATE) {

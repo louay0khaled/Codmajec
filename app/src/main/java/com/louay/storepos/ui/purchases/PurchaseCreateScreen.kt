@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocalShipping
@@ -25,11 +26,15 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -59,6 +64,8 @@ import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ProductWithStock
 import com.louay.storepos.data.local.SupplierEntity
 import com.louay.storepos.data.local.Units
+import com.louay.storepos.data.local.CategoryEntity
+import com.louay.storepos.data.repo.NewProductSpec
 import com.louay.storepos.data.repo.PurchaseLine
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.GradientButton
@@ -81,7 +88,9 @@ private data class DraftLine(
     val variantName: String?,
     val unit: String,
     val qtyText: String,
-    val costText: String
+    val costText: String,
+    /** Non-null: the line defines a NEW product inline (dev.5, Part A). */
+    val newProduct: NewProductSpec? = null
 ) {
     val displayName: String
         get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
@@ -120,6 +129,9 @@ fun PurchaseCreateScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val suppliers by container.purchaseRepository.observeSuppliers()
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val categories by container.storeRepository.observeCategories()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    var showNewProductDialog by remember { mutableStateOf(false) }
     // Effective quote exists ONLY with the master switch on AND a fetched
     // rate — the same single gate as the POS (dev.3).
     val usdEnabled by container.settingsRepository.usdEnabled
@@ -189,6 +201,33 @@ fun PurchaseCreateScreen(
                 unit = product.unit,
                 qtyText = Numbers.editable(stepFor(product.unit)),
                 costText = costPrefill(sypCost)
+            )
+        }
+        sounds.play(SoundEvent.ADD_TO_CART)
+        error = null
+    }
+
+    /** Adds (or quantity-bumps) a line defining a NEW product inline (dev.5). */
+    fun addNewProductLine(spec: NewProductSpec) {
+        val existingIndex = lines.indexOfFirst {
+            it.newProduct != null && it.newProduct.name.trim() == spec.name.trim()
+        }
+        if (existingIndex >= 0) {
+            val existing = lines[existingIndex]
+            lines[existingIndex] = existing.copy(
+                qtyText = Numbers.editable(existing.quantity + stepFor(spec.unit))
+            )
+        } else {
+            lines += DraftLine(
+                key = nextKey++,
+                productId = 0,
+                variantId = null,
+                productName = spec.name.trim(),
+                variantName = null,
+                unit = spec.unit,
+                qtyText = Numbers.editable(stepFor(spec.unit)),
+                costText = "",
+                newProduct = spec
             )
         }
         sounds.play(SoundEvent.ADD_TO_CART)
@@ -391,6 +430,18 @@ fun PurchaseCreateScreen(
                     Icon(Icons.Filled.QrCodeScanner, contentDescription = "مسح باركود")
                 }
             }
+            // dev.5 (owner's model): the purchase invoice is where products
+            // are BORN — a product the shop has never carried is defined
+            // right here and stocked in by this same invoice.
+            TextButton(onClick = { showNewProductDialog = true }) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    "منتج جديد — يُعرَّف ويُخزَّن من هذه الفاتورة",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             if (productResults.isNotEmpty()) {
                 Column {
                     productResults.forEach { product ->
@@ -445,6 +496,14 @@ fun PurchaseCreateScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
                                 )
+                                if (line.newProduct != null) {
+                                    Text(
+                                        "منتج جديد • بيع ${Numbers.money(line.newProduct.sellPrice)} ل.س",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 IconButton(
                                     onClick = { lines.removeAt(index) },
                                     modifier = Modifier.size(36.dp)
@@ -608,7 +667,8 @@ fun PurchaseCreateScreen(
                                             unitCost = line.unitCost,
                                             quantity = line.quantity,
                                             variantId = line.variantId,
-                                            variantName = line.variantName
+                                            variantName = line.variantName,
+                                            newProduct = line.newProduct
                                         )
                                     },
                                     paid = paidSyp,
@@ -680,4 +740,143 @@ fun PurchaseCreateScreen(
             onDismiss = { showScanner = false }
         )
     }
+
+    if (showNewProductDialog) {
+        NewProductDialog(
+            categories = categories,
+            onDismiss = { showNewProductDialog = false },
+            onConfirm = { spec ->
+                showNewProductDialog = false
+                addNewProductLine(spec)
+            }
+        )
+    }
+}
+
+/**
+ * Compact inline definition of a brand-new product (dev.5): name, unit,
+ * sell price (always SYP — the canonical scale), optional barcode and
+ * optional category. The product is created by the purchase transaction
+ * itself; quantity and purchase cost are entered on the resulting line.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NewProductDialog(
+    categories: List<CategoryEntity>,
+    onDismiss: () -> Unit,
+    onConfirm: (NewProductSpec) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf(Units.PIECE) }
+    var sellText by remember { mutableStateOf("") }
+    var barcode by remember { mutableStateOf("") }
+    var categoryId by remember { mutableStateOf<Long?>(null) }
+    var categoryMenuOpen by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("منتج جديد") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                Text(
+                    "سيُنشأ هذا المنتج في مخزونك عند تأكيد الفاتورة، وتدخل كميته منها مباشرة.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PremiumTextField(
+                    value = name,
+                    onValueChange = { name = it; error = null },
+                    label = "اسم المنتج"
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    Units.ALL.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = unit == option,
+                            onClick = { unit = option },
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = Units.ALL.size)
+                        ) { Text(option) }
+                    }
+                }
+                PremiumTextField(
+                    value = sellText,
+                    onValueChange = { sellText = Numbers.sanitizeDecimal(it); error = null },
+                    label = "سعر البيع (ل.س)",
+                    keyboardType = KeyboardType.Decimal
+                )
+                PremiumTextField(
+                    value = barcode,
+                    onValueChange = { barcode = it; error = null },
+                    label = "الباركود (اختياري)"
+                )
+                if (categories.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = categoryMenuOpen,
+                        onExpandedChange = { categoryMenuOpen = it },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = categories.firstOrNull { it.id == categoryId }?.name ?: "بدون فئة",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("الفئة (اختياري)") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuOpen)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = categoryMenuOpen,
+                            onDismissRequest = { categoryMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("بدون فئة") },
+                                onClick = { categoryId = null; categoryMenuOpen = false }
+                            )
+                            categories.forEach { category ->
+                                DropdownMenuItem(
+                                    text = { Text(category.name) },
+                                    onClick = { categoryId = category.id; categoryMenuOpen = false }
+                                )
+                            }
+                        }
+                    }
+                }
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val sell = Numbers.parseDecimal(sellText)
+                error = when {
+                    name.isBlank() -> "اسم المنتج مطلوب"
+                    sellText.isBlank() -> "أدخل سعر بيع المنتج"
+                    sell < 0.0 -> "سعر البيع غير صالح"
+                    else -> null
+                }
+                if (error == null) {
+                    onConfirm(
+                        NewProductSpec(
+                            name = name.trim(),
+                            unit = unit,
+                            sellPrice = sell,
+                            barcode = barcode.trim().ifBlank { null },
+                            categoryId = categoryId
+                        )
+                    )
+                }
+            }) { Text("إضافة للفاتورة") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }
