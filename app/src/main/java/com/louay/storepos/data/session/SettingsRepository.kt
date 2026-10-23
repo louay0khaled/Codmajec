@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.louay.storepos.util.RateQuote
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -81,6 +82,13 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_STATUS = intPreferencesKey("auto_backup_status")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
+        // v1.2 (Phase-0 prototype) — last fetched USD quote, both scales.
+        val USD_BUY_OLD = doublePreferencesKey("usd_buy_old")
+        val USD_SELL_OLD = doublePreferencesKey("usd_sell_old")
+        val USD_BUY_NEW = doublePreferencesKey("usd_buy_new")
+        val USD_SELL_NEW = doublePreferencesKey("usd_sell_new")
+        val USD_FETCHED_AT = longPreferencesKey("usd_fetched_at")
+        val USD_SOURCE_URL = stringPreferencesKey("usd_source_url")
     }
 
     /** Per-event sound variant key (v1.10): variant index, or -1 = «بدون صوت». */
@@ -301,6 +309,49 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSoundVariant(eventName: String, variant: Int) {
         context.settingsDataStore.edit { prefs -> prefs[soundVariantKey(eventName)] = variant }
+    }
+
+    // ------------------------------------------------------------------
+    // v1.2 (Phase-0 prototype) — cached USD exchange-rate quote
+    // ------------------------------------------------------------------
+
+    /**
+     * The last quote the hidden-WebView fetcher read from «الليرة اليوم»
+     * (see util.ExchangeRateFetcher), or null when no fetch has ever
+     * succeeded on this install. Both scales are stored (OLD = the app's
+     * working scale, NEW = as the site prints it) so a later round can
+     * display either without re-deriving one from the other.
+     */
+    val lastRateQuote: Flow<RateQuote?> = context.settingsDataStore.data.map { prefs ->
+        val fetchedAt = prefs[Keys.USD_FETCHED_AT] ?: 0L
+        val buyOld = prefs[Keys.USD_BUY_OLD]
+        val sellOld = prefs[Keys.USD_SELL_OLD]
+        val buyNew = prefs[Keys.USD_BUY_NEW]
+        val sellNew = prefs[Keys.USD_SELL_NEW]
+        if (fetchedAt <= 0L || buyOld == null || sellOld == null || buyNew == null || sellNew == null) {
+            null
+        } else {
+            RateQuote(
+                buyOld = buyOld,
+                sellOld = sellOld,
+                buyNew = buyNew,
+                sellNew = sellNew,
+                fetchedAt = fetchedAt,
+                sourceUrl = prefs[Keys.USD_SOURCE_URL] ?: ""
+            )
+        }
+    }
+
+    /** Persists a freshly fetched quote, replacing the previous cached one. */
+    suspend fun setLastRateQuote(quote: RateQuote) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.USD_BUY_OLD] = quote.buyOld
+            prefs[Keys.USD_SELL_OLD] = quote.sellOld
+            prefs[Keys.USD_BUY_NEW] = quote.buyNew
+            prefs[Keys.USD_SELL_NEW] = quote.sellNew
+            prefs[Keys.USD_FETCHED_AT] = quote.fetchedAt
+            prefs[Keys.USD_SOURCE_URL] = quote.sourceUrl
+        }
     }
 
     suspend fun setThermalPrinter(settings: ThermalPrinterSettings) {

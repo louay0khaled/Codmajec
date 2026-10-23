@@ -12,6 +12,7 @@ import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.DataChangeBus
+import com.louay.storepos.util.ExchangeRateFetcher
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.InvoicePdfGenerator
 import com.louay.storepos.util.SoundManager
@@ -43,6 +44,13 @@ class AppContainer(application: Application) {
 
     /** v1.10: synthesized operation sounds (SoundPool, fire-and-forget). */
     val soundManager: SoundManager = SoundManager(application, settingsRepository, appScope)
+
+    /**
+     * v1.2 (Phase-0 prototype): hidden-WebView USD rate fetcher for
+     * «الليرة اليوم». Stateless — each fetch creates and destroys its
+     * own off-screen WebView on the main thread; Settings drives it.
+     */
+    val exchangeRateFetcher: ExchangeRateFetcher = ExchangeRateFetcher()
 
     /** v1.10: debounced atomic+verified auto-backup (SAF folder + internal copy). */
     val autoBackupManager: AutoBackupManager =

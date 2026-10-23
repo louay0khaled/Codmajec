@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
@@ -81,6 +82,7 @@ import com.louay.storepos.ui.theme.displayName
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.RateQuote
 import com.louay.storepos.util.ShopShortcut
 import com.louay.storepos.util.ThermalPrinter
 import kotlinx.coroutines.launch
@@ -88,9 +90,22 @@ import kotlinx.coroutines.launch
 private enum class PinAction { SET, CHANGE, REMOVE }
 
 /**
+ * USD rate-fetch test state (v1.2, Phase-0 prototype): idle shows the
+ * last persisted quote (if any); failure carries the fetcher's Arabic
+ * reason verbatim — failures are shown, never swallowed.
+ */
+private sealed interface RateFetchUiState {
+    data object Idle : RateFetchUiState
+    data object Loading : RateFetchUiState
+    data class Success(val quote: RateQuote) : RateFetchUiState
+    data class Failure(val reason: String) : RateFetchUiState
+}
+
+/**
  * Settings, reorganized (commercial v1.1.1, owner: the page was «عشوائية
- * جدًا وغير منتظمة»). The screen is now seven calm, ordered sections —
- * المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة، حول التطبيق —
+ * جدًا وغير منتظمة»). The screen is now calm, ordered sections —
+ * المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة، سعر الصرف
+ * (بطاقة اختبار جلب الدولار، أُضيفت في v1.2 Phase-0)، حول التطبيق —
  * each introduced by a [SettingsSectionHeader] and built from the same
  * PremiumCards as before. EVERY control from the old flat page survives
  * in its new home; the ONLY removal is the v1.5 cloud-share backup card
@@ -145,6 +160,10 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = true)
     val thermal by container.settingsRepository.thermalPrinter
         .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
+    // v1.2 (Phase-0) — USD rate-fetch prototype state.
+    val lastRateQuote by container.settingsRepository.lastRateQuote
+        .collectAsStateWithLifecycle(initialValue = null)
+    var rateFetchState by remember { mutableStateOf<RateFetchUiState>(RateFetchUiState.Idle) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -1028,7 +1047,90 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ================= ٧) حول التطبيق =================
+            // ================= ٧) سعر الصرف (اختبار الجلب) =================
+            SettingsSectionHeader("سعر الصرف")
+
+            // ---- اختبار جلب سعر الدولار (v1.2 — نموذج Phase-0 الأولي) ----
+            // Hidden-WebView fetch from «الليرة اليوم» exactly as the owner
+            // specified; the quote is test-only for now (nothing prices
+            // from it yet) and every failure shows its reason.
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "سعر صرف الدولار — اختبار الجلب",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "يفتح التطبيق صفحة «الليرة اليوم» في الخلفية داخل متصفح مخفي " +
+                            "(WebView) — تمامًا كمتصفح حقيقي — ويقرأ سعري شراء الدولار " +
+                            "ومبيعه منها مباشرة. هذا اختبار للآلية فقط: لا يؤثر السعر " +
+                            "المجلوب على أسعار المنتجات بعد.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val fetching = rateFetchState is RateFetchUiState.Loading
+                    GradientButton(
+                        text = if (fetching) "جارٍ الجلب…" else "جلب السعر الآن",
+                        onClick = {
+                            rateFetchState = RateFetchUiState.Loading
+                            scope.launch {
+                                container.exchangeRateFetcher.fetch(context)
+                                    .onSuccess { quote ->
+                                        container.settingsRepository.setLastRateQuote(quote)
+                                        rateFetchState = RateFetchUiState.Success(quote)
+                                    }
+                                    .onFailure { error ->
+                                        rateFetchState = RateFetchUiState.Failure(
+                                            error.message ?: "فشل جلب سعر الصرف لسبب غير معروف"
+                                        )
+                                    }
+                            }
+                        },
+                        enabled = !fetching,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    when (val state = rateFetchState) {
+                        RateFetchUiState.Loading -> Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "جارٍ الجلب… قد يستغرق حتى 40 ثانية أثناء تجاوز صفحة التحقق.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        is RateFetchUiState.Success -> RateQuoteLines(state.quote, "تم الجلب بنجاح")
+                        is RateFetchUiState.Failure -> SelectionContainer {
+                            Text(
+                                "فشل الجلب: ${state.reason}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        RateFetchUiState.Idle -> {
+                            val saved = lastRateQuote
+                            if (saved != null) {
+                                RateQuoteLines(saved, "آخر سعر محفوظ")
+                            } else {
+                                Text(
+                                    "لم يتم جلب السعر بعد على هذا الجهاز.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ================= ٨) حول التطبيق =================
             SettingsSectionHeader("حول التطبيق")
 
             PremiumCard(Modifier.fillMaxWidth()) {
@@ -1192,6 +1294,37 @@ fun SettingsScreen(container: AppContainer) {
             dismissButton = {
                 TextButton(onClick = { showImportConfirm = false }) { Text("إلغاء") }
             }
+        )
+    }
+}
+
+/**
+ * The fetched USD quote in both lira scales (v1.2, Phase-0 — the owner
+ * approved «عرض السعرين بالليرة القديمة و الجديدة»): headline [title],
+ * then buy/sell on the OLD scale (the app's working scale), buy/sell on
+ * the NEW scale exactly as the site prints them, and the fetch time.
+ * All figures go through [Numbers] — English numerals only.
+ */
+@Composable
+private fun RateQuoteLines(quote: RateQuote, title: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            "بالليرة القديمة — شراء: ${Numbers.money(quote.buyOld)} / مبيع: ${Numbers.money(quote.sellOld)}",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            "بالليرة الجديدة — شراء: ${Numbers.money(quote.buyNew)} / مبيع: ${Numbers.money(quote.sellNew)}",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Text(
+            "وقت الجلب: ${Numbers.formatDateTime(quote.fetchedAt)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

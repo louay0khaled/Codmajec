@@ -13,11 +13,13 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20
-        // Commercial numbering RESTARTS here (owner's explicit decision):
-        // the first commercial release is "1.1.1" — not a typo for 1.11.x.
-        // versionCode keeps rising monotonically (20) so upgrades install.
-        versionName = "1.1.1"
+        versionCode = 21
+        // 1.2 round, in development: "1.2.0-dev.1" is a DEBUG PROTOTYPE
+        // build (Phase-0: hidden-WebView USD exchange-rate fetcher), NOT a
+        // commercial release. Commercial numbering restarted at "1.1.1"
+        // (owner's explicit decision — not a typo for 1.11.x) and
+        // versionCode keeps rising monotonically (21) so upgrades install.
+        versionName = "1.2.0-dev.1"
         vectorDrawables {
             useSupportLibrary = true
         }

@@ -2,7 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- No INTERNET permission: the app is fully offline by design. -->
+    <!-- INTERNET (v1.2, Phase-0 prototype): used ONLY by the optional
+         exchange-rate fetcher — a hidden WebView that opens «الليرة اليوم»
+         (sp-today.com) to read the USD buy/sell rates. Nothing else in the
+         app uses the network; the app was fully offline (no INTERNET
+         permission at all) by design up to v1.1.1. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- Legacy external-storage write, only for exporting backups on Android 8/9 (API 26-28). -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
