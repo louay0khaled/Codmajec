@@ -279,13 +279,11 @@ fun InvoicesScreen(
             entries.isEmpty() && query.isBlank() -> EmptyState(
                 icon = Icons.Filled.ReceiptLong,
                 title = "لا فواتير بعد",
-                hint = "ستظهر هنا فواتير البيع والشراء معًا في سجل واحد.",
                 modifier = Modifier.weight(1f)
             )
             entries.isEmpty() -> EmptyState(
                 icon = Icons.Filled.SearchOff,
                 title = "لا نتائج مطابقة",
-                hint = "جرّب رقم فاتورة أو اسمًا مختلفًا.",
                 modifier = Modifier.weight(1f)
             )
             else -> LazyColumn(

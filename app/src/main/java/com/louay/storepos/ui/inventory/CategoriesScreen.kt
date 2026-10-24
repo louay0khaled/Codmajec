@@ -119,7 +119,6 @@ fun CategoriesScreen(
             EmptyState(
                 icon = Icons.Filled.Category,
                 title = "لا فئات بعد",
-                hint = "أنشئ فئات لتنظيم منتجاتك (مثل: مشروبات، ألبسة، مواد غذائية) وستظهر كعوامل تصفية في المخزون ونقطة البيع.",
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -222,10 +221,9 @@ fun CategoriesScreen(
             text = {
                 Text(
                     if (count > 0) {
-                        "سيتم حذف فئة «${category.name}» وفكّ ارتباط ${Numbers.int(count)} منتجًا بها — " +
-                            "ستبقى المنتجات كما هي وتصبح «بدون فئة». لن يُحذف أي منتج."
+                        "حذف «${category.name}»؟ ${Numbers.int(count)} منتج سيصبح بدون فئة."
                     } else {
-                        "سيتم حذف فئة «${category.name}» نهائيًا. لا توجد منتجات مرتبطة بها."
+                        "حذف «${category.name}» نهائيًا؟"
                     }
                 )
             },

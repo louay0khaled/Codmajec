@@ -96,6 +96,10 @@ class ExportRepository(
                 XlsxCell.Num(qty, XlsxNumFormat.QTY),
                 XlsxCell.Num(product.purchasePrice, XlsxNumFormat.MONEY),
                 XlsxCell.Num(product.sellPrice, XlsxNumFormat.MONEY),
+                // dev.6: the stored USD peg base (DB v8), additive column —
+                // «—» for manually priced products.
+                product.usdSellPrice?.let { XlsxCell.Num(it, XlsxNumFormat.MONEY) }
+                    ?: XlsxCell.Text("—"),
                 XlsxCell.Num(value, XlsxNumFormat.MONEY),
                 XlsxCell.Text(variantsSummary)
             )
@@ -105,10 +109,10 @@ class ExportRepository(
                 name = "المخزون",
                 headers = listOf(
                     "المنتج", "الفئة", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع",
-                    "قيمة المخزون (بسعر الشراء)", "المتغيرات (الاسم: الكمية)"
+                    "سعر البيع بالدولار", "قيمة المخزون (بسعر الشراء)", "المتغيرات (الاسم: الكمية)"
                 ),
                 rows = rows,
-                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 24.0, 44.0)
+                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 24.0, 44.0)
             )
         )
     }

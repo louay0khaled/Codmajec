@@ -73,6 +73,7 @@ import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.glassSurface
+import com.louay.storepos.util.Currency
 import com.louay.storepos.util.Numbers
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -210,9 +211,26 @@ class DashboardViewModel(
     val inventoryCostValue: StateFlow<Double?> = storeRepository.observeInventoryValue()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    /** Inventory value at sell prices — SQL aggregate, shown beside the cost. */
-    val inventorySaleValue: StateFlow<Double?> = storeRepository.observeInventorySaleValue()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /**
+     * Inventory value at sell prices, shown beside the cost — peg-aware
+     * (DB v8): the SAME computation as the Inventory screen's «قيمة البيع»
+     * stat (Σ over products-with-stock of quantity ×
+     * [Currency.effectiveSellPrice] at the current quote's sell-old rate;
+     * the rate is null unless the USD switch is on AND a quote exists), so
+     * the two screens can never diverge on pegged products. (The old SQL
+     * aggregate, InventoryDao.observeInventorySaleValue, stays in place but
+     * is no longer consumed anywhere.)
+     */
+    val inventorySaleValue: StateFlow<Double?> = combine(
+        storeRepository.observeProductsWithStock(),
+        settingsRepository.usdEnabled,
+        settingsRepository.lastRateQuote
+    ) { products, usdOn, quote ->
+        val rate = if (usdOn) quote?.sellOld else null
+        products.sumOf {
+            it.quantity * Currency.effectiveSellPrice(it.sellPrice, it.usdSellPrice, rate)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private fun buildDayBars(rows: List<DayRevenueRow>): List<DayBar> {
         val byDay = rows.associate { it.day to it.revenue }
@@ -519,11 +537,6 @@ fun DashboardScreen(
                     label = "الربح التقديري",
                     value = "${Numbers.money(current.estimatedProfit)} ل.س"
                 )
-                Text(
-                    "ربح تقديري: محسوب بأسعار الشراء الحالية للمنتجات (لا تُحفظ تكلفة البيع في الفاتورة).",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 FigureRow(
                     label = "مرتجعات الفترة",
                     value = "${Numbers.money(current.returnsTotal)} ل.س"
@@ -570,7 +583,7 @@ fun DashboardScreen(
             )
             if (topDebtors.isEmpty()) {
                 Text(
-                    "لا ديون معلّقة — كل الحسابات مسدّدة.",
+                    "لا ديون معلّقة",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -605,7 +618,7 @@ fun DashboardScreen(
         StudySection(title = "الأكثر مبيعًا — هذا الشهر") {
             if (topProducts.isEmpty()) {
                 Text(
-                    "لا مبيعات مسجّلة هذا الشهر بعد.",
+                    "لا مبيعات هذا الشهر",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -714,11 +727,6 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    "تُنبَّه عند نزول أي كمية تحت هذا الحد",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
             IconButton(
                 onClick = {
@@ -795,7 +803,7 @@ fun DashboardScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "المتبقي: ${Numbers.qty(entry.quantity)} ${entry.unit} — اضغط للتعديل والتعويض",
+                                    "المتبقي: ${Numbers.qty(entry.quantity)} ${entry.unit}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

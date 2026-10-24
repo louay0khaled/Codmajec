@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
+import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.animatedPress
 import kotlinx.coroutines.launch
 
@@ -88,33 +89,33 @@ private data class OnboardingSlide(
 private val SLIDES = listOf(
     OnboardingSlide(
         headline = "متجري POS",
-        line = "محلك كله… في جيبك. نقطة بيع ومخزون وديون، بلا إنترنت وبلا اشتراكات.",
+        line = "محلك كله في جيبك",
         icon = null,
         isBrand = true
     ),
     OnboardingSlide(
         headline = "بِع بسرعة البرق",
-        line = "امسح الباركود، أضف إلى السلة، واطبع الإيصال — في ثوانٍ.",
+        line = "بيع سريع بمسح الباركود",
         icon = Icons.Filled.QrCodeScanner
     ),
     OnboardingSlide(
         headline = "ديونك محفوظة بالحرف",
-        line = "كل زبون وكل فاتورة وكل دفعة… والمتبقي دقيق دائمًا.",
+        line = "ديون دقيقة دائمًا",
         icon = Icons.Filled.AccountBalanceWallet
     ),
     OnboardingSlide(
         headline = "مخزونك يراقب نفسه",
-        line = "تنبيه قبل النفاد، فئات ومتغيرات، واستيراد منتجاتك من Excel.",
+        line = "مخزون وتنبيهات نفاد",
         icon = Icons.Filled.Inventory
     ),
     OnboardingSlide(
         headline = "بياناتك تُنسخ وحدها",
-        line = "نسخ احتياطي تلقائي عند كل عملية، إلى مجلد تختاره أنت.",
+        line = "نسخ احتياطي تلقائي",
         icon = Icons.Filled.Backup
     ),
     OnboardingSlide(
         headline = "محلك… بهوية محلك",
-        line = "شعارك واسمك على الفواتير وشاشتك، وثيمات تغيّر مزاج التطبيق.",
+        line = "شعارك وثيمات على ذوقك",
         icon = Icons.Filled.Palette
     )
 )
@@ -177,7 +178,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 onClick = onFinished,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 10.dp, end = 8.dp)
+                    .padding(top = Spacing.sm, end = Spacing.sm)
             ) {
                 Text(
                     "تخطي",
@@ -193,11 +194,11 @@ fun OnboardingScreen(onFinished: () -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp, vertical = 30.dp),
+                .padding(horizontal = Spacing.xl, vertical = Spacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SLIDES.indices.forEach { index ->
@@ -210,13 +211,13 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     Box(
                         modifier = Modifier
                             .width(dotWidth)
-                            .height(8.dp)
+                            .height(Spacing.sm)
                             .clip(RoundedCornerShape(50))
                             .background(if (active) Gold else Color.White.copy(alpha = 0.22f))
                     )
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(Spacing.lg))
             GoldCtaButton(
                 text = if (onLast) "لنبدأ الإعداد" else "التالي",
                 onClick = {
@@ -255,7 +256,7 @@ private fun OnboardingSlideContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 34.dp)
+            .padding(horizontal = Spacing.xl)
             .graphicsLayer {
                 alpha = 1f - (kotlin.math.abs(drift) * 0.45f).coerceIn(0f, 0.75f)
             },
@@ -299,7 +300,7 @@ private fun OnboardingSlideContent(
                 )
             }
         }
-        Spacer(Modifier.height(42.dp))
+        Spacer(Modifier.height(Spacing.xl + Spacing.sm))
         Column(
             modifier = Modifier.graphicsLayer {
                 translationX = drift * 60f * density
@@ -317,7 +318,7 @@ private fun OnboardingSlideContent(
                 color = if (slide.isBrand) Gold else Ivory,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Spacing.md))
             Text(
                 slide.line,
                 style = MaterialTheme.typography.titleMedium,

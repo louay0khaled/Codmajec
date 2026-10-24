@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +52,10 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.InvoicePdfGenerator
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.ThermalPrinter
@@ -172,7 +176,7 @@ fun InvoiceScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -186,22 +190,28 @@ fun InvoiceScreen(
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,
                 title = "الفاتورة غير موجودة",
-                hint = "تعذر تحميل هذه الفاتورة.",
                 modifier = Modifier.weight(1f)
             )
             return@Column
         }
 
         val invoice = invoiceData.invoice
+        // v1.8.1: the truthful remaining from the shared ledger once
+        // computed (returns and later payments applied) — the invoice's
+        // stored snapshot is only the pre-computation fallback. Hoisted
+        // here so the header status chip and the totals card read the
+        // same figure; the expression itself is unchanged.
+        val displayRemaining = liveRemaining ?: invoice.remaining
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
+            // (a) Header card: serial / date / counterparty / status.
             PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(invoice.serial, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text(
@@ -214,7 +224,18 @@ fun InvoiceScreen(
                     if (invoice.customerPhone.isNotBlank()) {
                         Text("الهاتف: ${invoice.customerPhone}", style = MaterialTheme.typography.bodyMedium)
                     }
-                    Spacer(Modifier.height(6.dp))
+                    MoneyChip(
+                        Numbers.money(displayRemaining) + " ل.س",
+                        debt = displayRemaining > 0,
+                        settled = displayRemaining <= 0
+                    )
+                }
+            }
+
+            // (b) Line-items card.
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SectionHeader("الأصناف")
                     invoiceData.items.forEach { item ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -225,8 +246,18 @@ fun InvoiceScreen(
                             Text(Numbers.money(item.lineTotal) + " ل.س", style = MaterialTheme.typography.bodyLarge)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                }
+            }
+
+            // (c) Totals card.
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SectionHeader("المجاميع")
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("المجموع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
                             Numbers.money(invoice.total) + " ل.س",
@@ -235,23 +266,25 @@ fun InvoiceScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
-                        Text(Numbers.money(invoice.paid) + " ل.س", style = MaterialTheme.typography.bodyMedium)
+                        MoneyChip(Numbers.money(invoice.paid) + " ل.س")
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("المتبقي", style = MaterialTheme.typography.bodyMedium)
-                        // v1.8.1: the truthful remaining from the shared
-                        // ledger once computed (returns and later payments
-                        // applied) — the invoice's stored snapshot is only
-                        // the pre-computation fallback.
-                        val displayRemaining = liveRemaining ?: invoice.remaining
-                        Text(
+                        MoneyChip(
                             Numbers.money(displayRemaining) + " ل.س",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (displayRemaining > 0) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface
+                            debt = displayRemaining > 0,
+                            settled = displayRemaining <= 0
                         )
                     }
                     // v1.2-dev.3 — currency block, USD-issued invoices ONLY:
@@ -297,8 +330,8 @@ fun InvoiceScreen(
             if (returns.isNotEmpty()) {
                 val returnsTotal = returns.sumOf { it.total }
                 PremiumCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("المرتجعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        SectionHeader("المرتجعات")
                         returns.forEach { ret ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
@@ -321,7 +354,7 @@ fun InvoiceScreen(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(Spacing.xs))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("صافي المجموع بعد المرتجعات", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                             Text(
@@ -346,9 +379,10 @@ fun InvoiceScreen(
                 }
             }
 
-            // Actions: refund / print / share PDF / WhatsApp summary
+            // (d) Actions: refund / print / share PDF / WhatsApp summary
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
+                    SectionHeader("إجراءات", Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs))
                     TextButton(
                         onClick = { onRefund(invoiceId) },
                         modifier = Modifier.fillMaxWidth()
@@ -434,7 +468,7 @@ fun InvoiceScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Spacing.md))
         }
     }
 }

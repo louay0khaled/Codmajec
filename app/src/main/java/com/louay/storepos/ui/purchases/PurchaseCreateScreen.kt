@@ -316,8 +316,7 @@ fun PurchaseCreateScreen(
                 }
                 if (inUsd) {
                     Text(
-                        "سعر الصرف (شراء): ${Numbers.money(buyRate ?: 0.0)} ل.س/$ — " +
-                            "أدخل أسعار الشراء بالدولار وستُخزّن بالليرة بهذا السعر.",
+                        "سعر الصرف (شراء): ${Numbers.money(buyRate ?: 0.0)} ل.س/$",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -392,7 +391,7 @@ fun PurchaseCreateScreen(
                     }
                 }
                 Text(
-                    "أو مورّد جديد يُسجَّل مع الفاتورة:",
+                    "أو مورّد جديد:",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -437,7 +436,7 @@ fun PurchaseCreateScreen(
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(4.dp))
                 Text(
-                    "منتج جديد — يُعرَّف ويُخزَّن من هذه الفاتورة",
+                    "منتج جديد",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -478,7 +477,7 @@ fun PurchaseCreateScreen(
             // ---------- Lines ----------
             if (lines.isEmpty()) {
                 Text(
-                    "لا أصناف بعد — ابحث عن منتج أو امسح باركوده لإضافته.",
+                    "لا أصناف بعد",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -642,7 +641,7 @@ fun PurchaseCreateScreen(
                             (paidEntry <= 0.0 || paidEntry >= total) ->
                             "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
                         paymentMode != PaymentModes.FULL && !hasSupplierIdentity ->
-                            "اختر مورّدًا أو اكتب اسمه — المبلغ المتبقي يحتاج مورّدًا مسجلًا عليه"
+                            "المبلغ المتبقي يحتاج مورّدًا — اختر مورّدًا أو اكتب اسمه"
                         else -> null
                     }
                     if (error == null) {
@@ -782,11 +781,6 @@ private fun NewProductDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                Text(
-                    "سيُنشأ هذا المنتج في مخزونك عند تأكيد الفاتورة، وتدخل كميته منها مباشرة.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 PremiumTextField(
                     value = name,
                     onValueChange = { name = it; error = null },

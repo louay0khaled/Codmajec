@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PurchaseInvoiceEntity::class,
         PurchaseItemEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -231,6 +231,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 → v8 (app v1.2-dev.6): USD price pegging. `products` and
+         * `product_variants` each gain a nullable `usdSellPrice` (REAL, no
+         * default): null = the row is priced manually in SYP exactly as
+         * before; a value = the sell price follows the dollar, resolved at
+         * read time from this base × the current saved quote. Pure ADD
+         * COLUMNs — no stored price is read, converted or rewritten.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN `usdSellPrice` REAL")
+                db.execSQL("ALTER TABLE product_variants ADD COLUMN `usdSellPrice` REAL")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
@@ -238,7 +253,7 @@ abstract class AppDatabase : RoomDatabase() {
                 "storepos.db"
             ).addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                MIGRATION_5_6, MIGRATION_6_7
+                MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
             )
                 .build().also { instance = it }
         }

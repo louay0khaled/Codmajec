@@ -43,7 +43,8 @@ interface ProductDao {
 
     @Query(
         "SELECT p.id AS id, p.name AS name, p.unit AS unit, p.purchasePrice AS purchasePrice, " +
-            "p.sellPrice AS sellPrice, p.imagePath AS imagePath, p.createdAt AS createdAt, " +
+            "p.sellPrice AS sellPrice, p.usdSellPrice AS usdSellPrice, " +
+            "p.imagePath AS imagePath, p.createdAt AS createdAt, " +
             "p.barcode AS barcode, p.categoryId AS categoryId, " +
             "(SELECT COUNT(*) FROM product_variants v WHERE v.productId = p.id) AS variantCount, " +
             // Effective sellable stock: variants' sum when the product has variants.

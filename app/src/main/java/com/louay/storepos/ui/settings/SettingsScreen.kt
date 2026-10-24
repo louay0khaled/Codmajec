@@ -76,9 +76,10 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.theme.ThemeOptionCard
-import com.louay.storepos.ui.theme.displayDescription
 import com.louay.storepos.ui.theme.displayName
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.ImageStore
@@ -107,33 +108,12 @@ private sealed interface RateFetchUiState {
  * جدًا وغير منتظمة»). The screen is now calm, ordered sections —
  * المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة، سعر الصرف
  * (بطاقة اختبار جلب الدولار، أُضيفت في v1.2 Phase-0)، حول التطبيق —
- * each introduced by a [SettingsSectionHeader] and built from the same
+ * each introduced by a [SectionHeader] and built from the same
  * PremiumCards as before. EVERY control from the old flat page survives
  * in its new home; the ONLY removal is the v1.5 cloud-share backup card
  * (Telegram/Drive share-sheet), superseded by the automatic folder backup
  * — manual file export/import stays, it is the restore path.
  */
-@Composable
-private fun SettingsSectionHeader(title: String) {
-    Row(
-        modifier = Modifier.padding(start = 2.dp, top = 10.dp, bottom = 0.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(width = 4.dp, height = 22.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary)
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
 @Composable
 fun SettingsScreen(container: AppContainer) {
     val session by container.sessionRepository.session
@@ -231,7 +211,7 @@ fun SettingsScreen(container: AppContainer) {
             }
             val accepted = ShopShortcut.requestPin(context, name, bmp)
             snackbar.showSnackbar(
-                if (accepted) "إذا ظهرت نافذة من النظام، أكّد تثبيت الاختصار"
+                if (accepted) "تم طلب تثبيت الاختصار"
                 else "تعذّر طلب التثبيت — مشغّل الشاشة لا يدعمه"
             )
             pinningShortcut = false
@@ -290,7 +270,7 @@ fun SettingsScreen(container: AppContainer) {
                     container.settingsRepository.setAutoBackupFolder(uri.toString(), name)
                     // Produce a first auto-backup in the new folder right away.
                     container.dataChangeBus.ping()
-                    snackbar.showSnackbar("تم اختيار المجلد — النسخ التلقائية ستُحفظ فيه")
+                    snackbar.showSnackbar("تم اختيار المجلد")
                 }.onFailure {
                     snackbar.showSnackbar("تعذّر اعتماد هذا المجلد: ${it.message}")
                 }
@@ -335,11 +315,13 @@ fun SettingsScreen(container: AppContainer) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // ================= ١) المحل =================
-            SettingsSectionHeader("المحل")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("المحل")
+            }
 
             // ---- بيانات المحل ----
             PremiumCard(Modifier.fillMaxWidth()) {
@@ -348,11 +330,6 @@ fun SettingsScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text("بيانات المحل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "تظهر هذه البيانات في ترويسة كل فاتورة.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     PremiumTextField(
                         value = storeName,
                         onValueChange = { storeName = it; profileError = null },
@@ -395,12 +372,6 @@ fun SettingsScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text("شعار المحل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "يظهر شعارك في قائمة التنقّل وأعلى فواتير PDF والإيصالات الحرارية وملفات الإكسل، " +
-                            "ويسافر مع النسخة الاحتياطية. الصور الشفافة مدعومة.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     val logoPath = current?.logoPath.orEmpty()
                     if (logoPath.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -410,7 +381,7 @@ fun SettingsScreen(container: AppContainer) {
                                     .size(72.dp)
                                     .clip(RoundedCornerShape(12.dp))
                             )
-                            Spacer(Modifier.padding(horizontal = 8.dp))
+                            Spacer(Modifier.padding(horizontal = Spacing.sm))
                             Column {
                                 TextButton(
                                     enabled = !logoBusy,
@@ -455,12 +426,6 @@ fun SettingsScreen(container: AppContainer) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        "ثبّت اختصارًا على شاشتك الرئيسية باسم محلك وشعاره — لمسة واحدة وتفتح تطبيقك. " +
-                            "وعند تغيير الاسم أو الشعار لاحقًا يُحدَّث الاختصار المثبّت تلقائيًا.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val logoPath = current?.logoPath.orEmpty()
                         if (logoPath.isNotBlank()) {
@@ -484,17 +449,12 @@ fun SettingsScreen(container: AppContainer) {
                                 )
                             }
                         }
-                        Spacer(Modifier.padding(horizontal = 8.dp))
+                        Spacer(Modifier.padding(horizontal = Spacing.sm))
                         Column {
                             Text(
                                 current?.storeName?.takeIf { it.isNotBlank() } ?: "متجري POS",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "هكذا سيظهر الاختصار على شاشتك",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -512,17 +472,13 @@ fun SettingsScreen(container: AppContainer) {
                             color = MaterialTheme.colorScheme.error
                         )
                     }
-                    Text(
-                        "ملاحظة: اسم التطبيق وأيقونته داخل درج التطبيقات يبقيان بهوية «متجري POS» — " +
-                            "أندرويد لا يسمح لأي تطبيق بتغيير اسمه أو أيقونته بعد التثبيت، والاختصار هو الطريق المتاح.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
             // ================= ٢) المظهر =================
-            SettingsSectionHeader("المظهر")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("المظهر")
+            }
 
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
@@ -541,11 +497,6 @@ fun SettingsScreen(container: AppContainer) {
                                 "الثيم الحالي: ${appTheme.displayName()}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                appTheme.displayDescription(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         TextButton(onClick = { themesExpanded = !themesExpanded }) {
@@ -603,11 +554,6 @@ fun SettingsScreen(container: AppContainer) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("حركات الأيقونات والأزرار", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "ارتداد نابض عند الضغط ونبضة سلة الشراء — أوقفها لوضع هادئ تمامًا.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = animationsEnabled,
@@ -620,13 +566,15 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٣) الأمان =================
-            SettingsSectionHeader("الأمان")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("الأمان")
+            }
 
             // ---- الأمان (v1.9: مفتاح رئيسي + بصمة؛ v1.9.2: القفل عند الإغلاق فقط) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     Text("قفل التطبيق والرقم السري", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(
@@ -635,12 +583,6 @@ fun SettingsScreen(container: AppContainer) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("قفل التطبيق", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "عند التفعيل يقفل التطبيق عند إغلاقه نهائيًا فقط (إزالته من التطبيقات الحديثة)، " +
-                                    "ويبقى مفتوحًا ما دام يعمل في الخلفية — ولا يفتح عند الإغلاق إلا برقمك السري أو بصمتك.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = securityEnabled,
@@ -665,11 +607,6 @@ fun SettingsScreen(container: AppContainer) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text("الدخول بالبصمة", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    "افتح القفل ببصمة هاتفك بدل الرقم السري",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                             Switch(
                                 checked = biometricEnabled,
@@ -683,26 +620,26 @@ fun SettingsScreen(container: AppContainer) {
                     }
                     if (current?.pin.isNullOrEmpty()) {
                         Text(
-                            "لا يوجد رقم سري حاليًا — التطبيق يفتح مباشرة.",
+                            "لا يوجد رقم سري",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         TextButton(onClick = { pinAction = PinAction.SET }) {
                             Icon(Icons.Filled.Lock, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Spacer(Modifier.padding(horizontal = Spacing.xs))
                             Text("تعيين رقم سري")
                         }
                     } else {
                         Text(
-                            if (securityEnabled) "الرقم السري مفعّل — يُطلب عند كل دخول."
-                            else "القفل متوقّف حاليًا — الرقم السري محفوظ ويُستخدم فور تفعيل القفل.",
+                            if (securityEnabled) "الرقم السري مفعّل"
+                            else "الرقم السري محفوظ — القفل متوقّف",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row {
                             TextButton(onClick = { pinAction = PinAction.CHANGE }) {
                                 Icon(Icons.Filled.Lock, contentDescription = null)
-                                Spacer(Modifier.padding(horizontal = 4.dp))
+                                Spacer(Modifier.padding(horizontal = Spacing.xs))
                                 Text("تغيير الرقم السري")
                             }
                             TextButton(onClick = { pinAction = PinAction.REMOVE }) {
@@ -714,22 +651,17 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٤) الأصوات =================
-            SettingsSectionHeader("الأصوات")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("الأصوات")
+            }
 
             // ---- الأصوات (v1.10) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     Text("أصوات العمليات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "حزمتان صوتيتان احترافيتان مسجّلتان خصيصًا لعمليات المتجر " +
-                            "(الكاشير عند البيع، بيب الماسح، تأكيد التسديد…) — اختر " +
-                            "الحزمة التي تناسب محلّك، وجرّب كل صوت قبل الاعتماد.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("تشغيل الأصوات", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Switch(
@@ -741,7 +673,7 @@ fun SettingsScreen(container: AppContainer) {
                     }
                     if (soundEnabled) {
                         Text("حزمة الأصوات", style = MaterialTheme.typography.bodyLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             com.louay.storepos.util.SoundManager.PACK_LABELS.forEachIndexed { index, label ->
                                 FilterChip(
                                     selected = soundPack == index,
@@ -765,26 +697,20 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٥) النسخ الاحتياطي =================
-            SettingsSectionHeader("النسخ الاحتياطي")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("النسخ الاحتياطي")
+            }
 
             // ---- النسخ الاحتياطي التلقائي (v1.10) ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     Text(
                         "النسخ الاحتياطي التلقائي",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "بعد أي تعديل — منتج أو زبون أو فاتورة أو دفعة أو مرتجع أو إعدادات — " +
-                            "يكتب التطبيق نسخة محدّثة بصمت بعد ثوانٍ، دون أن يبطئ عملك. الكتابة " +
-                            "ذرّية ومتحقّق منها: تُكتب أولًا في ملف مؤقت يُقرأ ويُفحص، ولا تحلّ " +
-                            "محلّ النسخة الجيدة إلا بعد نجاح الفحص — نسخة سليمة لا تفسد أبدًا.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
                         Modifier.fillMaxWidth(),
@@ -792,11 +718,6 @@ fun SettingsScreen(container: AppContainer) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("التشغيل التلقائي", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "يُبقي دائمًا آخر نسخة داخل التطبيق، وفي مجلدك إن اخترت واحدًا.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = autoBackupEnabled,
@@ -810,7 +731,7 @@ fun SettingsScreen(container: AppContainer) {
                     }
                     Text(
                         if (autoBackupFolderName.isBlank()) {
-                            "المجلد الخارجي: لم يُختر بعد — اختر مجلدًا مرة واحدة ليحفظ التطبيق النسخ فيه."
+                            "المجلد الخارجي: لم يُختر بعد"
                         } else {
                             "المجلد الخارجي: $autoBackupFolderName"
                         },
@@ -819,19 +740,18 @@ fun SettingsScreen(container: AppContainer) {
                     )
                     TextButton(onClick = { folderPickerLauncher.launch(null) }) {
                         Icon(Icons.Filled.Backup, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Spacer(Modifier.padding(horizontal = Spacing.xs))
                         Text(if (autoBackupFolderName.isBlank()) "اختيار مجلد النسخ" else "تغيير المجلد")
                     }
                     when {
                         lastAutoBackupAt <= 0L -> Text(
-                            "آخر نسخة تلقائية: لم تُكتب بعد — ستُكتب بعد أول تعديل.",
+                            "آخر نسخة تلقائية: لم تُكتب بعد",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         autoBackupStatus == 2 -> Text(
                             "آخر نسخة تلقائية: ${Numbers.formatDateTime(lastAutoBackupAt)} — " +
-                                "تنبيه: المجلد المختار غير متاح (حُذف أو سُحب إذنه)؛ النسخة الداخلية " +
-                                "محدّثة، وأعد اختيار المجلد لاستئناف النسخ الخارجي.",
+                                "تنبيه: المجلد المختار غير متاح؛ النسخة الداخلية محدّثة.",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = com.louay.storepos.ui.theme.AccentAmber
@@ -847,12 +767,6 @@ fun SettingsScreen(container: AppContainer) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        "يحتفظ المجلد بأحدث 10 نسخ تلقائية (بأسماء مؤرّخة) وتُحذف الأقدم تلقائيًا — " +
-                            "ولا يُمسّ أي ملف آخر فيه أبدًا.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
@@ -863,11 +777,6 @@ fun SettingsScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text("نسخة يدوية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "بيانات متجرك محفوظة على هذا الجهاز فقط. صدّر نسخة احتياطية بانتظام واحتفظ بها في مكان آمن.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TextButton(onClick = {
                             scope.launch {
@@ -882,12 +791,12 @@ fun SettingsScreen(container: AppContainer) {
                             }
                         }) {
                             Icon(Icons.Filled.Backup, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Spacer(Modifier.padding(horizontal = Spacing.xs))
                             Text("تصدير نسخة احتياطية")
                         }
                         TextButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
                             Icon(Icons.Filled.Restore, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
+                            Spacer(Modifier.padding(horizontal = Spacing.xs))
                             Text("استيراد نسخة")
                         }
                     }
@@ -901,14 +810,9 @@ fun SettingsScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("التصدير الشامل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "ملف إكسل واحد يضم كل الأقسام: ملخص عام، المخزون، الزبائن ومدفوعاتهم وديونهم، والمبيعات وبنودها.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     if (exportingAll) {
                         Box(
-                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator()
@@ -949,17 +853,14 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٦) الطابعة =================
-            SettingsSectionHeader("الطابعة")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("الطابعة")
+            }
 
             // ---- الطابعة الحرارية (بلوتوث ESC/POS) — v1.6 ----
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الطابعة الحرارية (بلوتوث)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "اطبع الإيصالات على طابعة حرارية مقترنة بالبلوتوث (ESC/POS) — بالإضافة إلى طباعة PDF الحالية.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -991,7 +892,7 @@ fun SettingsScreen(container: AppContainer) {
                             Row(
                                 modifier = Modifier
                                     .clickable { persistThermal(thermal.copy(widthDots = dots)) }
-                                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                                    .padding(vertical = Spacing.xs, horizontal = Spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 RadioButton(
@@ -1008,11 +909,6 @@ fun SettingsScreen(container: AppContainer) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("طباعة تلقائية بعد البيع", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "تُطبع الفاتورة حراريًا فور إتمام البيع",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = thermal.autoPrint,
@@ -1025,11 +921,6 @@ fun SettingsScreen(container: AppContainer) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("فتح درج الكاش عند الطباعة", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "يرسل نبضة فتح الدرج مع كل طباعة",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = thermal.drawerPulse,
@@ -1061,7 +952,7 @@ fun SettingsScreen(container: AppContainer) {
                     }
                     if (!thermal.configured) {
                         Text(
-                            "اختر طابعة مقترنة أولًا لتفعيل الطباعة التجريبية والتلقائية.",
+                            "اختر طابعة مقترنة أولًا",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1070,7 +961,9 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٧) سعر الصرف (اختبار الجلب) =================
-            SettingsSectionHeader("سعر الصرف")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("سعر الصرف")
+            }
 
             // ---- اختبار جلب سعر الدولار (v1.2 — نموذج Phase-0 الأولي) ----
             // Hidden-WebView fetch from «الليرة اليوم» exactly as the owner
@@ -1082,17 +975,9 @@ fun SettingsScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "سعر صرف الدولار — اختبار الجلب",
+                        "سعر صرف الدولار — «الليرة اليوم»",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "يفتح التطبيق صفحة «الليرة اليوم» في الخلفية داخل متصفح مخفي " +
-                            "(WebView) — تمامًا كمتصفح حقيقي — ويقرأ سعري شراء الدولار " +
-                            "ومبيعه منها مباشرة. عند «تفعيل الدولار» يصبح هذا السعر " +
-                            "المحفوظ أساس عرض الأسعار بالعملتين والبيع والشراء بالدولار.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     // تفعيل الدولار (v1.2-dev.3): المفتاح الرئيسي للعملتين.
                     // عند إيقافه لا يظهر أي سعر أو بيع بالدولار في التطبيق
@@ -1104,12 +989,6 @@ fun SettingsScreen(container: AppContainer) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("تفعيل الدولار (USD)", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "تظهر أسعار المنتجات بالليرة القديمة والجديدة والدولار معًا، " +
-                                    "ويمكن البيع والشراء بالدولار بسعر الصرف المحفوظ.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = usdEnabled,
@@ -1127,12 +1006,6 @@ fun SettingsScreen(container: AppContainer) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("تحديث تلقائي كل 30 دقيقة", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "يُحدّث التطبيق سعر الصرف تلقائيًا في الخلفية، وعند فتحه " +
-                                    "إذا كان السعر المحفوظ أقدم من 30 دقيقة.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         Switch(
                             checked = rateAutoRefresh,
@@ -1170,9 +1043,9 @@ fun SettingsScreen(container: AppContainer) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CircularProgressIndicator(Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(Spacing.sm))
                             Text(
-                                "جارٍ الجلب… قد يستغرق حتى 40 ثانية أثناء تجاوز صفحة التحقق.",
+                                "جارٍ الجلب…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1220,7 +1093,9 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٨) حول التطبيق =================
-            SettingsSectionHeader("حول التطبيق")
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                SectionHeader("حول التطبيق")
+            }
 
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1250,9 +1125,9 @@ fun SettingsScreen(container: AppContainer) {
                 Spacer(Modifier.padding(horizontal = 6.dp))
                 Text("تسجيل الخروج", color = MaterialTheme.colorScheme.error)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Spacing.sm))
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.md))
     }
 
     if (showPrinterPicker) {
@@ -1269,7 +1144,7 @@ fun SettingsScreen(container: AppContainer) {
                 Column {
                     if (devices.isEmpty()) {
                         Text(
-                            "لا توجد أجهزة بلوتوث مقترنة. اقرن الطابعة من إعدادات البلوتوث في الهاتف أولًا ثم عُد إلى هنا.",
+                            "لا توجد أجهزة بلوتوث مقترنة",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -1373,7 +1248,7 @@ fun SettingsScreen(container: AppContainer) {
                                     // The restored data is itself a change:
                                     // snapshot it with the auto-backup too.
                                     container.dataChangeBus.ping()
-                                    snackbar.showSnackbar("تم استيراد النسخة الاحتياطية بنجاح")
+                                    snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
                                 }
                                 .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
                         }
@@ -1396,7 +1271,7 @@ fun SettingsScreen(container: AppContainer) {
  */
 @Composable
 private fun RateQuoteLines(quote: RateQuote, title: String, source: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(
             title,
             style = MaterialTheme.typography.bodyLarge,

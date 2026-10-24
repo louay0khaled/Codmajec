@@ -98,7 +98,7 @@ fun BarcodeScannerDialog(
                         Icon(Icons.Filled.Close, contentDescription = "إغلاق الماسح")
                     }
                     Text(
-                        if (continuous) "مسح مستمر — أضف منتجات بالباركود" else "مسح الباركود",
+                        if (continuous) "مسح مستمر" else "مسح الباركود",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -115,7 +115,7 @@ fun BarcodeScannerDialog(
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "نحتاج إذن الكاميرا لمسح الباركود وإضافة المنتجات بسرعة عند البيع.",
+                            "نحتاج إذن الكاميرا لمسح الباركود",
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Spacer(Modifier.height(16.dp))

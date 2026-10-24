@@ -178,6 +178,20 @@ class PosViewModel(
 
     val query = MutableStateFlow("")
 
+    /**
+     * The current quote's SELL-old rate, fed by the screen (dev.6 USD peg):
+     * null whenever the USD master switch is off or no quote was fetched.
+     * Cart lines are priced through [priceFor] — pegged products resolve
+     * from their USD base at THIS rate at add time and snapshot into the
+     * line; a later refresh reprices future adds only, never a line
+     * already in the cart.
+     */
+    val sellRate = MutableStateFlow<Double?>(null)
+
+    /** The price a new cart line snapshots for this (product, variant) pool. */
+    private fun priceFor(product: ProductWithStock, variant: ProductVariantEntity?): Double =
+        Currency.effectiveSellPrice(product, variant, sellRate.value)
+
     /** Selected category chip (null = الكل). */
     val categoryFilter = MutableStateFlow<Long?>(null)
 
@@ -237,7 +251,7 @@ class PosViewModel(
                 productId = product.id,
                 productName = product.name,
                 unit = product.unit,
-                unitPrice = variant?.effectiveSellPrice(product.sellPrice) ?: product.sellPrice,
+                unitPrice = priceFor(product, variant),
                 quantity = clamped,
                 variantId = variant?.id,
                 variantName = variant?.name
@@ -355,7 +369,7 @@ class PosViewModel(
                 productId = product.id,
                 productName = product.name,
                 unit = product.unit,
-                unitPrice = variant?.effectiveSellPrice(product.sellPrice) ?: product.sellPrice,
+                unitPrice = priceFor(product, variant),
                 quantity = qty,
                 variantId = variant?.id,
                 variantName = variant?.name
@@ -529,6 +543,9 @@ fun PosScreen(
     // the typed paid amount (now in the wrong currency) is cleared.
     var cartCurrency by remember { mutableStateOf(Currencies.SYP) }
     LaunchedEffect(rateQuote) {
+        // The ViewModel prices new cart lines at this rate (USD peg, dev.6);
+        // rateQuote is already null whenever the master switch is off.
+        viewModel.sellRate.value = rateQuote?.sellOld
         if (rateQuote == null && cartCurrency != Currencies.SYP) {
             cartCurrency = Currencies.SYP
             paidText = ""
@@ -853,7 +870,7 @@ fun PosScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    "السعر: ${Numbers.money(variant.effectiveSellPrice(product.sellPrice))} ل.س",
+                                    "السعر: ${Numbers.money(Currency.effectiveSellPrice(product, variant, rateQuote?.sellOld))} ل.س",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1248,8 +1265,14 @@ private fun PosTile(
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                // dev.6: the primary price is the EFFECTIVE one — a pegged
+                // product shows its live dollar-following SYP figure here,
+                // exactly what a tap will charge.
+                val tilePrice = Currency.effectiveSellPrice(
+                    product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
+                )
                 Text(
-                    "${Numbers.money(product.sellPrice)} ل.س",
+                    "${Numbers.money(tilePrice)} ل.س",
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
@@ -1257,8 +1280,14 @@ private fun PosTile(
                 )
                 // v1.2-dev.3: compact secondary line (new lira + USD) under
                 // the primary price — the tile composition itself (image,
-                // name, stock chip row) is untouched.
-                Currency.secondaryLine(product.sellPrice, rateQuote?.sellOld)?.let { secondary ->
+                // name, stock chip row) is untouched. A pegged product names
+                // its USD base instead of a back-computed equivalent.
+                val tileSecondary = if (product.usdSellPrice != null && rateQuote != null) {
+                    Currency.pegSecondaryLine(tilePrice, product.usdSellPrice)
+                } else {
+                    Currency.secondaryLine(tilePrice, rateQuote?.sellOld)
+                }
+                tileSecondary?.let { secondary ->
                     Text(
                         secondary,
                         style = MaterialTheme.typography.labelMedium,

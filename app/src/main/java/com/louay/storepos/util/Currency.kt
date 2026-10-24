@@ -1,5 +1,7 @@
 package com.louay.storepos.util
 
+import com.louay.storepos.data.local.ProductVariantEntity
+import com.louay.storepos.data.local.ProductWithStock
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -55,6 +57,55 @@ object Currency {
 
     /** OLD lira shown on the NEW scale: «1,234.56 ل.س جديدة». */
     fun moneyNew(sypOld: Double): String = Numbers.money(sypToNew(sypOld)) + " ل.س جديدة"
+
+    /**
+     * THE USD-peg resolution (DB v8, v1.2-dev.6 — owner: prices must FOLLOW
+     * the dollar). A product/variant whose [usdPrice] is set is priced FROM
+     * the dollar: its effective sell price is usdPrice × [sellOldRate],
+     * rounded to the NEAREST 10 old lira (HALF_UP) — the only place peg
+     * rounding happens. With no peg, or no usable rate, the stored manual
+     * [sypPrice] is returned untouched. Resolution happens AT READ TIME
+     * against the CURRENT saved quote; no stored row is ever rewritten by
+     * a rate move, so the 30-minute auto-refresh reprices the whole shop
+     * on its own, and a price already snapshotted into a cart/invoice line
+     * never drifts.
+     */
+    fun effectiveSellPrice(sypPrice: Double, usdPrice: Double?, sellOldRate: Double?): Double {
+        if (usdPrice == null || sellOldRate == null || sellOldRate <= 0.0) return sypPrice
+        return BigDecimal.valueOf(usdPrice * sellOldRate / 10.0)
+            .setScale(0, RoundingMode.HALF_UP)
+            .toDouble() * 10.0
+    }
+
+    /**
+     * Line-level resolution for the till: a variant that carries its OWN
+     * price or peg ([ProductVariantEntity.sellPrice] / usdSellPrice set)
+     * resolves from the variant's pair — its USD peg winning while a rate
+     * exists, its SYP override otherwise (falling back to the product's SYP
+     * when only the peg is set); a variant with neither inherits the
+     * product's pair whole, exactly like the pre-v8 override rule.
+     */
+    fun effectiveSellPrice(
+        product: ProductWithStock,
+        variant: ProductVariantEntity?,
+        sellOldRate: Double?
+    ): Double {
+        if (variant != null && (variant.usdSellPrice != null || variant.sellPrice != null)) {
+            return effectiveSellPrice(
+                variant.sellPrice ?: product.sellPrice, variant.usdSellPrice, sellOldRate
+            )
+        }
+        return effectiveSellPrice(product.sellPrice, product.usdSellPrice, sellOldRate)
+    }
+
+    /**
+     * Secondary line for a PEGGED product: the new-lira equivalent of the
+     * [effectiveSellPrice] actually charged, then the stored USD base
+     * itself — «≈ 707.50 ل.س جديدة • $5.00» — so the owner sees the peg
+     * the price follows, not a back-computed equivalent.
+     */
+    fun pegSecondaryLine(effectiveSyp: Double, usdBase: Double): String =
+        "≈ ${moneyNew(effectiveSyp)} • ${moneyUsd(usdBase)}"
 
     /**
      * The compact secondary price line shown under an OLD-lira price when

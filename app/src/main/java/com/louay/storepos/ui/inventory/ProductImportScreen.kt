@@ -122,21 +122,6 @@ fun ProductImportScreen(
                     Modifier.fillMaxSize().padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        "يستورد التطبيق ملف إكسل بنفس أعمدة تصدير المخزون عندك " +
-                            "(المنتج، الفئة، الوحدة، الكمية، سعر الشراء، سعر البيع — " +
-                            "وباركود اختياري). تُطابَق الأعمدة بالاسم لا بالترتيب، " +
-                            "وتُقبل الأرقام العربية والمُجمّعة، ويُطابَق المنتج " +
-                            "الموجود بباركوده أولًا ثم باسمه إن كان فريدًا.",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Text(
-                        "قبل أن يُكتب أي شيء سترى معاينة بكل صف: ما سيُنشأ، ما " +
-                            "سيُحدَّث، وما سيُتخطّى ولماذا. وكميات المنتجات الموجودة " +
-                            "لا تُستبدل أبدًا إلا إن فعّلتَ ذلك بنفسك في المعاينة.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Spacer(Modifier.height(4.dp))
                     GradientButton(
                         text = "اختيار ملف إكسل",
@@ -186,11 +171,6 @@ fun ProductImportScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Text(
-                        "القالب فيه صف مثال واحد — احذفه ثم املأ منتجاتك بنفس الأعمدة.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
@@ -203,7 +183,7 @@ fun ProductImportScreen(
                     CircularProgressIndicator()
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        if (current == ImportPhase.Parsing) "جارٍ قراءة الملف ومطابقته مع منتجاتك…"
+                        if (current == ImportPhase.Parsing) "جارٍ قراءة الملف…"
                         else "جارٍ تنفيذ الاستيراد…"
                     )
                 }
@@ -232,12 +212,6 @@ fun ProductImportScreen(
                                     "استبدال كميات الموجود",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    "عند التفعيل فقط: تُستبدل كمية كل منتج موجود بكمية " +
-                                        "الملف. كميات المتغيرات لا تُمسّ أبدًا.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
@@ -313,11 +287,6 @@ fun ProductImportScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Text(
-                        "النسخة الاحتياطية التلقائية ستلتقط هذا التغيير كالمعتاد.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     Spacer(Modifier.height(4.dp))
                     GradientButton(
                         text = "تم",

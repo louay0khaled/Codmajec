@@ -53,8 +53,11 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.theme.PrimaryTeal
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
@@ -168,7 +171,7 @@ fun CustomerDetailScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -191,7 +194,6 @@ fun CustomerDetailScreen(
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,
                 title = "الزبون غير موجود",
-                hint = "ربما تم حذفه.",
                 modifier = Modifier.weight(1f)
             )
             return@Column
@@ -199,8 +201,8 @@ fun CustomerDetailScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             item {
                 // Identity header: solid primary band (gradients live only in drawer + POS checkout)
@@ -243,11 +245,6 @@ fun CustomerDetailScreen(
                                 color = Color(0xFFFFD54F),
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                "مبلغ مستحق لهذا الزبون لدى المحل — يُحتسب تلقائيًا في مشترياته القادمة.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
                         } else {
                             Text(
                                 "الرصيد المستحق (الدين)",
@@ -261,6 +258,17 @@ fun CustomerDetailScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                        if (headerLedger != null) {
+                            Spacer(Modifier.height(Spacing.sm))
+                            when {
+                                headerLedger.balance < -0.001 ->
+                                    MoneyChip("رصيد دائن لصالح الزبون", settled = true)
+                                state.debtAmount > 0.0 ->
+                                    MoneyChip("دين مستحق", debt = true)
+                                else ->
+                                    MoneyChip("مسدد بالكامل", settled = true)
+                            }
+                        }
                     }
                 }
             }
@@ -271,6 +279,7 @@ fun CustomerDetailScreen(
                 // actually handed back for some return.
                 val ledger = state.ledger
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader("ملخص الحساب")
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         LedgerStatCard(
                             "إجمالي المشتريات",
@@ -305,30 +314,32 @@ fun CustomerDetailScreen(
                 }
             }
             item {
-                GradientButton(
-                    text = "تسديد دفعة",
-                    icon = Icons.Filled.Payments,
-                    onClick = { showPayDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = state.debtAmount > 0.0
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader("الإجراءات")
+                    GradientButton(
+                        text = "تسديد دفعة",
+                        icon = Icons.Filled.Payments,
+                        onClick = { showPayDialog = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = state.debtAmount > 0.0
+                    )
+                }
             }
             item {
-                Text("سجل الفواتير", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                SectionHeader("سجل الفواتير")
             }
             if (state.invoices.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Filled.ReceiptLong,
                         title = "لا فواتير بعد",
-                        hint = "ستظهر هنا فواتير هذا الزبون مع إمكانية إعادة طباعتها أو إرسالها واتساب.",
                         modifier = Modifier.fillMaxWidth().height(220.dp)
                     )
                 }
             } else {
                 items(state.invoices, key = { "inv_${it.id}" }, contentType = { "customer_invoice" }) { invoice ->
                     PremiumCard(onClick = { onOpenInvoice(invoice.id) }) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(
@@ -352,12 +363,12 @@ fun CustomerDetailScreen(
             }
             if (state.payments.isNotEmpty()) {
                 item {
-                    Text("سجل الدفعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    SectionHeader("سجل الدفعات")
                 }
                 items(state.payments, key = { "pay_${it.id}" }, contentType = { "customer_payment" }) { payment ->
                     PremiumCard {
                         Row(
-                            Modifier.padding(16.dp).fillMaxWidth(),
+                            Modifier.padding(Spacing.md).fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -379,7 +390,7 @@ fun CustomerDetailScreen(
                     }
                 }
             }
-            item { Spacer(Modifier.height(8.dp)) }
+            item { Spacer(Modifier.height(Spacing.sm)) }
         }
     }
 
@@ -432,7 +443,7 @@ fun CustomerDetailScreen(
 @Composable
 private fun LedgerStatCard(label: String, value: String, modifier: Modifier = Modifier) {
     PremiumCard(modifier) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(Spacing.md)) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,

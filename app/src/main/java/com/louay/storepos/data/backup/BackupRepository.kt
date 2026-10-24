@@ -74,6 +74,10 @@ class BackupRepository(
                 put(JSONObject().apply {
                     put("id", p.id); put("name", p.name); put("unit", p.unit)
                     put("purchasePrice", p.purchasePrice); put("sellPrice", p.sellPrice)
+                    // DB v8 (app v1.2-dev.6): the USD peg travels too —
+                    // additive key; older readers ignore it, and backups
+                    // without it restore unpegged.
+                    put("usdSellPrice", p.usdSellPrice ?: JSONObject.NULL)
                     put("imageFile", p.imagePath?.let { File(it).name } ?: JSONObject.NULL)
                     // v4: the photo itself, inline (Base64 NO_WRAP) when the
                     // file exists — the restore writes these exact bytes back.
@@ -95,6 +99,7 @@ class BackupRepository(
                 put(JSONObject().apply {
                     put("id", v.id); put("productId", v.productId); put("name", v.name)
                     put("sellPrice", v.sellPrice ?: JSONObject.NULL)
+                    put("usdSellPrice", v.usdSellPrice ?: JSONObject.NULL)
                     put("purchasePrice", v.purchasePrice ?: JSONObject.NULL)
                     put("barcode", v.barcode ?: JSONObject.NULL)
                     put("quantity", v.quantity); put("createdAt", v.createdAt)
@@ -361,6 +366,10 @@ class BackupRepository(
                         // Backups from app ≤1.5.1 have no categoryId key — restore as none.
                         categoryId = if (o.has("categoryId") && !o.isNull("categoryId")) {
                             o.getLong("categoryId")
+                        } else null,
+                        // Backups from app <1.2-dev.6 have no usdSellPrice key — restore unpegged.
+                        usdSellPrice = if (o.has("usdSellPrice") && !o.isNull("usdSellPrice")) {
+                            o.getDouble("usdSellPrice")
                         } else null
                     )
                 }
@@ -376,6 +385,8 @@ class BackupRepository(
                         productId = o.getLong("productId"),
                         name = o.getString("name"),
                         sellPrice = if (o.isNull("sellPrice")) null else o.getDouble("sellPrice"),
+                        // Pre-dev.6 backups have no variant peg — restore as none.
+                        usdSellPrice = if (o.isNull("usdSellPrice")) null else o.getDouble("usdSellPrice"),
                         purchasePrice = if (o.isNull("purchasePrice")) null else o.getDouble("purchasePrice"),
                         barcode = if (o.has("barcode") && !o.isNull("barcode")) {
                             o.getString("barcode").ifBlank { null }

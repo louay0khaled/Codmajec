@@ -400,7 +400,7 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
 fun EmptyState(
     icon: ImageVector,
     title: String,
-    hint: String,
+    hint: String? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -424,12 +424,14 @@ fun EmptyState(
         }
         Spacer(Modifier.height(20.dp))
         Text(title, style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            hint,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (!hint.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -554,7 +556,7 @@ fun CustomerFormDialog(
                 )
                 if (phone.isBlank() && !requirePhone) {
                     Text(
-                        "تنبيه: بدون رقم هاتف لن تتمكن من إرسال الفاتورة عبر واتساب لهذا الزبون.",
+                        "بدون رقم هاتف: لا إرسال واتساب",
                         style = MaterialTheme.typography.bodyMedium,
                         color = AccentAmber
                     )

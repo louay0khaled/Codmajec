@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.Spacing
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -149,13 +150,19 @@ fun CalculatorScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         PremiumCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
+            Column(
+                Modifier.padding(Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
                 if (calc.history.isNotEmpty()) {
-                    LazyColumn(Modifier.heightIn(max = 74.dp)) {
+                    LazyColumn(
+                        Modifier.heightIn(max = 74.dp),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
                         itemsIndexed(calc.history.take(3), key = { index, entry -> "$index:$entry" }) { _, entry ->
                             Text(
                                 entry,
@@ -166,7 +173,6 @@ fun CalculatorScreen() {
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
                 }
                 if (calc.expression.isNotEmpty()) {
                     Text(
@@ -198,7 +204,7 @@ fun CalculatorScreen() {
         }
 
         // Memory row
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
             MemoryButton("MC", Modifier.weight(1f)) { calc.memoryClear() }
             MemoryButton("MR", Modifier.weight(1f)) { calc.memoryRecall() }
             MemoryButton("M-", Modifier.weight(1f)) { calc.memoryMinus() }
@@ -238,13 +244,13 @@ fun CalculatorScreen() {
             )
         )
         keys.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { key ->
                     CalcButton(key, Modifier.weight(1f))
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Spacing.sm))
     }
 }
 
@@ -281,7 +287,7 @@ private fun CalcButton(def: KeyDef, modifier: Modifier = Modifier) {
     Button(
         onClick = def.action,
         modifier = modifier.height(60.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(Spacing.md),
         colors = colors,
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
     ) {
@@ -301,7 +307,7 @@ private fun MemoryButton(label: String, modifier: Modifier = Modifier, onClick: 
     Button(
         onClick = onClick,
         modifier = modifier.height(44.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(Spacing.md),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant

@@ -35,7 +35,7 @@ import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 
-/** Arabic name + one-line pitch for each brand identity (picker + Settings). */
+/** Arabic name for each brand identity (picker + Settings). */
 fun AppTheme.displayName(): String = when (this) {
     AppTheme.APPLE -> "آبل"
     AppTheme.WHATSAPP -> "واتساب"
@@ -45,25 +45,6 @@ fun AppTheme.displayName(): String = when (this) {
     AppTheme.INSTAGRAM -> "إنستغرام"
     AppTheme.X_TWITTER -> "إكس"
     AppTheme.YOUTUBE -> "يوتيوب"
-}
-
-fun AppTheme.displayDescription(): String = when (this) {
-    AppTheme.APPLE ->
-        "ألوان Apple الرسمية: أزرق #0071E3 على رمادي فاتح نهارًا، وأسود حقيقي ليلًا."
-    AppTheme.WHATSAPP ->
-        "أخضر واتساب #00A884 على بيج المحادثات الكلاسيكي، وليلًا أخضر على كحلي واتساب الداكن."
-    AppTheme.TELEGRAM ->
-        "أزرق تيليجرام #229ED9 على أبيض هادئ، وليلًا على أزرق تيليجرام الليلي العميق."
-    AppTheme.SPOTIFY ->
-        "أخضر سبوتيفاي #1DB954 على أسطح فاتحة، وليلًا على أسود سبوتيفاي #121212."
-    AppTheme.NETFLIX ->
-        "أحمر نتفليكس #E50914 على أبيض، وليلًا على أسود السينما #141414."
-    AppTheme.INSTAGRAM ->
-        "تدرّج إنستغرام الشهير بقلبه الوردي #D62976 — الخلفية والأزرار تحمل التدرّج نفسه."
-    AppTheme.X_TWITTER ->
-        "أبيض وأسود بلا زخرفة مع أزرق إكس #1D9BF0 — وليلًا تنعكس الأزرار بيضاء على أسود كامل."
-    AppTheme.YOUTUBE ->
-        "أحمر يوتيوب #FF0000 على أبيض نقي، وليلًا على رمادي يوتيوب الداكن #0F0F0F."
 }
 
 /**
@@ -221,11 +202,6 @@ fun ThemeOptionCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        theme.displayDescription(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 if (selected) {
                     Icon(
@@ -274,11 +250,6 @@ fun ThemePickerScreen(
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            "ثماني هويات بصرية مستوحاة من أشهر تطبيقات الإنترنت — اختر ما يشبه ذوقك وذوق زبائنك، ويمكنك التبديل في أي وقت من الإعدادات. المظهر الفاتح والداكن يعملان مع كل هوية.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         // Skip lives at the TOP since v1.9.2 (owner: it was buried under
         // eight cards): visible immediately, no scrolling — keeps the
         // current default identity and can be changed later in Settings.
@@ -286,7 +257,7 @@ fun ThemePickerScreen(
             onClick = onSkip,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("لاحقًا — المتابعة بالمظهر الحالي وتغييره من الإعدادات")
+            Text("لاحقًا")
         }
         AppTheme.entries.forEach { theme ->
             ThemeOptionCard(

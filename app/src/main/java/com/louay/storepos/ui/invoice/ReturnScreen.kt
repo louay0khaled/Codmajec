@@ -139,7 +139,6 @@ fun ReturnScreen(
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,
                 title = "الفاتورة غير موجودة",
-                hint = "تعذر تحميل هذه الفاتورة.",
                 modifier = Modifier.weight(1f)
             )
             return@Column
@@ -181,21 +180,10 @@ fun ReturnScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                if (invoice.customerId != null) {
-                    "اختر كمية الإرجاع لكل منتج. ستعود الكميات إلى المخزون وسيُخفَّض رصيد الزبون المستحق بقيمة المرتجع."
-                } else {
-                    "اختر كمية الإرجاع لكل منتج. ستعود الكميات إلى المخزون."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             if (lines.all { it.remaining <= 0.0 }) {
                 EmptyState(
                     icon = Icons.Filled.Undo,
                     title = "لا بنود قابلة للإرجاع",
-                    hint = "كل بنود هذه الفاتورة أُرجعت مسبقًا بالكامل.",
                     modifier = Modifier.fillMaxWidth().height(220.dp)
                 )
             } else {
@@ -356,11 +344,6 @@ fun ReturnScreen(
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold
                                         )
-                                        Text(
-                                            "يُدفع الفائض نقدًا ويُسجَّل «مردودًا نقدًا» في حساب الزبون.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
                                 }
                                 Row(
@@ -379,11 +362,6 @@ fun ReturnScreen(
                                             "إبقاؤها رصيدًا دائنًا للزبون",
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            "يبقى الفائض «رصيدًا دائنًا لصالح الزبون» في ملفه، ويُحتسب تلقائيًا في مشترياته القادمة.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -419,7 +397,7 @@ fun ReturnScreen(
                                 container.soundManager.play(
                                     com.louay.storepos.util.SoundEvent.PAYMENT
                                 )
-                                Toast.makeText(context, "تم تسجيل المرتجع بنجاح", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "تم تسجيل المرتجع", Toast.LENGTH_SHORT).show()
                                 onDone()
                             }
                             .onFailure { e ->

@@ -290,13 +290,11 @@ fun CustomersScreen(
                         customers.isEmpty() -> EmptyState(
                             icon = Icons.Filled.People,
                             title = "لا زبائن بعد",
-                            hint = "أضف زبائنك الدائمين لتتبع ديونهم وفواتيرهم بسهولة.",
                             modifier = Modifier.weight(1f)
                         )
                         filtered.isEmpty() -> EmptyState(
                             icon = Icons.Filled.Search,
                             title = "لا نتائج",
-                            hint = "لا يوجد زبون يطابق هذا البحث.",
                             modifier = Modifier.weight(1f)
                         )
                         else -> LazyColumn(
@@ -358,13 +356,11 @@ fun CustomersScreen(
                         suppliers.isEmpty() -> EmptyState(
                             icon = Icons.Filled.LocalShipping,
                             title = "لا مورّدين بعد",
-                            hint = "أضف مورّديك لتتبع ما يستحقه عليك المحل لكل واحد منهم.",
                             modifier = Modifier.weight(1f)
                         )
                         filteredSuppliers.isEmpty() -> EmptyState(
                             icon = Icons.Filled.Search,
                             title = "لا نتائج",
-                            hint = "لا يوجد مورّد يطابق هذا البحث.",
                             modifier = Modifier.weight(1f)
                         )
                         else -> LazyColumn(

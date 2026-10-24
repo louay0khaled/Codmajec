@@ -39,6 +39,7 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.PurchaseWithItems
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
@@ -96,7 +97,7 @@ fun PurchaseDetailScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
@@ -110,7 +111,6 @@ fun PurchaseDetailScreen(
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,
                 title = "فاتورة الشراء غير موجودة",
-                hint = "تعذر تحميل هذه الفاتورة.",
                 modifier = Modifier.weight(1f)
             )
             return@Column
@@ -124,6 +124,7 @@ fun PurchaseDetailScreen(
                 .padding(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
+            // (a) Header card: serial / date / counterparty / status.
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.padding(20.dp),
@@ -145,7 +146,21 @@ fun PurchaseDetailScreen(
                     if (purchase.supplierPhone.isNotBlank()) {
                         Text("الهاتف: ${purchase.supplierPhone}", style = MaterialTheme.typography.bodyMedium)
                     }
-                    Spacer(Modifier.height(6.dp))
+                    MoneyChip(
+                        Numbers.money(purchase.remaining) + " ل.س",
+                        debt = purchase.remaining > 0,
+                        settled = purchase.remaining <= 0
+                    )
+                }
+            }
+
+            // (b) Line-items card.
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    SectionHeader("الأصناف")
                     purchaseData.items.forEach { item ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -161,8 +176,16 @@ fun PurchaseDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                }
+            }
+
+            // (c) Totals card.
+            PremiumCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    SectionHeader("المجاميع")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("المجموع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
@@ -172,18 +195,25 @@ fun PurchaseDetailScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
-                        Text(Numbers.money(purchase.paid) + " ل.س", style = MaterialTheme.typography.bodyMedium)
+                        MoneyChip(Numbers.money(purchase.paid) + " ل.س")
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("المتبقي للمورّد", style = MaterialTheme.typography.bodyMedium)
-                        Text(
+                        MoneyChip(
                             Numbers.money(purchase.remaining) + " ل.س",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (purchase.remaining > 0) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface
+                            debt = purchase.remaining > 0,
+                            settled = purchase.remaining <= 0
                         )
                     }
                     // Currency block, USD-issued purchases ONLY: the frozen
@@ -227,10 +257,10 @@ fun PurchaseDetailScreen(
                 }
             }
 
-            // Actions: print / thermal print / share PDF / WhatsApp summary.
+            // (d) Actions: print / thermal print / share PDF / WhatsApp summary.
             PremiumCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    SectionHeader("إجراءات", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    SectionHeader("إجراءات", Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs))
                     TextButton(
                         onClick = {
                             container.soundManager.play(SoundEvent.PRINT)

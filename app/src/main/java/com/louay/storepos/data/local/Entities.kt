@@ -60,7 +60,10 @@ data class CategoryEntity(
  * «أحمر — L». A variant carries its OWN stock ([quantity]); a product that has
  * variants is stocked exclusively through them. Price overrides are nullable:
  * null falls back to the parent product's price. Its own barcode resolves at
- * the till before the product's barcode.
+ * the till before the product's barcode. [usdSellPrice] (DB v8) is the
+ * variant-level USD peg, mirroring [ProductEntity.usdSellPrice]: when set it
+ * overrides the product's price AND its peg; when null the variant falls
+ * back to the product's (price, peg) pair as a whole.
  */
 @Entity(tableName = "product_variants", indices = [Index("productId"), Index("barcode")])
 data class ProductVariantEntity(
@@ -71,7 +74,9 @@ data class ProductVariantEntity(
     val purchasePrice: Double? = null,
     val barcode: String? = null,
     @ColumnInfo(defaultValue = "0") val quantity: Double = 0.0,
-    @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis()
+    @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis(),
+    /** USD peg for this variant's sell price (DB v8); null = not pegged. */
+    val usdSellPrice: Double? = null
 ) {
     /** Price actually charged: the variant's own price when set, else the product's. */
     fun effectiveSellPrice(productSellPrice: Double): Double = sellPrice ?: productSellPrice
@@ -91,7 +96,17 @@ data class ProductEntity(
     /** EAN/UPC code scanned at the till (v1.5); null when the product has none. */
     val barcode: String? = null,
     /** Owner-defined category (v1.6); null = uncategorized («بدون فئة»). */
-    val categoryId: Long? = null
+    val categoryId: Long? = null,
+    /**
+     * USD peg for the sell price (DB v8, app v1.2-dev.6 — owner: prices must
+     * FOLLOW the dollar). When set, the effective sell price is resolved AT
+     * READ TIME from this base × the current saved quote's sell rate (see
+     * util.Currency.effectiveSellPrice), so a rate refresh reprices the whole
+     * shop with NO stored row ever rewritten. [sellPrice] stays the manual
+     * SYP price and the fallback whenever no usable rate exists; null here =
+     * the product is priced manually in SYP exactly as before v8.
+     */
+    val usdSellPrice: Double? = null
 )
 
 @Entity(
@@ -355,6 +370,8 @@ data class ProductWithStock(
     val unit: String,
     val purchasePrice: Double,
     val sellPrice: Double,
+    /** USD peg carried through the projection (DB v8); null = manual SYP price. */
+    val usdSellPrice: Double? = null,
     val imagePath: String?,
     val createdAt: Long,
     val barcode: String? = null,

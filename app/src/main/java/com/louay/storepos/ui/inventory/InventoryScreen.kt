@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,15 @@ class InventoryViewModel(
     suspend fun exportInventory(): ExportedFile = exportRepository.exportInventory()
 
     val query = MutableStateFlow("")
+
+    /**
+     * The current quote's SELL-old rate, fed by the screen (dev.6 USD peg):
+     * null whenever the USD switch is off or no quote exists. Header stats
+     * and the value sort resolve pegged products through it, matching the
+     * price blocks on the cards exactly.
+     */
+    val sellRate = MutableStateFlow<Double?>(null)
+
     val unitFilter = MutableStateFlow<String?>(null)
     val categoryFilter = MutableStateFlow<Long?>(null)
     val lowStockOnly = MutableStateFlow(false)
@@ -123,7 +133,11 @@ class InventoryViewModel(
 
     /** Header stats strip inputs (dev.5): Σ over ALL products, unfiltered. */
     fun inventoryCostValue(): Double = allProducts.value.sumOf { it.quantity * it.purchasePrice }
-    fun inventorySaleValue(): Double = allProducts.value.sumOf { it.quantity * it.sellPrice }
+    fun inventorySaleValue(): Double = allProducts.value.sumOf {
+        it.quantity * com.louay.storepos.util.Currency.effectiveSellPrice(
+            it.sellPrice, it.usdSellPrice, sellRate.value
+        )
+    }
     fun lowStockCount(): Int = allProducts.value.count { it.quantity < 5.0 }
 
     val categories = storeRepository.observeCategories()
@@ -142,8 +156,8 @@ class InventoryViewModel(
     }
 
     val products: StateFlow<List<ProductWithStock>> = combine(
-        allProducts, filters
-    ) { all, f ->
+        allProducts, filters, sellRate
+    ) { all, f, rate ->
         var result = all
         if (f.q.isNotBlank()) {
             val qt = f.q.trim()
@@ -160,7 +174,11 @@ class InventoryViewModel(
             InventorySort.NAME -> result.sortedBy { it.name }
             InventorySort.LOWEST_QTY -> result.sortedBy { it.quantity }
             InventorySort.BEST_SELLING -> result.sortedByDescending { it.soldQty }
-            InventorySort.HIGHEST_VALUE -> result.sortedByDescending { it.quantity * it.sellPrice }
+            InventorySort.HIGHEST_VALUE -> result.sortedByDescending {
+                it.quantity * com.louay.storepos.util.Currency.effectiveSellPrice(
+                    it.sellPrice, it.usdSellPrice, rate
+                )
+            }
         }
         result
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -196,6 +214,8 @@ fun InventoryScreen(
     val lastRateQuote by container.settingsRepository.lastRateQuote
         .collectAsStateWithLifecycle(initialValue = null)
     val rateQuote = if (usdEnabled) lastRateQuote else null
+    // Feed the peg rate into the ViewModel (stats + value sort, dev.6).
+    LaunchedEffect(rateQuote) { viewModel.sellRate.value = rateQuote?.sellOld }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
@@ -591,8 +611,14 @@ private fun ProductGridCard(
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    // dev.6: the dominant sell figure is the EFFECTIVE price
+                    // (peg-resolved at the current rate); a pegged product's
+                    // secondary line names its USD base.
+                    val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
+                        product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
+                    )
                     Text(
-                        "بيع ${Numbers.money(product.sellPrice)} ل.س",
+                        "بيع ${Numbers.money(effectiveSell)} ل.س",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -602,11 +628,18 @@ private fun ProductGridCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    com.louay.storepos.util.Currency.secondaryLine(
-                        product.sellPrice, rateQuote?.sellOld
-                    )?.let { secondary ->
+                    val secondary = if (product.usdSellPrice != null && rateQuote != null) {
+                        com.louay.storepos.util.Currency.pegSecondaryLine(
+                            effectiveSell, product.usdSellPrice!!
+                        )
+                    } else {
+                        com.louay.storepos.util.Currency.secondaryLine(
+                            effectiveSell, rateQuote?.sellOld
+                        )
+                    }
+                    secondary?.let {
                         Text(
-                            secondary,
+                            it,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
@@ -660,8 +693,12 @@ private fun ProductListRow(
                 }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // dev.6: same peg resolution as the grid card.
+                val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
+                    product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
+                )
                 Text(
-                    Numbers.money(product.sellPrice) + " ل.س",
+                    Numbers.money(effectiveSell) + " ل.س",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -671,11 +708,18 @@ private fun ProductListRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                com.louay.storepos.util.Currency.secondaryLine(
-                    product.sellPrice, rateQuote?.sellOld
-                )?.let { secondary ->
+                val secondary = if (product.usdSellPrice != null && rateQuote != null) {
+                    com.louay.storepos.util.Currency.pegSecondaryLine(
+                        effectiveSell, product.usdSellPrice!!
+                    )
+                } else {
+                    com.louay.storepos.util.Currency.secondaryLine(
+                        effectiveSell, rateQuote?.sellOld
+                    )
+                }
+                secondary?.let {
                     Text(
-                        secondary,
+                        it,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1

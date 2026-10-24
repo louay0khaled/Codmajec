@@ -45,6 +45,8 @@ import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
@@ -135,16 +137,16 @@ fun AuthScreen(container: AppContainer) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = Spacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(72.dp))
+            Spacer(Modifier.height(Spacing.xl))
             // Brand mark — the same luxury bag glyph as the launcher icon, store identity first
             BrandMark(
                 modifier = Modifier.size(64.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(Spacing.md))
             Text(
                 "متجري POS",
                 style = MaterialTheme.typography.headlineLarge,
@@ -156,22 +158,17 @@ fun AuthScreen(container: AppContainer) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(Spacing.lg))
 
             PremiumCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier.padding(Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     if (current == null) {
                         Text("لحظة…", style = MaterialTheme.typography.titleMedium)
                     } else if (!current.hasProfile) {
-                        Text("إعداد متجرك", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            "هذه البيانات تظهر في ترويسة كل فاتورة تصدرها.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        SectionHeader("إعداد متجرك")
                         PremiumTextField(
                             value = storeName,
                             onValueChange = { storeName = it; error = null },
@@ -206,7 +203,7 @@ fun AuthScreen(container: AppContainer) {
                                     !Numbers.isValidPhone(phone) ->
                                         error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
                                     pin.isNotEmpty() && pin.length !in 4..6 ->
-                                        error = "رمز PIN يجب أن يكون من 4 إلى 6 أرقام أو اتركه فارغًا"
+                                        error = "رمز PIN: من 4 إلى 6 أرقام"
                                     else -> scope.launch {
                                         sessionRepository.setupProfile(storeName.trim(), phone, pin)
                                     }
@@ -215,7 +212,7 @@ fun AuthScreen(container: AppContainer) {
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
-                        Text("أهلاً بعودتك", style = MaterialTheme.typography.titleLarge)
+                        SectionHeader("أهلاً بعودتك")
                         Text(
                             current.storeName,
                             style = MaterialTheme.typography.headlineMedium,
@@ -252,7 +249,8 @@ fun AuthScreen(container: AppContainer) {
                         if (biometricReady) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                             ) {
                                 IconButton(onClick = { launchBiometricPrompt() }) {
                                     Icon(
@@ -279,13 +277,13 @@ fun AuthScreen(container: AppContainer) {
                     }
                 }
             }
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(Spacing.lg))
             Text(
                 "طُوِّر بواسطة لؤي خالد",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(Spacing.lg))
         }
     }
 }
