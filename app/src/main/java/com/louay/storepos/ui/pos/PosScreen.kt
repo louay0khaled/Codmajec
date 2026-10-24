@@ -103,7 +103,9 @@ import com.louay.storepos.data.repo.CartLine
 import com.louay.storepos.data.repo.InsufficientStockException
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.ThermalPrinterSettings
+import com.louay.storepos.data.session.canSell
 import com.louay.storepos.util.ThermalPrinter
 import com.louay.storepos.ui.components.AddButton
 import com.louay.storepos.ui.components.AnimatedIconButton
@@ -118,6 +120,8 @@ import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.MoneyText
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.ProductImage
+import com.louay.storepos.ui.activation.ActivationSheet
+import com.louay.storepos.ui.activation.licenseStatusLabel
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.SearchPill
 import com.louay.storepos.ui.components.SegmentedGroup
@@ -487,6 +491,11 @@ fun PosScreen(
     val snackbar = remember { SnackbarHostState() }
 
     var sheetOpen by remember { mutableStateOf(false) }
+    // Subscription gate (activation system): selling locks when the trial
+    // ends without a monthly code. Everything else on this screen — and in
+    // the app — stays usable; only the two checkout actions consult this.
+    val licenseStatus by container.licenseManager.state.collectAsStateWithLifecycle()
+    var showActivation by remember { mutableStateOf(false) }
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
     // Entrance animation memory (v1.7): tile keys that already animated once.
     val seenTileKeys = remember { mutableSetOf<Any>() }
@@ -766,6 +775,37 @@ fun PosScreen(
                 }
             }
 
+            // License strip: last trial day or expired — one slim line above
+            // the cart bar with the activation entry point.
+            val showLicenseStrip = when (val s = licenseStatus) {
+                is LicenseStatus.Trial -> s.daysLeft <= 1
+                is LicenseStatus.Expired -> true
+                is LicenseStatus.Active -> false
+            }
+            if (showLicenseStrip) {
+                val expiredStrip = licenseStatus is LicenseStatus.Expired
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (expiredStrip) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.primaryContainer
+                        )
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        licenseStatusLabel(licenseStatus),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (expiredStrip) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SandButton(text = "تفعيل", onClick = { showActivation = true })
+                }
+            }
+
             // Persistent cart summary bar
             CartSummaryBar(
                 itemCount = itemCount,
@@ -780,7 +820,16 @@ fun PosScreen(
                     showHoldDialog = true
                 },
                 onShowHeld = { showHeldList = true },
-                onCheckout = { checkoutError = null; sheetOpen = true }
+                onCheckout = {
+                    // License gate #1: without an active subscription the
+                    // pay action opens activation instead of the checkout.
+                    if (licenseStatus.canSell) {
+                        checkoutError = null
+                        sheetOpen = true
+                    } else {
+                        showActivation = true
+                    }
+                }
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 164.dp))
@@ -947,6 +996,13 @@ fun PosScreen(
                         else -> 0.0
                     }
                     when {
+                        // License gate #2: a checkout sheet opened before the
+                        // status flipped can never complete a sale — it hands
+                        // over to activation instead.
+                        !licenseStatus.canSell -> {
+                            sheetOpen = false
+                            showActivation = true
+                        }
                         paymentMode != PaymentModes.FULL && selectedCustomer == null ->
                             checkoutError = "اختر زبونًا مسجلًا أولًا — الزبون العابر يدفع كاملًا فقط"
                         paymentMode == PaymentModes.PARTIAL && (paidDisplay <= 0.0 || paidDisplay >= displayTotal) ->
@@ -1017,6 +1073,15 @@ fun PosScreen(
                 }
             )
         }
+    }
+
+    // ---- Activation sheet (subscription gate for the two checkout actions). ----
+    if (showActivation) {
+        ActivationSheet(
+            manager = container.licenseManager,
+            onDismissRequest = { showActivation = false },
+            onActivated = { showActivation = false }
+        )
     }
 
     // ---- Hold dialog (v1.11): optional label, prefilled with the customer. ----

@@ -14,6 +14,7 @@ import com.louay.storepos.data.repo.ProductImporter
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.data.session.LicenseManager
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.util.CrashTrap
@@ -70,6 +71,14 @@ class AppContainer(application: Application) {
     /** v1.10: debounced atomic+verified auto-backup (SAF folder + internal copy). */
     val autoBackupManager: AutoBackupManager =
         AutoBackupManager(application, backupRepository, settingsRepository, dataChangeBus, appScope)
+
+    /**
+     * Offline subscription licensing: 3-day free trial, then monthly
+     * HMAC activation codes bound to shop name + owner phone + month.
+     * Gates POS selling only — never entry, viewing, or data flows.
+     */
+    val licenseManager: LicenseManager =
+        LicenseManager(settingsRepository, sessionRepository, appScope)
 }
 
 class StorePosApp : Application() {

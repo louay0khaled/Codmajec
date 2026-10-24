@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
+import com.louay.storepos.ui.activation.ActivationSheet
+import com.louay.storepos.ui.activation.licenseStatusLabel
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.data.session.ThermalPrinterSettings
@@ -306,6 +309,9 @@ fun SettingsScreen(container: AppContainer) {
     }
 
     var pinAction by remember { mutableStateOf<PinAction?>(null) }
+    // Subscription (activation system): status line + the shared sheet.
+    val licenseStatus by container.licenseManager.state.collectAsStateWithLifecycle()
+    var showActivation by remember { mutableStateOf(false) }
     // Set when the security switch was flipped ON with no PIN yet: after the
     // owner completes the create-PIN dialog, the switch turns itself on.
     var enableSecurityAfterPinSet by remember { mutableStateOf(false) }
@@ -595,6 +601,19 @@ fun SettingsScreen(container: AppContainer) {
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+                }
+
+                V3SettingsDivider()
+                V3SettingsRow(
+                    icon = Icons.Filled.WorkspacePremium,
+                    label = "الاشتراك والتفعيل",
+                    modifier = Modifier.clickable { showActivation = true }
+                ) {
+                    Text(
+                        licenseStatusLabel(licenseStatus),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -1172,6 +1191,14 @@ fun SettingsScreen(container: AppContainer) {
             Spacer(Modifier.height(Spacing.sm))
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.md))
+    }
+
+    if (showActivation) {
+        ActivationSheet(
+            manager = container.licenseManager,
+            onDismissRequest = { showActivation = false },
+            onActivated = { showActivation = false }
+        )
     }
 
     if (showPrinterPicker) {

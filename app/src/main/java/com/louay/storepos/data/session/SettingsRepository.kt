@@ -51,6 +51,24 @@ data class ThermalPrinterSettings(
     }
 }
 
+/**
+ * Persisted offline-licensing state: the trial clock ([firstRunDay] +
+ * [lastSeenDay], both epoch days — lastSeen is the anti-rollback guard),
+ * the activated [month] ("YYYY-MM") with the shop-identity snapshot it was
+ * issued for ([name]/[phone], raw profile values), and the failed-attempt
+ * throttle ([fails], [lockoutUntil] epoch millis). All logic lives in
+ * [LicenseManager]; this is only the storage shape.
+ */
+data class LicensePrefs(
+    val firstRunDay: Long = 0L,
+    val lastSeenDay: Long = 0L,
+    val month: String = "",
+    val name: String = "",
+    val phone: String = "",
+    val fails: Int = 0,
+    val lockoutUntil: Long = 0L
+)
+
 /** Small preferences store for app settings that are not part of the shop session. */
 class SettingsRepository(private val context: Context) {
 
@@ -91,6 +109,16 @@ class SettingsRepository(private val context: Context) {
         val USD_RATE_SOURCE = stringPreferencesKey("usd_rate_source")
         // v1.2-dev.3 — dual currency master switch (default OFF).
         val USD_ENABLED = booleanPreferencesKey("usd_enabled")
+
+        // Offline licensing (activation system): trial clock + activated
+        // month/identity snapshot + attempt throttle. Logic: LicenseManager.
+        val LICENSE_FIRST_RUN_DAY = longPreferencesKey("license_first_run_day")
+        val LICENSE_LAST_SEEN_DAY = longPreferencesKey("license_last_seen_day")
+        val LICENSE_MONTH = stringPreferencesKey("license_month")
+        val LICENSE_NAME = stringPreferencesKey("license_name")
+        val LICENSE_PHONE = stringPreferencesKey("license_phone")
+        val LICENSE_FAILS = intPreferencesKey("license_fails")
+        val LICENSE_LOCKOUT_UNTIL = longPreferencesKey("license_lockout_until")
     }
 
     // NOTE (v1.2): the v1.10 per-event variant keys ("sound_variant_*")
@@ -377,6 +405,32 @@ class SettingsRepository(private val context: Context) {
      */
     val usdEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.USD_ENABLED] ?: true
+    }
+
+    /** The persisted offline-licensing state (see [LicensePrefs]). */
+    val licensePrefs: Flow<LicensePrefs> = context.settingsDataStore.data.map { prefs ->
+        LicensePrefs(
+            firstRunDay = prefs[Keys.LICENSE_FIRST_RUN_DAY] ?: 0L,
+            lastSeenDay = prefs[Keys.LICENSE_LAST_SEEN_DAY] ?: 0L,
+            month = prefs[Keys.LICENSE_MONTH] ?: "",
+            name = prefs[Keys.LICENSE_NAME] ?: "",
+            phone = prefs[Keys.LICENSE_PHONE] ?: "",
+            fails = prefs[Keys.LICENSE_FAILS] ?: 0,
+            lockoutUntil = prefs[Keys.LICENSE_LOCKOUT_UNTIL] ?: 0L
+        )
+    }
+
+    /** Atomically persists the whole licensing state in one DataStore edit. */
+    suspend fun saveLicensePrefs(value: LicensePrefs) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.LICENSE_FIRST_RUN_DAY] = value.firstRunDay
+            prefs[Keys.LICENSE_LAST_SEEN_DAY] = value.lastSeenDay
+            if (value.month.isBlank()) prefs.remove(Keys.LICENSE_MONTH) else prefs[Keys.LICENSE_MONTH] = value.month
+            if (value.name.isBlank()) prefs.remove(Keys.LICENSE_NAME) else prefs[Keys.LICENSE_NAME] = value.name
+            if (value.phone.isBlank()) prefs.remove(Keys.LICENSE_PHONE) else prefs[Keys.LICENSE_PHONE] = value.phone
+            prefs[Keys.LICENSE_FAILS] = value.fails
+            prefs[Keys.LICENSE_LOCKOUT_UNTIL] = value.lockoutUntil
+        }
     }
 
     suspend fun setUsdEnabled(enabled: Boolean) {

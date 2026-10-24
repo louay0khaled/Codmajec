@@ -1,0 +1,168 @@
+package com.louay.storepos.ui.activation
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.louay.storepos.data.session.LicenseManager
+import com.louay.storepos.data.session.LicenseStatus
+import com.louay.storepos.data.session.VerifyResult
+import com.louay.storepos.ui.components.AppSheet
+import com.louay.storepos.ui.components.PrimaryButton
+import kotlinx.coroutines.launch
+
+/**
+ * The activation bottom sheet (POS gate + Settings both open this). Purely
+ * functional lines: status, the identity the code binds to, the code field,
+ * and one action. Verification is offline via [LicenseManager].
+ */
+@Composable
+fun ActivationSheet(
+    manager: LicenseManager,
+    onDismissRequest: () -> Unit,
+    onActivated: () -> Unit
+) {
+    AppSheet(onDismissRequest = onDismissRequest) {
+        ActivationContent(manager = manager, onActivated = onActivated)
+    }
+}
+
+@Composable
+fun ActivationContent(
+    manager: LicenseManager,
+    onActivated: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val status by manager.state.collectAsStateWithLifecycle()
+    val profile by manager.profile.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val profileIncomplete = profile.storeName.isBlank() || profile.ownerPhone.isBlank()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("تفعيل الاشتراك", style = MaterialTheme.typography.titleLarge)
+        Text(
+            licenseStatusLabel(status),
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (status is LicenseStatus.Expired) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface
+        )
+        if (profileIncomplete) {
+            Text(
+                "أكمل اسم المحل والرقم في الإعدادات",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        } else {
+            Text(
+                "${profile.storeName} — ${profile.ownerPhone}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        // The code is Latin/digits: the field runs LTR even inside the RTL UI.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            TextField(
+                value = code,
+                onValueChange = { typed ->
+                    code = typed.uppercase()
+                        .filter { it.isLetterOrDigit() || it == '-' }
+                        .take(19)
+                    error = null
+                },
+                placeholder = { Text("XXXX-XXXX-XXXX-XXXX") },
+                singleLine = true,
+                isError = error != null,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    capitalization = KeyboardCapitalization.Characters
+                ),
+                textStyle = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
+                shape = RoundedCornerShape(20.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    errorContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = MaterialTheme.colorScheme.error,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        error?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
+        PrimaryButton(
+            text = "تفعيل",
+            enabled = !busy && code.isNotBlank(),
+            onClick = {
+                busy = true
+                scope.launch {
+                    when (val result = manager.verify(code)) {
+                        VerifyResult.SUCCESS -> onActivated()
+                        VerifyResult.WRONG -> error = "كود غير صحيح"
+                        is VerifyResult.LOCKED ->
+                            error = "محاولات كثيرة — أعد المحاولة بعد ${result.minutesLeft} دقيقة"
+                        VerifyResult.NO_PROFILE ->
+                            error = "أكمل اسم المحل والرقم في الإعدادات"
+                    }
+                    busy = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** The one functional status line — shared by the sheet, the POS strip and Settings. */
+fun licenseStatusLabel(status: LicenseStatus): String = when (status) {
+    is LicenseStatus.Active -> "الاشتراك مفعّل — حتى نهاية ${status.throughMonth}"
+    is LicenseStatus.Trial -> "فترة تجريبية — متبقي ${daysLeftLabel(status.daysLeft)}"
+    is LicenseStatus.Expired -> if (status.wasActive) "انتهى الاشتراك" else "انتهت الفترة التجريبية"
+}
+
+private fun daysLeftLabel(daysLeft: Int): String = when (daysLeft) {
+    1 -> "يوم واحد"
+    2 -> "يومان"
+    else -> "$daysLeft أيام"
+}
