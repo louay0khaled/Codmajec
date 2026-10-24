@@ -7,6 +7,8 @@ import com.louay.storepos.licensing.LicenseCore
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,6 +82,15 @@ class LicenseManager(
 
     private val appContext: Context = context.applicationContext
 
+    /**
+     * Serializes EVERY license-prefs write (the state collector's clock
+     * advances and [verify]'s redemption/throttle saves) so a collector
+     * pass holding a pre-redemption snapshot can never land after — and
+     * wipe — a redemption. All read-modify-write cycles on the license
+     * prefs run under this one mutex.
+     */
+    private val writeMutex = Mutex()
+
     private val _state = MutableStateFlow<LicenseStatus>(LicenseStatus.Trial(daysLeft = 3))
     val state: StateFlow<LicenseStatus> = _state.asStateFlow()
 
@@ -93,7 +104,26 @@ class LicenseManager(
             }.collect { (profile, prefs) ->
                 _profile.value = profile
                 val (status, updated) = compute(profile, prefs)
-                if (updated != prefs) settingsRepository.saveLicensePrefs(updated)
+                // Persist ONLY meaningful advances. The elapsed anchor's
+                // millisecond fields change on every observation; saving
+                // them unconditionally would make every save emit fresh
+                // prefs, which re-triggers this collector, which saves
+                // again — an endless write loop that also opens a
+                // read-modify-write race against verify(). Day-granular
+                // changes, boot folds and coarse checkpoints are all
+                // that ever need to reach disk (see shouldPersist).
+                if (shouldPersist(updated, prefs)) {
+                    writeMutex.withLock {
+                        // Compare-and-swap: write only if the stored prefs
+                        // are still the ones this pass was computed from.
+                        // If verify() landed a redemption meanwhile, this
+                        // stale pass must not overwrite it — the fresh
+                        // emission from that save recomputes the status.
+                        if (settingsRepository.licensePrefs.first() == prefs) {
+                            settingsRepository.saveLicensePrefs(updated)
+                        }
+                    }
+                }
                 _state.value = status
             }
         }
@@ -125,6 +155,25 @@ class LicenseManager(
         }
         return status to p
     }
+
+    /**
+     * Whether advancing [from] to [to] is worth a disk write: a day-level
+     * field changed (first run, last seen, paid window, redeemed set,
+     * throttle), the boot segment folded, the anchor crossed into a new
+     * whole day, or it grew by at least [ANCHOR_CHECKPOINT_MS] since the
+     * persisted value (bounds what a process kill can rewind the anchor
+     * by, without writing on every observation).
+     */
+    private fun shouldPersist(to: LicensePrefs, from: LicensePrefs): Boolean =
+        to.firstRunDay != from.firstRunDay ||
+            to.lastSeenDay != from.lastSeenDay ||
+            to.paidUntilDay != from.paidUntilDay ||
+            to.redeemedMonths != from.redeemedMonths ||
+            to.fails != from.fails ||
+            to.lockoutUntil != from.lockoutUntil ||
+            to.bootCount != from.bootCount ||
+            to.totalElapsedMs / MILLIS_PER_DAY != from.totalElapsedMs / MILLIS_PER_DAY ||
+            to.totalElapsedMs - from.totalElapsedMs >= ANCHOR_CHECKPOINT_MS
 
     /**
      * The single derivation of "today" used by the status AND by
@@ -197,7 +246,10 @@ class LicenseManager(
      * (future codes simply bind to the new identity). Failures count
      * toward a lockout: 5 fails → 15 minutes, 8 fails → 60 minutes.
      */
-    suspend fun verify(rawCode: String): VerifyResult {
+    suspend fun verify(rawCode: String): VerifyResult =
+        writeMutex.withLock { verifyLocked(rawCode) }
+
+    private suspend fun verifyLocked(rawCode: String): VerifyResult {
         val prefs = settingsRepository.licensePrefs.first()
         val nowMs = System.currentTimeMillis()
         if (nowMs < prefs.lockoutUntil) {
@@ -264,6 +316,9 @@ class LicenseManager(
 
     private companion object {
         const val MILLIS_PER_DAY: Long = 86_400_000L
+
+        /** Coarse persistence checkpoint for the elapsed anchor (5 min). */
+        const val ANCHOR_CHECKPOINT_MS: Long = 300_000L
 
         /** Days of selling one redeemed code grants, counted from redemption. */
         const val PAID_DAYS: Long = 30L
