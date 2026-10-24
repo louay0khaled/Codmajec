@@ -73,12 +73,14 @@ class AppContainer(application: Application) {
         AutoBackupManager(application, backupRepository, settingsRepository, dataChangeBus, appScope)
 
     /**
-     * Offline subscription licensing: 3-day free trial, then monthly
-     * HMAC activation codes bound to shop name + owner phone + month.
-     * Gates POS selling only — never entry, viewing, or data flows.
+     * Offline subscription licensing: 3-day free trial, then HMAC
+     * activation codes (bound to shop name + owner phone + issue month)
+     * that each grant 30 days of selling from redemption. The Context
+     * feeds the elapsed-realtime anti-clock-editing anchor. Gates POS
+     * selling only — never entry, viewing, or data flows.
      */
     val licenseManager: LicenseManager =
-        LicenseManager(settingsRepository, sessionRepository, appScope)
+        LicenseManager(application, settingsRepository, sessionRepository, appScope)
 }
 
 class StorePosApp : Application() {

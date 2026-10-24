@@ -53,10 +53,17 @@ data class ThermalPrinterSettings(
 
 /**
  * Persisted offline-licensing state: the trial clock ([firstRunDay] +
- * [lastSeenDay], both epoch days — lastSeen is the anti-rollback guard),
- * the activated [month] ("YYYY-MM") with the shop-identity snapshot it was
- * issued for ([name]/[phone], raw profile values), and the failed-attempt
- * throttle ([fails], [lockoutUntil] epoch millis). All logic lives in
+ * [lastSeenDay], both epoch days — lastSeen is the wall-clock anti-rollback
+ * guard), the elapsed-realtime anchor ([accumElapsedMs] closed boot
+ * segments + [bootCount]/[lastElapsedMs] last observation +
+ * [totalElapsedMs] monotonic total — wall-clock changes cannot move it),
+ * the paid window ([paidUntilDay] epoch day, -1 = never redeemed;
+ * [redeemedMonths] comma-joined "YYYY-MM" issue months already spent),
+ * the last redemption's identity record ([name]/[phone], raw profile
+ * values — informational only, never gates the status), and the
+ * failed-attempt throttle ([fails], [lockoutUntil] epoch millis).
+ * [month] is the retired pre-1.2.1 calendar-month field, kept only so old
+ * stored values round-trip harmlessly. All logic lives in
  * [LicenseManager]; this is only the storage shape.
  */
 data class LicensePrefs(
@@ -66,7 +73,13 @@ data class LicensePrefs(
     val name: String = "",
     val phone: String = "",
     val fails: Int = 0,
-    val lockoutUntil: Long = 0L
+    val lockoutUntil: Long = 0L,
+    val paidUntilDay: Long = -1L,
+    val redeemedMonths: String = "",
+    val accumElapsedMs: Long = 0L,
+    val bootCount: Int = -1,
+    val lastElapsedMs: Long = -1L,
+    val totalElapsedMs: Long = 0L
 )
 
 /** Small preferences store for app settings that are not part of the shop session. */
@@ -119,6 +132,18 @@ class SettingsRepository(private val context: Context) {
         val LICENSE_PHONE = stringPreferencesKey("license_phone")
         val LICENSE_FAILS = intPreferencesKey("license_fails")
         val LICENSE_LOCKOUT_UNTIL = longPreferencesKey("license_lockout_until")
+        // v1.2.1 — paid-window model: a redeemed code grants 30 days from
+        // redemption (paid-until epoch day + the spent issue-month set),
+        // replacing calendar-month validity (LICENSE_MONTH is retired).
+        val LICENSE_PAID_UNTIL_DAY = longPreferencesKey("license_paid_until_day")
+        val LICENSE_REDEEMED_MONTHS = stringPreferencesKey("license_redeemed_months")
+        // v1.2.1 — elapsed-realtime anchor segments (anti date-editing):
+        // closed-boot accumulated ms, last observed BOOT_COUNT / elapsed,
+        // and the monotonic total (never decreases once persisted).
+        val LICENSE_ACCUM_ELAPSED_MS = longPreferencesKey("license_accum_elapsed_ms")
+        val LICENSE_BOOT_COUNT = intPreferencesKey("license_boot_count")
+        val LICENSE_LAST_ELAPSED_MS = longPreferencesKey("license_last_elapsed_ms")
+        val LICENSE_TOTAL_ELAPSED_MS = longPreferencesKey("license_total_elapsed_ms")
     }
 
     // NOTE (v1.2): the v1.10 per-event variant keys ("sound_variant_*")
@@ -416,7 +441,13 @@ class SettingsRepository(private val context: Context) {
             name = prefs[Keys.LICENSE_NAME] ?: "",
             phone = prefs[Keys.LICENSE_PHONE] ?: "",
             fails = prefs[Keys.LICENSE_FAILS] ?: 0,
-            lockoutUntil = prefs[Keys.LICENSE_LOCKOUT_UNTIL] ?: 0L
+            lockoutUntil = prefs[Keys.LICENSE_LOCKOUT_UNTIL] ?: 0L,
+            paidUntilDay = prefs[Keys.LICENSE_PAID_UNTIL_DAY] ?: -1L,
+            redeemedMonths = prefs[Keys.LICENSE_REDEEMED_MONTHS] ?: "",
+            accumElapsedMs = prefs[Keys.LICENSE_ACCUM_ELAPSED_MS] ?: 0L,
+            bootCount = prefs[Keys.LICENSE_BOOT_COUNT] ?: -1,
+            lastElapsedMs = prefs[Keys.LICENSE_LAST_ELAPSED_MS] ?: -1L,
+            totalElapsedMs = prefs[Keys.LICENSE_TOTAL_ELAPSED_MS] ?: 0L
         )
     }
 
@@ -430,6 +461,13 @@ class SettingsRepository(private val context: Context) {
             if (value.phone.isBlank()) prefs.remove(Keys.LICENSE_PHONE) else prefs[Keys.LICENSE_PHONE] = value.phone
             prefs[Keys.LICENSE_FAILS] = value.fails
             prefs[Keys.LICENSE_LOCKOUT_UNTIL] = value.lockoutUntil
+            prefs[Keys.LICENSE_PAID_UNTIL_DAY] = value.paidUntilDay
+            if (value.redeemedMonths.isBlank()) prefs.remove(Keys.LICENSE_REDEEMED_MONTHS)
+            else prefs[Keys.LICENSE_REDEEMED_MONTHS] = value.redeemedMonths
+            prefs[Keys.LICENSE_ACCUM_ELAPSED_MS] = value.accumElapsedMs
+            prefs[Keys.LICENSE_BOOT_COUNT] = value.bootCount
+            prefs[Keys.LICENSE_LAST_ELAPSED_MS] = value.lastElapsedMs
+            prefs[Keys.LICENSE_TOTAL_ELAPSED_MS] = value.totalElapsedMs
         }
     }
 

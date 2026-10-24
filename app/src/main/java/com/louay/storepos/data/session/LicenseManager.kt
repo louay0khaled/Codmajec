@@ -1,5 +1,8 @@
 package com.louay.storepos.data.session
 
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import com.louay.storepos.licensing.LicenseCore
 import java.time.LocalDate
 import java.time.YearMonth
@@ -12,13 +15,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Subscription state for the POS gate. Active = a monthly code was verified
- * for the CURRENT shop identity; Trial = the 3 free calendar days from
- * first run; Expired = neither. A stored month also covers its first
- * 3 days of the following month (grace into the renewal).
+ * Subscription state for the POS gate. Active = a redeemed code's paid
+ * window still covers today ([untilDay] is an epoch day); Trial = the 3
+ * free calendar days from first run; Expired = neither. A redeemed code
+ * grants 30 full days of selling counted from the redemption day — the
+ * "YYYY-MM" inside a code is only its ISSUE month, never a validity
+ * window.
  */
 sealed interface LicenseStatus {
-    data class Active(val throughMonth: String) : LicenseStatus
+    data class Active(val untilDay: Long) : LicenseStatus
     data class Trial(val daysLeft: Int) : LicenseStatus
     data class Expired(val wasActive: Boolean) : LicenseStatus
 }
@@ -31,24 +36,49 @@ val LicenseStatus.canSell: Boolean
 sealed interface VerifyResult {
     data object SUCCESS : VerifyResult
     data object WRONG : VerifyResult
+    data object ALREADY_USED : VerifyResult
     data class LOCKED(val minutesLeft: Int) : VerifyResult
     data object NO_PROFILE : VerifyResult
 }
 
 /**
- * Offline licensing engine: owns the trial clock (with a last-seen-day
- * rollback guard), the activation snapshot, and the attempt throttle.
- * Verification is fully offline — codes are checked by [LicenseCore]
- * against the current profile identity. The state recomputes whenever the
- * profile or the persisted license prefs change (and at app start, when
- * this manager is created); a midnight rollover mid-session is picked up
- * on the next recompute/restart.
+ * Offline licensing engine: owns the trial/paid clocks, the redeemed-code
+ * set, and the attempt throttle. Verification is fully offline — codes
+ * are checked by [LicenseCore] against the current profile identity.
+ *
+ * THE CLOCK. "Today" (effectiveDay) is the LATER of two independent day
+ * counters, so neither can be wound back:
+ *  1. the wall clock, clamped by a persisted max-seen day (rolling the
+ *     date back never moves it; jumping it forward still counts, which
+ *     only ever shortens the user's own trial), and
+ *  2. an elapsed-realtime anchor: the app's lived uptime folded across
+ *     reboots (BOOT_COUNT segments), persisted as a monotonic total that
+ *     wall-clock edits cannot move at all. Setting the date back 3 days
+ *     every 3 days therefore gains nothing — real lived days keep
+ *     accumulating against the trial and the paid window.
+ * Powered-off time counts on NEITHER counter (elapsedRealtime excludes
+ * it), so switching the phone off never burns the trial.
+ *
+ * Honest residual limits: uninstall/reinstall wipes the persisted anchor
+ * and starts a fresh trial (accepted — data is never held hostage, and
+ * reinstalling loses the shop's whole database anyway); a clock set back
+ * before the app's first-ever run is bounded only once the app has lived
+ * real time under the anchor; within a single boot, pre-first-run uptime
+ * is excluded by seeding the anchor at first observation.
+ *
+ * The state recomputes whenever the profile or the persisted license
+ * prefs change (and at app start, when this manager is created); a
+ * midnight rollover mid-session is picked up on the next
+ * recompute/restart.
  */
 class LicenseManager(
+    context: Context,
     private val settingsRepository: SettingsRepository,
     private val sessionRepository: SessionRepository,
     scope: CoroutineScope
 ) {
+
+    private val appContext: Context = context.applicationContext
 
     private val _state = MutableStateFlow<LicenseStatus>(LicenseStatus.Trial(daysLeft = 3))
     val state: StateFlow<LicenseStatus> = _state.asStateFlow()
@@ -71,43 +101,100 @@ class LicenseManager(
 
     /**
      * Pure status computation; the second element is the prefs copy with
-     * the guarded clock advanced (first-run stamped once, last-seen moved
-     * forward only) for the caller to persist when it differs.
+     * both clocks advanced (first-run stamped once, last-seen and the
+     * elapsed anchor moved forward only) for the caller to persist when
+     * it differs.
      */
     private fun compute(profile: SessionState, prefs: LicensePrefs): Pair<LicenseStatus, LicensePrefs> {
-        var p = prefs
+        var p = foldElapsed(prefs)
         val today = LocalDate.now()
         val lastSeen = if (p.lastSeenDay > 0L) LocalDate.ofEpochDay(p.lastSeenDay) else today
-        val effective = if (today.isAfter(lastSeen)) today else lastSeen
-        if (p.firstRunDay == 0L) p = p.copy(firstRunDay = effective.toEpochDay())
-        if (p.lastSeenDay != effective.toEpochDay()) p = p.copy(lastSeenDay = effective.toEpochDay())
+        val wallClamped = if (today.isAfter(lastSeen)) today else lastSeen
+        if (p.firstRunDay == 0L) p = p.copy(firstRunDay = wallClamped.toEpochDay())
+        if (p.lastSeenDay != wallClamped.toEpochDay()) p = p.copy(lastSeenDay = wallClamped.toEpochDay())
 
-        val storedMonth = p.month.takeIf { it.isNotBlank() }
-            ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-        val snapshotMatches = storedMonth != null &&
-            profile.storeName.isNotBlank() &&
-            LicenseCore.normalizeShopName(p.name) == LicenseCore.normalizeShopName(profile.storeName) &&
-            LicenseCore.normalizePhone(p.phone) == LicenseCore.normalizePhone(profile.ownerPhone)
-        val currentMonth = YearMonth.from(effective)
+        val effectiveDay = effectiveDayOf(p)
         val status = when {
-            snapshotMatches && storedMonth != null &&
-                (currentMonth <= storedMonth ||
-                    (currentMonth == storedMonth.plusMonths(1) && effective.dayOfMonth <= 3)) ->
-                LicenseStatus.Active(throughMonth = p.month)
+            p.paidUntilDay >= effectiveDay ->
+                LicenseStatus.Active(untilDay = p.paidUntilDay)
 
-            effective.toEpochDay() <= p.firstRunDay + 2 ->
-                LicenseStatus.Trial(daysLeft = (p.firstRunDay + 3 - effective.toEpochDay()).toInt())
+            effectiveDay <= p.firstRunDay + 2 ->
+                LicenseStatus.Trial(daysLeft = (p.firstRunDay + 3 - effectiveDay).toInt())
 
-            else -> LicenseStatus.Expired(wasActive = storedMonth != null)
+            else -> LicenseStatus.Expired(wasActive = p.paidUntilDay >= 0L)
         }
         return status to p
     }
 
     /**
-     * Checks a typed code against the current profile identity for the
-     * current month — plus the PREVIOUS month during its 3 grace days (the
-     * code that carries the grace). Success stores the matched month and
-     * the raw identity snapshot and clears the throttle. Failures count
+     * The single derivation of "today" used by the status AND by
+     * [verify]: the later of the wall-clamped day and the elapsed-anchor
+     * day (firstRunDay + whole lived days). Expects prefs whose clocks
+     * have been advanced by [compute]/[foldElapsed] in this pass.
+     */
+    private fun effectiveDayOf(p: LicensePrefs): Long {
+        val elapsedDays = p.totalElapsedMs / MILLIS_PER_DAY
+        return maxOf(p.lastSeenDay, p.firstRunDay + elapsedDays)
+    }
+
+    /**
+     * Folds one elapsed-realtime observation into the persisted anchor.
+     * Segments are per-boot: when BOOT_COUNT has advanced past the stored
+     * observation, the previous boot closes at its last observed elapsed
+     * and folds into [LicensePrefs.accumElapsedMs]; the fresh boot is
+     * then re-based at this observation (its pre-observation uptime is
+     * not app-lived time). The candidate total (accum + current elapsed)
+     * is clamped by the persisted total, which therefore never decreases.
+     * The very first observation only seeds the anchor (accum starts as
+     * the negative of the current elapsed) so uptime from BEFORE the app
+     * existed is never counted against the trial; if BOOT_COUNT is
+     * unavailable (-1), the persisted-max total still bounds the elapsed
+     * within this boot and totals/days never go negative.
+     */
+    private fun foldElapsed(prefs: LicensePrefs): LicensePrefs {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val boot = runCatching {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT)
+        }.getOrDefault(-1)
+
+        if (prefs.lastElapsedMs < 0L) {
+            // First-ever observation: seed only — count nothing yet.
+            return prefs.copy(
+                accumElapsedMs = -nowElapsed,
+                bootCount = if (boot >= 0) boot else prefs.bootCount,
+                lastElapsedMs = nowElapsed,
+                totalElapsedMs = maxOf(prefs.totalElapsedMs, 0L)
+            )
+        }
+
+        var accum = prefs.accumElapsedMs
+        if (boot >= 0 && prefs.bootCount >= 0 && boot > prefs.bootCount && prefs.lastElapsedMs >= 0L) {
+            accum += prefs.lastElapsedMs
+            accum -= nowElapsed
+        }
+        val candidate = accum + nowElapsed
+        val total = maxOf(candidate, prefs.totalElapsedMs)
+        return prefs.copy(
+            accumElapsedMs = accum,
+            bootCount = if (boot >= 0) boot else prefs.bootCount,
+            lastElapsedMs = nowElapsed,
+            totalElapsedMs = total
+        )
+    }
+
+    /**
+     * Checks a typed code against the current profile identity. Codes are
+     * tried against three candidate ISSUE months — the effective day's
+     * month and its neighbours — because the generator stamps the month
+     * it runs in, which may sit either side of the buyer's clock. A code
+     * whose issue month was already redeemed is [VerifyResult.ALREADY_USED]
+     * (each code pays once; re-typing it is not a wrong-code attempt and
+     * does not feed the throttle). A fresh match grants 30 days:
+     * paidUntilDay = max(paidUntilDay, effectiveDay − 1) + 30, so renewing
+     * early stacks onto the remaining window instead of wasting it. The
+     * identity snapshot is stored as a redemption record only — paid days
+     * stay honored even if the owner later edits the shop name/phone
+     * (future codes simply bind to the new identity). Failures count
      * toward a lockout: 5 fails → 15 minutes, 8 fails → 60 minutes.
      */
     suspend fun verify(rawCode: String): VerifyResult {
@@ -120,20 +207,28 @@ class LicenseManager(
         if (profile.storeName.isBlank() || profile.ownerPhone.isBlank()) {
             return VerifyResult.NO_PROFILE
         }
-        // Advance the guarded clock exactly as the status computation does,
-        // so the month window below is the same one the status shows.
+        // Advance both clocks exactly as the status computation does, so
+        // the day/month window below is the same one the status shows.
         val (_, base) = compute(profile, prefs)
-        val effective = LocalDate.ofEpochDay(base.lastSeenDay)
-        val currentMonth = YearMonth.from(effective)
-        val acceptableMonths = buildList {
-            add(currentMonth)
-            if (effective.dayOfMonth <= 3) add(currentMonth.minusMonths(1))
-        }
-        for (month in acceptableMonths) {
+        val effectiveDay = effectiveDayOf(base)
+        val effectiveMonth = YearMonth.from(LocalDate.ofEpochDay(effectiveDay))
+        val redeemed = base.redeemedMonths
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val candidates = listOf(
+            effectiveMonth,
+            effectiveMonth.minusMonths(1),
+            effectiveMonth.plusMonths(1)
+        )
+        for (month in candidates) {
             if (LicenseCore.matches(rawCode, profile.storeName, profile.ownerPhone, month.toString())) {
+                if (month.toString() in redeemed) return VerifyResult.ALREADY_USED
+                val newUntil = maxOf(base.paidUntilDay, effectiveDay - 1) + PAID_DAYS
                 settingsRepository.saveLicensePrefs(
                     base.copy(
-                        month = month.toString(),
+                        paidUntilDay = newUntil,
+                        redeemedMonths = (redeemed + month.toString()).joinToString(","),
                         name = profile.storeName,
                         phone = profile.ownerPhone,
                         fails = 0,
@@ -166,4 +261,11 @@ class LicenseManager(
 
     private fun ceilMinutes(msLeft: Long): Int =
         ((msLeft + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+
+    private companion object {
+        const val MILLIS_PER_DAY: Long = 86_400_000L
+
+        /** Days of selling one redeemed code grants, counted from redemption. */
+        const val PAID_DAYS: Long = 30L
+    }
 }

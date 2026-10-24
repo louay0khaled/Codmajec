@@ -2,7 +2,6 @@ package com.louay.storepos.ui.activation
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +37,10 @@ import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.VerifyResult
 import com.louay.storepos.ui.components.AppSheet
 import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.SandButton
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -147,6 +150,7 @@ fun ActivationContent(
                     when (val result = manager.verify(code)) {
                         VerifyResult.SUCCESS -> onActivated()
                         VerifyResult.WRONG -> error = "كود غير صحيح"
+                        VerifyResult.ALREADY_USED -> error = "هذا الكود مُفعَّل مسبقاً"
                         is VerifyResult.LOCKED ->
                             error = "محاولات كثيرة — أعد المحاولة بعد ${result.minutesLeft} دقيقة"
                         VerifyResult.NO_PROFILE ->
@@ -157,14 +161,13 @@ fun ActivationContent(
             },
             modifier = Modifier.fillMaxWidth()
         )
-        // Tapping composes the WhatsApp request FOR the buyer, carrying the
-        // store name and phone EXACTLY as stored in the profile — the code is
-        // generated from those exact strings, so a retyped name would break it.
-        Text(
-            "لطلب كود التفعيل — واتساب: 0992705838",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable {
+        // The button composes the WhatsApp request FOR the buyer, carrying
+        // the store name and phone EXACTLY as stored in the profile — the
+        // code is generated from those exact strings, so a retyped name
+        // would break it.
+        SandButton(
+            text = "طلب كود التفعيل — واتساب 0992705838",
+            onClick = {
                 if (profileIncomplete) {
                     error = "أكمل اسم المحل والرقم في الإعدادات"
                 } else {
@@ -178,7 +181,8 @@ fun ActivationContent(
                     runCatching { context.startActivity(intent) }
                         .onFailure { error = "تعذّر فتح واتساب" }
                 }
-            }
+            },
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
     }
@@ -186,10 +190,14 @@ fun ActivationContent(
 
 /** The one functional status line — shared by the sheet, the POS strip and Settings. */
 fun licenseStatusLabel(status: LicenseStatus): String = when (status) {
-    is LicenseStatus.Active -> "الاشتراك مفعّل — حتى نهاية ${status.throughMonth}"
+    is LicenseStatus.Active ->
+        "الاشتراك مفعّل — حتى " + LocalDate.ofEpochDay(status.untilDay).format(ISO_DAY)
     is LicenseStatus.Trial -> "فترة تجريبية — متبقي ${daysLeftLabel(status.daysLeft)}"
     is LicenseStatus.Expired -> if (status.wasActive) "انتهى الاشتراك" else "انتهت الفترة التجريبية"
 }
+
+/** yyyy-MM-dd with Latin digits regardless of the device locale. */
+private val ISO_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 
 private fun daysLeftLabel(daysLeft: Int): String = when (daysLeft) {
     1 -> "يوم واحد"
