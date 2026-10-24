@@ -1,6 +1,11 @@
 package com.louay.storepos.ui.product
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -285,6 +290,8 @@ fun ProductEditScreen(
     // take the identical path (ImageStore.import*AutoCrop, which internally
     // falls back to the legacy adopt/import if decoding ever fails).
     var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    val context = LocalContext.current
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
@@ -296,6 +303,27 @@ fun ProductEditScreen(
                     container.imageStore.importCameraAutoCrop(capture)
                 }
                 if (path != null) form.imagePath = path
+            }
+        }
+    }
+    // CAMERA gate (dev.9 crash fix): the manifest declares CAMERA for the
+    // barcode scanner; while that permission is revoked, delegating
+    // IMAGE_CAPTURE throws SecurityException on Xiaomi/MIUI — ask first,
+    // launch the capture on grant, never crash on denial.
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val uri = pendingCaptureUri
+        if (granted && uri != null) {
+            runCatching { cameraLauncher.launch(uri) }
+                .onFailure {
+                    Toast.makeText(context, "تعذّر فتح الكاميرا", Toast.LENGTH_SHORT).show()
+                }
+        } else {
+            pendingCapture = null
+            pendingCaptureUri = null
+            if (!granted) {
+                Toast.makeText(context, "يلزم إذن الكاميرا لالتقاط صورة", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -375,7 +403,18 @@ fun ProductEditScreen(
                     EditTonalButton(onClick = {
                         val (file, uri) = container.imageStore.newCameraTarget()
                         pendingCapture = file
-                        cameraLauncher.launch(uri)
+                        pendingCaptureUri = uri
+                        if (ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            runCatching { cameraLauncher.launch(uri) }
+                                .onFailure {
+                                    Toast.makeText(context, "تعذّر فتح الكاميرا", Toast.LENGTH_SHORT).show()
+                                }
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
                     }) {
                         Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.padding(horizontal = 4.dp))

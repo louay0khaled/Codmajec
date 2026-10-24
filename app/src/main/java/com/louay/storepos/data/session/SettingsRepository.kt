@@ -383,14 +383,16 @@ class SettingsRepository(private val context: Context) {
 
     /**
      * Dual-currency master switch (v1.2-dev.3, spec: «مفتاح تفعيل الدولار
-     * رئيسي») — OFF by default. While off, NOTHING in the app shows or
-     * accepts dollars: prices render exactly as before dev.3 and the POS
-     * has no currency toggle. On top of this switch, every USD surface
-     * additionally requires a saved quote — with no rate there are no
-     * dollar figures anywhere, invented or otherwise.
+     * رئيسي») — ON by default (owner decision 2026-10-24: the dollar is
+     * active out of the box; a shop owner who does not want it turns it
+     * off here). An explicitly stored value always wins. While off,
+     * NOTHING in the app shows or accepts dollars: prices render as pure
+     * SYP and the POS has no currency toggle. On top of this switch, every
+     * USD surface additionally requires a saved quote — with no rate there
+     * are no dollar figures anywhere, invented or otherwise.
      */
     val usdEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
-        prefs[Keys.USD_ENABLED] ?: false
+        prefs[Keys.USD_ENABLED] ?: true
     }
 
     suspend fun setUsdEnabled(enabled: Boolean) {
