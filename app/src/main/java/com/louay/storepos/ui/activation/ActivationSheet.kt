@@ -1,5 +1,8 @@
 package com.louay.storepos.ui.activation
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,6 +65,7 @@ fun ActivationContent(
 ) {
     val status by manager.state.collectAsStateWithLifecycle()
     val profile by manager.profile.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -152,10 +157,28 @@ fun ActivationContent(
             },
             modifier = Modifier.fillMaxWidth()
         )
+        // Tapping composes the WhatsApp request FOR the buyer, carrying the
+        // store name and phone EXACTLY as stored in the profile — the code is
+        // generated from those exact strings, so a retyped name would break it.
         Text(
             "لطلب كود التفعيل — واتساب: 0992705838",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable {
+                if (profileIncomplete) {
+                    error = "أكمل اسم المحل والرقم في الإعدادات"
+                } else {
+                    val message = "طلب كود تفعيل متجري POS\n" +
+                        "اسم المحل: ${profile.storeName}\n" +
+                        "الرقم: ${profile.ownerPhone}"
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://wa.me/963992705838?text=" + Uri.encode(message))
+                    )
+                    runCatching { context.startActivity(intent) }
+                        .onFailure { error = "تعذّر فتح واتساب" }
+                }
+            }
         )
         Spacer(Modifier.height(8.dp))
     }
