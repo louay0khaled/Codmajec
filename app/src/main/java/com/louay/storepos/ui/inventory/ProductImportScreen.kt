@@ -27,13 +27,12 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Update
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -53,8 +57,10 @@ import com.louay.storepos.data.repo.ImportAction
 import com.louay.storepos.data.repo.ImportPreview
 import com.louay.storepos.data.repo.ImportResult
 import com.louay.storepos.ui.components.AnimatedIconButton
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.ArtisanBottomBar
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.SandButton
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
@@ -71,54 +77,56 @@ private sealed interface ImportPhase {
 private const val XLSX_MIME =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-/** Secondary tonal pill button (v3) — the quiet sibling of the primary button. */
+/** The F switch colors: sand track off / terracotta on, paper-cream thumbs. */
 @Composable
-private fun V3TonalButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.size(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
+private fun artisanSwitchColors() = SwitchDefaults.colors(
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedBorderColor = Color.Transparent,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+    uncheckedBorderColor = Color.Transparent
+)
+
+/** Dashed warm border for the drop-zone card (drawn, not a BorderStroke). */
+private fun Modifier.dashedWarmBorder(color: Color): Modifier = drawBehind {
+    val stroke = Stroke(
+        width = 1.5.dp.toPx(),
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
+    )
+    drawRoundRect(
+        color = color,
+        cornerRadius = CornerRadius(28.dp.toPx(), 28.dp.toPx()),
+        style = stroke
+    )
 }
 
+/** One plan-count card of the preview summary: tinted by verdict kind. */
 @Composable
-private fun V3StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+private fun ImportStatCard(
+    label: String,
+    value: String,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier
+) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = container
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = content.copy(alpha = 0.8f)
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 value,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
+                color = content,
                 maxLines = 1
             )
         }
@@ -128,10 +136,12 @@ private fun V3StatTile(label: String, value: String, modifier: Modifier = Modifi
 /**
  * استيراد المنتجات من إكسل (v1.11): pick a file → parse + plan against the
  * live catalog → per-row preview (إنشاء/تحديث/تخطٍّ مع السبب) → confirm →
- * ONE transaction. Design v3 skin: large title, tonal stat tiles for the
- * plan counts, verdict-icon rows, confirm in a floating inverse bar. The
- * stock of existing products is never touched unless the owner explicitly
- * enables the replacement toggle (default OFF).
+ * ONE transaction. Design v4 skin («دافئ حرفي»): large Baloo title, a sand
+ * dashed drop-zone card, tinted plan-count cards (جديد peach / تحديث olive
+ * / تخطٍّ sand / خطأ brick), paper verdict rows, confirm in the attached
+ * deep-earth ArtisanBottomBar. The stock of existing products is never
+ * touched unless the owner explicitly enables the replacement toggle
+ * (default OFF).
  */
 @Composable
 fun ProductImportScreen(
@@ -189,15 +199,40 @@ fun ProductImportScreen(
                     Modifier.fillMaxSize().padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    GradientButton(
-                        text = "اختيار ملف إكسل",
-                        icon = Icons.Filled.FileUpload,
-                        onClick = {
-                            fileLauncher.launch(arrayOf(XLSX_MIME, "application/octet-stream"))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    V3TonalButton(
+                    // Drop-zone: sand card with a dashed warm border.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .dashedWarmBorder(MaterialTheme.colorScheme.outline)
+                            .padding(horizontal = 20.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.FileUpload, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        PrimaryButton(
+                            text = "اختيار ملف إكسل",
+                            icon = Icons.Filled.FileUpload,
+                            onClick = {
+                                fileLauncher.launch(arrayOf(XLSX_MIME, "application/octet-stream"))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    SandButton(
                         text = if (templateBusy) "جارٍ إنشاء القالب…" else "تنزيل قالب الاستيراد",
                         icon = Icons.Filled.FileDownload,
                         enabled = !templateBusy,
@@ -256,14 +291,35 @@ fun ProductImportScreen(
                         Modifier.padding(horizontal = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            V3StatTile("جديد", Numbers.int(preview.createCount), Modifier.weight(1f))
-                            V3StatTile("تحديث", Numbers.int(preview.updateCount), Modifier.weight(1f))
-                            V3StatTile("يُتخطّى", Numbers.int(preview.skipCount), Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ImportStatCard(
+                                "جديد", Numbers.int(preview.createCount),
+                                container = MaterialTheme.colorScheme.primaryContainer,
+                                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ImportStatCard(
+                                "تحديث", Numbers.int(preview.updateCount),
+                                container = MaterialTheme.colorScheme.tertiaryContainer,
+                                content = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ImportStatCard(
+                                "يُتخطّى", Numbers.int(preview.skipCount),
+                                container = MaterialTheme.colorScheme.surfaceContainer,
+                                content = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ImportStatCard(
+                                "خطأ",
+                                Numbers.int(preview.rows.count { it.parsed.error != null }),
+                                container = MaterialTheme.colorScheme.errorContainer,
+                                content = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        PremiumCard(Modifier.fillMaxWidth()) {
+                        WarmCard(Modifier.fillMaxWidth()) {
                             Row(
-                                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -274,7 +330,8 @@ fun ProductImportScreen(
                                 )
                                 Switch(
                                     checked = replaceStock,
-                                    onCheckedChange = { replaceStock = it }
+                                    onCheckedChange = { replaceStock = it },
+                                    colors = artisanSwitchColors()
                                 )
                             }
                         }
@@ -287,31 +344,12 @@ fun ProductImportScreen(
                             ImportPreviewRowCard(row)
                         }
                     }
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.inverseSurface
-                    ) {
-                        Row(
-                            Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = { phase = ImportPhase.Idle },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
-                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface
-                                ),
-                                elevation = ButtonDefaults.buttonElevation(
-                                    defaultElevation = 0.dp, pressedElevation = 0.dp
-                                ),
-                                modifier = Modifier.height(52.dp)
-                            ) { Text("إلغاء", fontWeight = FontWeight.Bold) }
-                            GradientButton(
+                    ArtisanBottomBar(Modifier.fillMaxWidth()) {
+                            SandButton(
+                                text = "إلغاء",
+                                onClick = { phase = ImportPhase.Idle }
+                            )
+                            PrimaryButton(
                                 text = "تأكيد الاستيراد (${Numbers.int(preview.applicableCount)} صف)",
                                 enabled = preview.applicableCount > 0,
                                 onClick = {
@@ -330,7 +368,6 @@ fun ProductImportScreen(
                                 },
                                 modifier = Modifier.weight(1f)
                             )
-                        }
                     }
                 }
             }
@@ -372,7 +409,7 @@ fun ProductImportScreen(
                         )
                     }
                     Spacer(Modifier.height(4.dp))
-                    GradientButton(
+                    PrimaryButton(
                         text = "تم",
                         onClick = onBack,
                         modifier = Modifier.fillMaxWidth()
@@ -409,12 +446,12 @@ fun ProductImportScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    GradientButton(
+                    PrimaryButton(
                         text = "حاول مجددًا",
                         onClick = { phase = ImportPhase.Idle },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    V3TonalButton(
+                    SandButton(
                         text = "رجوع",
                         onClick = onBack,
                         modifier = Modifier.fillMaxWidth()
@@ -434,19 +471,24 @@ private fun ImportPreviewRowCard(row: com.louay.storepos.data.repo.ImportPreview
         ImportAction.UPDATE -> Icons.Filled.Update to "تحديث"
         ImportAction.SKIP -> Icons.Filled.SkipNext to "تخطٍّ"
     }
-    val iconContainer = if (row.action == ImportAction.SKIP) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
+    val hasError = parsed.error != null
+    val iconContainer = when {
+        hasError -> MaterialTheme.colorScheme.errorContainer
+        row.action == ImportAction.CREATE -> MaterialTheme.colorScheme.primaryContainer
+        row.action == ImportAction.UPDATE -> MaterialTheme.colorScheme.tertiaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
     }
-    val iconContent = if (row.action == ImportAction.SKIP) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
+    val iconContent = when {
+        hasError -> MaterialTheme.colorScheme.onErrorContainer
+        row.action == ImportAction.CREATE -> MaterialTheme.colorScheme.onPrimaryContainer
+        row.action == ImportAction.UPDATE -> MaterialTheme.colorScheme.onTertiaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    PremiumCard(Modifier.fillMaxWidth()) {
+    WarmCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+    ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {

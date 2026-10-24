@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,10 +81,15 @@ import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.ProductImage
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
+import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
@@ -362,7 +368,7 @@ fun ProductEditScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.62f)
                         .aspectRatio(3f / 4f)
-                        .clip(RoundedCornerShape(18.dp)),
+                        .clip(RoundedCornerShape(20.dp)),
                     placeholderIcon = Icons.Filled.Image
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -576,9 +582,11 @@ fun ProductEditScreen(
                 }
             }
             form.variants.forEach { draft ->
-                EditTonalCard(Modifier.fillMaxWidth()) {
+                WarmCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
                     Column(
-                        Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -652,21 +660,19 @@ fun ProductEditScreen(
         }
 
         }
-        // Sticky bottom zone (v3): the validation error line, then the
-        // floating dark bar — delete (edit mode) + the one save action.
-        Column(
-            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            error?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-            }
-            EditFloatingBar {
+        // Sticky bottom zone (v4): the validation error line sits ABOVE
+        // the attached deep-earth bar — always visible, never covered by
+        // the bar (the dev.7 flag) — then the bar itself: delete (edit
+        // mode) + the one amber save action.
+        error?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 10.dp)
+            )
+        }
+        ArtisanBottomBar(Modifier.fillMaxWidth()) {
                 if (isEdit) {
                     Box(
                         modifier = Modifier
@@ -682,8 +688,9 @@ fun ProductEditScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                    Spacer(Modifier.size(12.dp))
                 }
-                EditPrimaryButton(
+                PrimaryButton(
                     text = if (isEdit) "حفظ التعديلات" else "حفظ المنتج",
                     icon = Icons.Filled.Save,
                     onClick = {
@@ -741,7 +748,6 @@ fun ProductEditScreen(
                     },
                     modifier = Modifier.weight(1f)
                 )
-            }
         }
     }
 
@@ -808,57 +814,40 @@ fun ProductEditScreen(
 }
 
 // ---------------------------------------------------------------------------
-// v3 screen-local primitives: grouped tonal sections, 56dp tonal inputs,
-// the primary/tonal pill buttons and the sticky floating save bar.
+// v4 screen-local primitives («Warm Artisan»): grouped WarmCard sections
+// under the shared SectionHeader, the F form field (label above, filled
+// sand, 20dp radius — spec §6 form, kept local because the dropdown
+// anchors need readOnly/trailingIcon), and the sand pill button for
+// secondary form actions.
 // ---------------------------------------------------------------------------
 
-/** Small section caption in the v3 ramp (labels only, no descriptions). */
+/** Small section caption: Baloo SemiBold (labels only, no descriptions). */
 @Composable
 private fun EditSectionTitle(title: String) {
     Text(
         title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
+        style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+        fontWeight = FontWeight.SemiBold
     )
 }
 
-/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary. */
-@Composable
-private fun EditTonalCard(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(
-            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        )
-    ) { content() }
-}
-
-/** A titled form group: caption + tonal card with 18dp inner padding. */
+/** A titled form group: shared SectionHeader + WarmCard with 18dp inner padding. */
 @Composable
 private fun EditSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        EditSectionTitle(title)
-        EditTonalCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(18.dp),
-                content = content
-            )
-        }
+        SectionHeader(title)
+        WarmCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(18.dp),
+            content = content
+        )
     }
 }
 
 /**
- * Tonal filled input (the 56dp family): surfaceContainerHigh fill, 16dp
- * radius, no outline, floating label — the v3 replacement for the old
- * outlined field in this form.
+ * Form field, v4 form (spec §6): the label sits ABOVE the field in Baloo
+ * SemiBold brown; the field is filled sand (surfaceContainer) at 20dp
+ * radius with NO outline. Same call shape as the v3 local field.
  */
 @Composable
 private fun EditField(
@@ -870,62 +859,38 @@ private fun EditField(
     readOnly: Boolean = false,
     trailingIcon: @Composable (() -> Unit)? = null
 ) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        readOnly = readOnly,
-        trailingIcon = trailingIcon,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        shape = RoundedCornerShape(16.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            errorIndicatorColor = Color.Transparent,
-            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(modifier = modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    )
-}
-
-/** The one dominant action: 52dp primary pill with the shared press spring. */
-@Composable
-private fun EditPrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
-        interactionSource = interaction,
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onPrimary
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.padding(horizontal = 4.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            readOnly = readOnly,
+            trailingIcon = trailingIcon,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = RoundedCornerShape(20.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                errorIndicatorColor = Color.Transparent,
+                errorContainerColor = MaterialTheme.colorScheme.surfaceContainer
+            )
+        )
     }
 }
 
-/** Small tonal pill button for secondary form actions (photo, scan, add). */
+/** Sand pill button for secondary form actions (photo, scan, add). */
 @Composable
 private fun EditTonalButton(
     onClick: () -> Unit,
@@ -935,33 +900,14 @@ private fun EditTonalButton(
     val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
-        modifier = modifier.height(42.dp).animatedPress(interaction, pressedScale = 0.96f),
+        modifier = modifier.height(48.dp).animatedPress(interaction, pressedScale = 0.96f),
         interactionSource = interaction,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
         content = { content() }
     )
-}
-
-/** Floating dark action bar (inverse surface) for the sticky save zone. */
-@Composable
-private fun EditFloatingBar(content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(10.dp, RoundedCornerShape(28.dp))
-            .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.inverseSurface)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            content = { content() }
-        )
-    }
 }

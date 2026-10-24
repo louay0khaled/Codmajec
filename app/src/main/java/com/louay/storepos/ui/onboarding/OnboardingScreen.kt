@@ -54,7 +54,7 @@ import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.ui.components.warmShadow
 import kotlinx.coroutines.launch
 
 /**
@@ -66,12 +66,12 @@ import kotlinx.coroutines.launch
  * no shop data exists yet, and the security lock (which needs a profile +
  * PIN) can never be involved.
  *
- * v3 stage (design spec): the full-bleed BRAND gradient (the active
- * identity's own gradient via [primaryGradient]) with a white logo disc
- * and an ExtraBold headline — the same brand block language as Auth.
- * All motion is hand-rolled Compose (springs, fades, parallax drift, a
- * slow ambient glow): NO new dependencies, and everything goes still
- * when the owner's master animation switch is off.
+ * v4 stage (Warm Artisan): a CREAM stage with layered warm discs
+ * (peach + sand behind the paper medallion), Baloo ExtraBold headlines
+ * in ink, terracotta progress pills and the amber CTA. All motion is
+ * hand-rolled Compose (springs, fades, parallax drift, a slow ambient
+ * glow): NO new dependencies, and everything goes still when the
+ * owner's master animation switch is off.
  */
 
 private data class OnboardingSlide(
@@ -139,9 +139,10 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(primaryGradient())
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // The drifting glow (pure decoration; clipped by the stage edges).
+        // The drifting glow (pure decoration; clipped by the stage edges) —
+        // v4: a warm amber breath over the cream.
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -150,7 +151,10 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)
+                        listOf(
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.20f),
+                            Color.Transparent
+                        )
                     )
                 )
         )
@@ -177,7 +181,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
             ) {
                 Text(
                     "تخطي",
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -208,7 +212,10 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             .width(dotWidth)
                             .height(Spacing.sm)
                             .clip(RoundedCornerShape(50))
-                            .background(if (active) Color.White else Color.White.copy(alpha = 0.35f))
+                            .background(
+                                if (active) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHighest
+                            )
                     )
                 }
             }
@@ -268,29 +275,54 @@ private fun OnboardingSlideContent(
             ),
             label = "floatY"
         )
+        // The medallion (v4): LAYERED warm discs — a peach disc peeking
+        // from behind a paper disc that carries the mark/icon.
         Box(
             modifier = Modifier
                 .offset(
                     x = (drift * -30f).dp,
                     y = (if (animationsOn) floatY else 0f).dp
                 )
-                .size(176.dp)
-                .clip(CircleShape)
-                .background(Color.White),
+                .size(196.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (slide.isBrand) {
-                BrandMark(
-                    modifier = Modifier.size(92.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            } else if (slide.icon != null) {
-                androidx.compose.material3.Icon(
-                    imageVector = slide.icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(80.dp)
-                )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(120.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+            )
+            Box(
+                modifier = Modifier
+                    .size(176.dp)
+                    .warmShadow(
+                        10.dp, CircleShape, MaterialTheme.colorScheme.primary
+                    )
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                if (slide.isBrand) {
+                    BrandMark(
+                        modifier = Modifier.size(92.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                } else if (slide.icon != null) {
+                    androidx.compose.material3.Icon(
+                        imageVector = slide.icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(80.dp)
+                    )
+                }
             }
         }
         Spacer(Modifier.height(Spacing.xl + Spacing.sm))
@@ -308,14 +340,14 @@ private fun OnboardingSlideContent(
                     MaterialTheme.typography.displayMedium
                 },
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(Spacing.md))
             Text(
                 slide.line,
                 style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }
@@ -325,7 +357,7 @@ private fun OnboardingSlideContent(
     }
 }
 
-/** The onboarding's own call to action (v3): a white pill on the brand gradient, primary text. */
+/** The onboarding's own call to action (v4): the AMBER pill, warm ink text, amber-tinted shadow. */
 @Composable
 private fun OnboardingCtaButton(
     text: String,
@@ -335,18 +367,21 @@ private fun OnboardingCtaButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .animatedPress(interaction, pressedScale = 0.96f)
+            .warmShadow(
+                6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f
+            )
             .height(56.dp)
             .clip(CircleShape)
-            .background(Color.White)
-            .animatedPress(interaction, pressedScale = 0.96f)
+            .background(MaterialTheme.colorScheme.secondary)
             .clickable(interactionSource = interaction, indication = null) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.onSecondary
         )
     }
 }

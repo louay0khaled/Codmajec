@@ -25,7 +25,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,8 +49,9 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.ArtisanBottomBar
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,9 +88,10 @@ class CategoriesViewModel(
 }
 
 /**
- * Owner-defined categories (v1.6): create / rename / delete. Design v3
- * skin: large in-content title, tonal icon-square rows, and the add
- * action in a floating inverse bar. Deleting detaches its products (they
+ * Owner-defined categories (v1.6): create / rename / delete. Design v4
+ * skin («دافئ حرفي»): large Baloo title, WarmCard rows with sand
+ * squircle icons, and the add action as an amber pill in the attached
+ * deep-earth ArtisanBottomBar. Deleting detaches its products (they
  * fall back to «بدون فئة») — the confirm dialog says so with the exact
  * attached count, and no product is ever removed from here.
  */
@@ -147,22 +148,24 @@ fun CategoriesScreen(
             ) {
                 items(categories, key = { "cat_${it.id}" }, contentType = { "category_row" }) { category ->
                     val count = counts[category.id] ?: 0
-                    PremiumCard(Modifier.fillMaxWidth()) {
+                    WarmCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
                         Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     Icons.Filled.Category, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -194,22 +197,14 @@ fun CategoriesScreen(
             }
         }
 
-        // Floating inverse bar with the one add action.
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.inverseSurface
-        ) {
-            Box(Modifier.padding(10.dp)) {
-                GradientButton(
-                    text = "إضافة فئة جديدة",
-                    icon = Icons.Filled.Add,
-                    onClick = { showAdd = true },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        // Attached deep-earth bar with the one amber add action.
+        ArtisanBottomBar(Modifier.fillMaxWidth()) {
+            PrimaryButton(
+                text = "إضافة فئة جديدة",
+                icon = Icons.Filled.Add,
+                onClick = { showAdd = true },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 
@@ -219,6 +214,7 @@ fun CategoriesScreen(
         var error by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showAdd = false; editing = null },
+            shape = RoundedCornerShape(28.dp),
             title = { Text(if (target == null) "فئة جديدة" else "إعادة تسمية الفئة") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -258,6 +254,7 @@ fun CategoriesScreen(
         val count = counts[category.id] ?: 0
         AlertDialog(
             onDismissRequest = { deleting = null },
+            shape = RoundedCornerShape(28.dp),
             title = { Text("حذف الفئة") },
             text = {
                 Text(

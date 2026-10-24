@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -39,7 +37,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,10 +69,13 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.MoneyText
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.SearchPill
+import com.louay.storepos.ui.components.SegmentedGroup
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.SoundEvent
@@ -175,110 +174,23 @@ private enum class PeopleTab(val label: String) {
 }
 
 // ---------------------------------------------------------------------------
-// Design v3 screen-local anatomy: large title, pill search, connected-pill
-// segmented group, summary strip, avatar-initial rows.
+// Design v4 screen-local anatomy («دافئ حرفي»): sand avatar with Baloo
+// initials, a kind chip (زبون peach / مورّد olive) and a sand-circle icon
+// action. Search + segmented control come from the shared v4 contract.
 // ---------------------------------------------------------------------------
-
-@Composable
-private fun V3SearchPill(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Filled.Search, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f),
-                decorationBox = { inner ->
-                    Box {
-                        if (value.isEmpty()) {
-                            Text(
-                                placeholder,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        inner()
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun V3SegmentedGroup(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            options.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                        .clickable { onSelect(index) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
 
 /** Avatar circle with the person's initials (first letters of the first two words). */
 @Composable
-private fun V3Avatar(name: String, supplier: Boolean = false) {
+private fun WarmAvatar(name: String, supplier: Boolean = false) {
     val initials = remember(name) {
         name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             .take(2).joinToString("") { it.first().toString() }
             .ifBlank { "؟" }
     }
     val container = if (supplier) MaterialTheme.colorScheme.tertiaryContainer
-    else MaterialTheme.colorScheme.primaryContainer
+    else MaterialTheme.colorScheme.surfaceContainer
     val content = if (supplier) MaterialTheme.colorScheme.onTertiaryContainer
-    else MaterialTheme.colorScheme.onPrimaryContainer
+    else MaterialTheme.colorScheme.primary
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -288,10 +200,53 @@ private fun V3Avatar(name: String, supplier: Boolean = false) {
     ) {
         Text(
             initials,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = BalooFamily,
+                fontWeight = FontWeight.Bold
+            ),
             color = content
         )
+    }
+}
+
+/** Kind chip on people rows: زبون wears peach, مورّد wears olive. */
+@Composable
+private fun KindChip(supplier: Boolean) {
+    val container = if (supplier) MaterialTheme.colorScheme.tertiaryContainer
+    else MaterialTheme.colorScheme.primaryContainer
+    val content = if (supplier) MaterialTheme.colorScheme.onTertiaryContainer
+    else MaterialTheme.colorScheme.onPrimaryContainer
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(container)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            if (supplier) "مورّد" else "زبون",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = content,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/** Sand-circle icon action (v4): 44dp sand disc, brown icon. */
+@Composable
+private fun SandIconAction(
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) { content() }
     }
 }
 
@@ -313,9 +268,10 @@ private fun V3PhoneLine(phone: String) {
 
 /**
  * «الزبائن والموردون» (dev.5, owner's information architecture): ONE page
- * for every person the shop deals with. Design v3 composition: large
- * title, connected segmented group, summary strip, avatar rows with
- * balance chips, one dominant pill add-action per segment.
+ * for every person the shop deals with. Design v4 composition («دافئ
+ * حرفي»): large Baloo title, sand search pill, warm segmented group,
+ * paper summary card, WarmCard avatar rows with Baloo money balances,
+ * one dominant amber pill add-action per segment.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -400,7 +356,7 @@ fun CustomersScreen(
                         if (exporting) {
                             CircularProgressIndicator(Modifier.size(28.dp))
                         } else {
-                            IconButton(onClick = {
+                            SandIconAction(onClick = {
                                 exporting = true
                                 scope.launch {
                                     runCatching { viewModel.exportCustomers() }
@@ -424,38 +380,26 @@ fun CustomersScreen(
                         }
                     }
                 }
-                V3SegmentedGroup(
+                SegmentedGroup(
                     options = PeopleTab.entries.map { it.label },
                     selectedIndex = PeopleTab.entries.indexOf(tab),
                     onSelect = { tab = PeopleTab.entries[it]; query = "" }
                 )
-                // Segment summary strip: the money owed in this segment's direction.
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (tab == PeopleTab.CUSTOMERS) "إجمالي المستحق من الزبائن"
-                                else "إجمالي المستحق للمورّدين",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "${Numbers.money(if (tab == PeopleTab.CUSTOMERS) customersOutstanding else suppliersOwed)} ل.س",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
+                // Segment summary card: the money owed in this segment's direction.
+                WarmCard(Modifier.fillMaxWidth()) {
+                    Text(
+                        if (tab == PeopleTab.CUSTOMERS) "إجمالي المستحق من الزبائن"
+                        else "إجمالي المستحق للمورّدين",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    MoneyText(
+                        value = if (tab == PeopleTab.CUSTOMERS) customersOutstanding else suppliersOwed,
+                        style = MaterialTheme.typography.headlineSmall
+                    )
                 }
-                V3SearchPill(
+                SearchPill(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = if (tab == PeopleTab.CUSTOMERS) "ابحث بالاسم أو الرقم…"
@@ -487,30 +431,62 @@ fun CustomersScreen(
                                         spring(dampingRatio = 0.82f, stiffness = 420f)
                                     )
                                 ) {
-                                    PremiumCard(onClick = { onOpenCustomer(customer.id) }) {
+                                    WarmCard(onClick = { onOpenCustomer(customer.id) }) {
                                         Row(
-                                            Modifier.padding(Spacing.md),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            V3Avatar(customer.name)
+                                            WarmAvatar(customer.name)
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Text(
-                                                    customer.name,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        customer.name,
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontFamily = BalooFamily,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    )
+                                                    KindChip(supplier = false)
+                                                }
                                                 if (customer.phone.isNotBlank()) {
                                                     V3PhoneLine(customer.phone)
                                                 }
                                             }
                                             val balance = customerBalances[customer.id] ?: 0.0
                                             when {
-                                                balance > 0.0 ->
-                                                    MoneyChip("عليه: ${Numbers.money(balance)} ل.س", debt = true)
-                                                balance < 0.0 ->
-                                                    MoneyChip("له: ${Numbers.money(-balance)} ل.س", settled = true)
-                                                else -> MoneyChip("خالص", settled = true)
+                                                balance > 0.0 -> Column(horizontalAlignment = Alignment.End) {
+                                                    Text(
+                                                        "عليه",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                    MoneyText(
+                                                        value = balance,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                                balance < 0.0 -> Column(horizontalAlignment = Alignment.End) {
+                                                    Text(
+                                                        "له",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.tertiary
+                                                    )
+                                                    MoneyText(
+                                                        value = -balance,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = MaterialTheme.colorScheme.tertiary
+                                                    )
+                                                }
+                                                else -> Text(
+                                                    "خالص",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.tertiary
+                                                )
                                             }
                                             IconButton(onClick = { editing = customer; showDialog = true }) {
                                                 Icon(Icons.Filled.Edit, contentDescription = "تعديل")
@@ -563,14 +539,15 @@ fun CustomersScreen(
             }
         }
 
-        // ONE dominant add action, per segment — v3 pill FAB.
+        // ONE dominant add action, per segment — v4 amber pill FAB.
         when (tab) {
             PeopleTab.CUSTOMERS -> ExtendedFloatingActionButton(
                 onClick = { editing = null; showDialog = true },
                 icon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
                 text = { Text("إضافة زبون") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+                shape = CircleShape,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(20.dp)
@@ -583,8 +560,9 @@ fun CustomersScreen(
                 },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("إضافة مورّد") },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+                shape = CircleShape,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(20.dp)
@@ -631,27 +609,50 @@ fun CustomersScreen(
 
 @Composable
 private fun SupplierRow(supplier: SupplierEntity, balance: Double, onEdit: () -> Unit) {
-    PremiumCard {
+    WarmCard {
         Row(
-            Modifier.padding(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            V3Avatar(supplier.name, supplier = true)
+            WarmAvatar(supplier.name, supplier = true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    supplier.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        supplier.name,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = BalooFamily,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    )
+                    KindChip(supplier = true)
+                }
                 if (supplier.phone.isNotBlank()) {
                     V3PhoneLine(supplier.phone)
                 }
             }
             if (balance > 0.0) {
-                MoneyChip("مستحق له: ${Numbers.money(balance)} ل.س", debt = true)
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "مستحق له",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    MoneyText(
+                        value = balance,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             } else {
-                MoneyChip("لا مستحقات", settled = true)
+                Text(
+                    "لا مستحقات",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
             }
             IconButton(onClick = onEdit) {
                 Icon(Icons.Filled.Edit, contentDescription = "تعديل")
@@ -680,6 +681,7 @@ fun SupplierFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(if (initial == null) "إضافة مورّد" else "تعديل مورّد") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -81,6 +81,8 @@ import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.LocalSoundEffects
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.animatedPress
+import com.louay.storepos.ui.components.warmShadow
+import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
@@ -303,19 +305,25 @@ private fun MainShell(container: AppContainer) {
                 // Material3 names this `drawerContainerColor` (NOT `containerColor`
                 // like Scaffold/TopAppBar) — the wrong name failed overload
                 // resolution for the whole call in v1.7's first CI runs.
-                // v3: a solid tonal sheet (no glass) with the v3 card radius
-                // on its free edge.
-                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+                // v4: a CREAM sheet (the app background) with the v4 card
+                // radius on its free edge.
+                drawerContainerColor = MaterialTheme.colorScheme.background,
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                // Brand block (v3): the drawer's deliberately dark element —
-                // an inverse-surface band carrying the OWNER'S LOGO in a white
-                // disc (v1.9: his brand leads his drawer; the app brand mark
-                // is only the no-logo fallback) + store name + phone.
+                // Brand block (v4): a DEEP-EARTH CARD floating on the cream —
+                // inverse-surface at 28dp radius with a warm shadow — carrying
+                // the OWNER'S LOGO in a paper disc (v1.9: his brand leads his
+                // drawer; the app brand mark is only the no-logo fallback),
+                // the store name in Baloo (inverseOnSurface), and the phone
+                // in the amber-light inversePrimary.
+                val brandShape = RoundedCornerShape(28.dp)
                 Box(
                     modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
                         .fillMaxWidth()
+                        .warmShadow(10.dp, brandShape, MaterialTheme.colorScheme.inverseSurface)
+                        .clip(brandShape)
                         .background(MaterialTheme.colorScheme.inverseSurface)
                 ) {
                     Row(
@@ -326,7 +334,7 @@ private fun MainShell(container: AppContainer) {
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(CircleShape)
-                                .background(Color.White),
+                                .background(MaterialTheme.colorScheme.surface),
                             contentAlignment = Alignment.Center
                         ) {
                             val logoPath = session?.logoPath.orEmpty()
@@ -350,15 +358,14 @@ private fun MainShell(container: AppContainer) {
                                 session?.storeName?.ifBlank { "متجري" } ?: "متجري",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1
                             )
                             if (!session?.ownerPhone.isNullOrBlank()) {
                                 Text(
                                     session?.ownerPhone ?: "",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.inverseOnSurface
-                                        .copy(alpha = 0.7f)
+                                    color = MaterialTheme.colorScheme.inversePrimary
                                 )
                             }
                         }
@@ -369,7 +376,10 @@ private fun MainShell(container: AppContainer) {
                 SECTION_GROUPS.forEach { group ->
                     Text(
                         group.title,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = BalooFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp)
                     )
@@ -440,8 +450,9 @@ private fun MainShell(container: AppContainer) {
 }
 
 /**
- * One drawer destination (v3): a 52dp row whose selected state is the
- * Expressive primary-container PILL; 24dp icon, spring press, no ripple
+ * One drawer destination (v4): a 52dp row whose selected state is the
+ * PEACH primary-container PILL with terracotta icon + Baloo Bold text;
+ * unselected rows read warm brown. 24dp icon, spring press, no ripple
  * wash (the pill + press carry the feedback, with the CLICK sound fired
  * by the caller).
  */
@@ -467,15 +478,15 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
             item.icon,
             contentDescription = null,
             modifier = Modifier.size(24.dp),
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+            tint = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.size(14.dp))
         Text(
             item.label,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = BalooFamily),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurface
         )
     }

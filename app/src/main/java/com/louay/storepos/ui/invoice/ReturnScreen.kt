@@ -55,8 +55,9 @@ import com.louay.storepos.data.repo.StockLineKey
 import com.louay.storepos.data.repo.computeReturnSplit
 import com.louay.storepos.data.repo.returnedQuantities
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.FloatingBar
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,7 +103,7 @@ class ReturnViewModel(
     }
 }
 
-/** Stepper button on a tonal circle (v3). */
+/** Stepper button on a sand circle (v4). */
 @Composable
 private fun StepperButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -115,8 +116,8 @@ private fun StepperButton(
             .size(44.dp)
             .clip(CircleShape)
             .background(
-                if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh
-                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                if (enabled) MaterialTheme.colorScheme.surfaceContainer
+                else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.45f)
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -132,10 +133,11 @@ private fun StepperButton(
 }
 
 /**
- * Refund flow for one invoice — design v3 skin over the unchanged flow:
- * per line, sold / already-returned / still-returnable, steppers bounded
- * by the remainder, live refund total. The summary lives in a floating
- * inverse bar with the confirm action. Confirming runs the atomic
+ * Refund flow for one invoice — design v4 skin («دافئ حرفي») over the
+ * unchanged flow: paper WarmCard line rows, sand steppers, brick refund
+ * accents, deep-earth floating bar with the amber confirm. Per line:
+ * sold / already-returned / still-returnable, steppers bounded by the
+ * remainder, live refund total. Confirming runs the atomic
  * repository transaction (returns row + stock back + ledger credit note).
  * The refund total stays the audit-fixed EXACT Σ qty × snapshot unitPrice.
  */
@@ -235,9 +237,8 @@ fun ReturnScreen(
                 lines.forEach { line ->
                     val selected = selections[line.key] ?: 0.0
                     val step = if (line.unit == Units.KILO) 0.5 else 1.0
-                    PremiumCard(Modifier.fillMaxWidth()) {
+                    WarmCard(Modifier.fillMaxWidth()) {
                         Column(
-                            Modifier.padding(Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -301,7 +302,7 @@ fun ReturnScreen(
                                     "مرتجع: ${Numbers.money(selected * line.unitPrice)} ل.س",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
@@ -319,9 +320,8 @@ fun ReturnScreen(
                     val split = remember(refundTotal, customerBalance) {
                         computeReturnSplit(customerBalance ?: 0.0, refundTotal)
                     }
-                    PremiumCard(Modifier.fillMaxWidth()) {
+                    WarmCard(Modifier.fillMaxWidth()) {
                         Column(
-                            Modifier.padding(Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -356,9 +356,8 @@ fun ReturnScreen(
                         // settle it — impossible to miss, right in the summary.
                         // The choice is persisted as the return's
                         // cashRefunded: B for cash now, 0 for kept credit.
-                        PremiumCard(Modifier.fillMaxWidth()) {
+                        WarmCard(Modifier.fillMaxWidth()) {
                             Column(
-                                Modifier.padding(Spacing.md),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
@@ -380,9 +379,9 @@ fun ReturnScreen(
                         }
                     }
                 } else {
-                    PremiumCard(Modifier.fillMaxWidth()) {
+                    WarmCard(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.padding(Spacing.md).fillMaxWidth(),
+                            Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -399,20 +398,13 @@ fun ReturnScreen(
             Spacer(Modifier.height(4.dp))
         }
 
-        // Floating inverse bar: live exact total + the one confirm action.
-        Surface(
+        // Floating deep-earth bar: live exact total + the amber confirm.
+        FloatingBar(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.inverseSurface
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
-            Row(
-                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(
                         "إجمالي المرتجع",
                         style = MaterialTheme.typography.labelMedium,
@@ -425,7 +417,7 @@ fun ReturnScreen(
                         color = MaterialTheme.colorScheme.inverseOnSurface
                     )
                 }
-                GradientButton(
+                PrimaryButton(
                     text = "تأكيد الإرجاع",
                     icon = Icons.Filled.Undo,
                     enabled = !busy && refundTotal > 0,
@@ -455,7 +447,6 @@ fun ReturnScreen(
                         }
                     }
                 )
-            }
         }
     }
 
@@ -486,7 +477,7 @@ private fun SettlementOptionRow(selected: Boolean, label: String, onClick: () ->
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow
+        else MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
             Modifier.padding(horizontal = 8.dp, vertical = 6.dp),

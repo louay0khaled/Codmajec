@@ -2,11 +2,13 @@ package com.louay.storepos.ui.purchases
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,11 +27,9 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +49,9 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.PurchaseWithItems
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.MoneyChip
+import com.louay.storepos.ui.components.BalanceChip
+import com.louay.storepos.ui.components.MoneyText
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.Numbers
@@ -79,7 +83,7 @@ private fun V3ActionButton(
             modifier = Modifier
                 .size(54.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -97,14 +101,29 @@ private fun V3ActionButton(
     }
 }
 
+/** Dashed receipt divider (v4 receipt language): a warm hairline dash row. */
+@Composable
+private fun ReceiptDashedDivider() {
+    val color = MaterialTheme.colorScheme.outline
+    Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f)
+        )
+    }
+}
+
 /**
- * Purchase invoice detail — design v3 mirror of the sales InvoiceScreen:
- * ONE receipt card (surface, 24dp) on a tonal page background (serial +
- * status chip, supplier, lines with unit costs, totals with a
- * display-type grand total, USD snapshot block on USD-issued purchases),
- * actions as a row of tonal icon buttons (print / thermal / PDF /
- * WhatsApp). A purchase's stored remaining is its truth — no shared
- * ledger on the buying side, nothing recomputes it.
+ * Purchase invoice detail — design v4 mirror of the sales InvoiceScreen
+ * («دافئ حرفي»): ONE paper receipt WarmCard on the cream background
+ * (Baloo serial + status chip, supplier, lines with unit costs, dashed
+ * dividers, totals with a Baloo grand total, USD snapshot block on
+ * USD-issued purchases), actions as a row of sand-circle icon buttons
+ * (print / thermal / PDF / WhatsApp). A purchase's stored remaining is
+ * its truth — no shared ledger on the buying side, nothing recomputes it.
  */
 @Composable
 fun PurchaseDetailScreen(
@@ -143,7 +162,7 @@ fun PurchaseDetailScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Row(
             Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
@@ -178,13 +197,11 @@ fun PurchaseDetailScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             // ===== Receipt card: header + lines + totals in ONE card =====
-            Surface(
+            WarmCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface
+                contentPadding = PaddingValues(20.dp)
             ) {
                 Column(
-                    Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     Row(
@@ -198,9 +215,9 @@ fun PurchaseDetailScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (purchase.remaining > 0.0) {
-                            MoneyChip("المتبقي للمورّد: ${Numbers.money(purchase.remaining)} ل.س", debt = true)
+                            BalanceChip("المتبقي للمورّد: ${Numbers.money(purchase.remaining)} ل.س", debt = true)
                         } else {
-                            MoneyChip("مدفوعة", settled = true)
+                            BalanceChip("مدفوعة", settled = true)
                         }
                     }
                     Text(
@@ -222,7 +239,7 @@ fun PurchaseDetailScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReceiptDashedDivider()
                     purchaseData.items.forEach { item ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -242,14 +259,17 @@ fun PurchaseDetailScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReceiptDashedDivider()
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
-                        MoneyChip(Numbers.money(purchase.paid) + " ل.س")
+                        MoneyText(
+                            value = purchase.paid,
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                     Row(
                         Modifier.fillMaxWidth(),
@@ -257,10 +277,11 @@ fun PurchaseDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("المتبقي للمورّد", style = MaterialTheme.typography.bodyMedium)
-                        MoneyChip(
-                            Numbers.money(purchase.remaining) + " ل.س",
-                            debt = purchase.remaining > 0,
-                            settled = purchase.remaining <= 0
+                        MoneyText(
+                            value = purchase.remaining,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (purchase.remaining > 0) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.tertiary
                         )
                     }
                     // Currency block, USD-issued purchases ONLY: the frozen
@@ -300,7 +321,7 @@ fun PurchaseDetailScreen(
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReceiptDashedDivider()
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -311,10 +332,9 @@ fun PurchaseDetailScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            Numbers.money(purchase.total) + " ل.س",
+                        MoneyText(
+                            value = purchase.total,
                             style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }

@@ -9,19 +9,28 @@ import androidx.compose.ui.unit.sp
 import com.louay.storepos.R
 
 /**
- * Design v3 type system — «فخامة هادئة» (Quiet Luxury, spec 2026-10-24).
+ * Design v4 type system — «دافئ حرفي» (Warm Artisan, spec 2026-10-24).
  *
- * Tajawal is the SINGLE app typeface: the four bundled weights (OFL,
- * res/font) wired as one [FontFamily], consumed by every role below and
- * by every explicit FontWeight at call sites (Compose resolves the
- * closest bundled weight, so SemiBold lands on Bold). Tajawal's digits
- * are Latin — the English-numerals rule survives the font swap untouched.
+ * TWO bundled families split the voice of the app:
+ * - [BalooFamily] (Baloo Bhaijaan 2, OFL — SemiBold/Bold/ExtraBold) is the
+ *   DISPLAY voice: rounded, friendly, warm. It carries the display roles,
+ *   the headlines, titleLarge, ALL money figures, section headers and the
+ *   button labels (labelLarge). Its digits are Latin — the
+ *   English-numerals rule survives untouched.
+ * - [TajawalFamily] (the v3 typeface, four weights) is the TEXT voice:
+ *   body copy, the medium/small titles, fields, lists and the small
+ *   labels — the quiet working text under Baloo's headlines.
  *
- * The scale is the spec's Expressive ramp: money gets the display roles
- * (40sp ExtraBold hero figures, 32sp Bold totals), screen titles are
- * LARGE headlines sitting in content (24sp Bold), and the working text
- * settles at 15sp body / 17sp titles / 13sp labels / 12sp captions.
+ * The scale is the v3 Expressive ramp (40/32 display, 24/20 headline,
+ * 17/15 title, 15/13 body, 13/12 label) with display-role weights shifted
+ * one notch up — heroes are ExtraBold now.
  */
+val BalooFamily = FontFamily(
+    Font(R.font.baloo_semibold, FontWeight.SemiBold),
+    Font(R.font.baloo_bold, FontWeight.Bold),
+    Font(R.font.baloo_extrabold, FontWeight.ExtraBold)
+)
+
 val TajawalFamily = FontFamily(
     Font(R.font.tajawal_regular, FontWeight.Normal),
     Font(R.font.tajawal_medium, FontWeight.Medium),
@@ -30,34 +39,34 @@ val TajawalFamily = FontFamily(
 )
 
 val StorePosTypography = Typography(
-    // Money display roles: hero figures and totals.
+    // Money display roles: hero figures and totals — Baloo, one notch up.
     displayLarge = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.ExtraBold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.ExtraBold,
         fontSize = 40.sp, lineHeight = 48.sp
     ),
     displayMedium = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.ExtraBold,
         fontSize = 32.sp, lineHeight = 40.sp
     ),
     displaySmall = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
         fontSize = 28.sp, lineHeight = 36.sp
     ),
     // Screen large titles (in-content, never cramped in a top bar).
     headlineLarge = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
         fontSize = 24.sp, lineHeight = 32.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
         fontSize = 24.sp, lineHeight = 32.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
         fontSize = 20.sp, lineHeight = 28.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
         fontSize = 17.sp, lineHeight = 24.sp
     ),
     titleMedium = TextStyle(
@@ -80,9 +89,10 @@ val StorePosTypography = Typography(
         fontFamily = TajawalFamily, fontWeight = FontWeight.Normal,
         fontSize = 13.sp, lineHeight = 19.sp
     ),
+    // The button-label role — Baloo Bold 17sp (spec §5: the amber pill's voice).
     labelLarge = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Medium,
-        fontSize = 13.sp, lineHeight = 18.sp
+        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontSize = 17.sp, lineHeight = 22.sp
     ),
     labelMedium = TextStyle(
         fontFamily = TajawalFamily, fontWeight = FontWeight.Medium,

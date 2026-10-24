@@ -36,7 +36,7 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
  * [appTheme] reader maps ANY legacy or unknown value to APPLE, the new
  * default, so an upgraded install can never crash on a retired string.
  */
-enum class AppTheme { APPLE, WHATSAPP, TELEGRAM, SPOTIFY, NETFLIX, INSTAGRAM, X_TWITTER, YOUTUBE }
+enum class AppTheme { WARM_ARTISAN, APPLE, WHATSAPP, TELEGRAM, SPOTIFY, NETFLIX, INSTAGRAM, X_TWITTER, YOUTUBE }
 
 /**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
@@ -129,14 +129,18 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
-     * Chosen visual identity; absent/unknown/legacy = APPLE (the v1.9
-     * default). v1.9 migration: EVERY retired stored value (v1.8's
-     * APPLE_GLASS / TEAL_CLASSIC, v1.7's GLASS_PRO / APPLE_CLEAN /
+     * Chosen visual identity. Design v4 (2026-10-24): WARM_ARTISAN is the
+     * flagship default — a genuinely fresh install (nothing stored yet)
+     * lands on it. A STORED identity always wins (the owner's pick is
+     * never overridden). v1.9 migration: EVERY retired stored value
+     * (v1.8's APPLE_GLASS / TEAL_CLASSIC, v1.7's GLASS_PRO / APPLE_CLEAN /
      * DARK_CHARCOAL) and any unrecognized string resolves to APPLE — an
-     * upgraded install lands on the new default, never a crash.
+     * upgraded install lands safely, never a crash.
      */
     val appTheme: Flow<AppTheme> = context.settingsDataStore.data.map { prefs ->
         when (prefs[Keys.APP_THEME]) {
+            null -> AppTheme.WARM_ARTISAN
+            "WARM_ARTISAN" -> AppTheme.WARM_ARTISAN
             "WHATSAPP" -> AppTheme.WHATSAPP
             "TELEGRAM" -> AppTheme.TELEGRAM
             "SPOTIFY" -> AppTheme.SPOTIFY

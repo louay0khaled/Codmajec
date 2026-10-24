@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.sp
 import com.louay.storepos.ui.components.LocalSoundEffects
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.TonalButton
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
+import com.louay.storepos.ui.components.warmShadow
 import com.louay.storepos.util.SoundEvent
 import java.text.NumberFormat
 import java.util.Locale
@@ -162,14 +164,15 @@ fun CalculatorScreen() {
             .padding(horizontal = Spacing.screen, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        // Display zone (v3 blueprint): no card — history and the pending
-        // expression whisper above a huge ExtraBold figure, end-aligned.
-        Column(
-            Modifier
+        // Display zone (v4 blueprint): a PAPER WarmCard — history and the
+        // pending expression whisper above a huge Baloo figure, end-aligned.
+        WarmCard(
+            modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.Bottom
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp)
         ) {
+            Spacer(Modifier.weight(1f))
             if (calc.history.isNotEmpty()) {
                 LazyColumn(
                     Modifier.heightIn(max = 74.dp),
@@ -249,8 +252,7 @@ fun CalculatorScreen() {
             listOf(
                 KeyDef.Text("+/-", KeyKind.OPERATOR) { calc.toggleSign() },
                 KeyDef.Text("0", KeyKind.DIGIT) { calc.inputDigit('0') },
-                KeyDef.Text(".", KeyKind.DIGIT) { calc.inputDot() },
-                KeyDef.Text("=", KeyKind.EQUALS) { calc.equals() }
+                KeyDef.Text(".", KeyKind.DIGIT) { calc.inputDot() }
             )
         )
         keys.forEach { row ->
@@ -258,13 +260,19 @@ fun CalculatorScreen() {
                 row.forEach { key ->
                     CalcKey(key, Modifier.weight(1f))
                 }
+                // The last row holds three keys: keep the 4-column rhythm.
+                if (row.size == 3) {
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
+        // The equals key (v4): a full-width AMBER pill under the grid.
+        EqualsPill { calc.equals() }
         Spacer(Modifier.height(Spacing.sm))
     }
 }
 
-private enum class KeyKind { DIGIT, OPERATOR, EQUALS, DANGER }
+private enum class KeyKind { DIGIT, OPERATOR, DANGER }
 
 private sealed interface KeyDef {
     val kind: KeyKind
@@ -275,19 +283,50 @@ private sealed interface KeyDef {
 }
 
 /**
- * One keypad key (v3 blueprint): a tonal CIRCLE — digits on the high
- * tonal tier, operators in the primary-container tint, equals in full
- * primary, clear in the error container. Spring press + the shared CLICK
- * sound, exactly like the app's other buttons.
+ * The equals pill (v4): full-width AMBER, warm ink glyph, amber-tinted
+ * warm shadow — the calculator's one hero action. Spring press + CLICK.
+ */
+@Composable
+private fun EqualsPill(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val sounds = LocalSoundEffects.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animatedPress(interaction, pressedScale = 0.97f)
+            .warmShadow(
+                6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f
+            )
+            .height(56.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.secondary)
+            .clickable(interactionSource = interaction, indication = null) {
+                sounds(SoundEvent.CLICK)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "=",
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSecondary
+        )
+    }
+}
+
+/**
+ * One keypad key (v4 blueprint): a CIRCLE — digits on SAND, operators in
+ * full TERRACOTTA with cream glyphs, clear in the error container.
+ * Spring press + the shared CLICK sound, exactly like the app's other
+ * buttons.
  */
 @Composable
 private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
     val colors = when (def.kind) {
-        KeyKind.DIGIT -> MaterialTheme.colorScheme.surfaceContainerHigh to
+        KeyKind.DIGIT -> MaterialTheme.colorScheme.surfaceContainer to
             MaterialTheme.colorScheme.onSurface
-        KeyKind.OPERATOR -> MaterialTheme.colorScheme.primaryContainer to
-            MaterialTheme.colorScheme.onPrimaryContainer
-        KeyKind.EQUALS -> MaterialTheme.colorScheme.primary to
+        KeyKind.OPERATOR -> MaterialTheme.colorScheme.primary to
             MaterialTheme.colorScheme.onPrimary
         KeyKind.DANGER -> MaterialTheme.colorScheme.errorContainer to
             MaterialTheme.colorScheme.onErrorContainer
@@ -309,7 +348,7 @@ private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
         when (def) {
             is KeyDef.Text -> Text(
                 def.label,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = colors.second
             )

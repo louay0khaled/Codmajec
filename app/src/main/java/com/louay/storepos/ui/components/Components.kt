@@ -8,7 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -25,9 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -39,8 +44,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,13 +60,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -74,11 +83,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.ui.theme.AccentAmber
+import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.BrandIdentities
 import com.louay.storepos.ui.theme.LocalAppTheme
+import com.louay.storepos.ui.theme.LocalDarkTheme
 import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.mixColors
@@ -89,12 +103,81 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Design card, v3 skin («فخامة هادئة»): the identity's own surface at a
- * 24dp radius, NO shadow — depth is tonal — with the spec's boundary
- * treatment (1dp outlineVariant at 40% alpha) so the card still reads
- * where its tone meets the background's. One treatment for ALL eight
- * identities; identities change colors, not geometry. Name and signature
- * are frozen — eighteen files call this.
+ * The v4 shadow — the Warm Artisan signature (spec §4): a soft shadow
+ * TINTED by the theme (terracotta/amber/earth), never neutral gray. This
+ * replaces v3's flat tonal depth: paper edges are defined by warm light,
+ * not borders. [tint] is usually the primary (cards), the secondary
+ * (amber CTAs) or the inverseSurface (bars).
+ */
+fun Modifier.warmShadow(
+    elevation: Dp,
+    shape: Shape,
+    tint: Color,
+    spotAlpha: Float = 0.24f,
+    ambientAlpha: Float = 0.16f
+): Modifier = this.shadow(
+    elevation = elevation,
+    shape = shape,
+    clip = false,
+    ambientColor = tint.copy(alpha = ambientAlpha),
+    spotColor = tint.copy(alpha = spotAlpha)
+)
+
+/**
+ * The v4 paper card (spec §7): the identity's paper surface at a 28dp
+ * radius with an 8dp warm shadow tinted by the primary — NO border.
+ * Content sits in a padded Column; clickable cards ride the shared
+ * press spring.
+ */
+@Composable
+fun WarmCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(28.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed = if (onClick != null) {
+        modifier.animatedPress(interaction, pressedScale = 0.98f)
+    } else {
+        modifier
+    }
+    val base = pressed
+        .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary)
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surface)
+    val clickable = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
+    Column(
+        modifier = base.then(clickable).padding(contentPadding),
+        content = content
+    )
+}
+
+/** The classic card name, v4 form: [AppCard] IS [WarmCard] (same contract family). */
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    WarmCard(modifier = modifier, onClick = onClick, contentPadding = contentPadding, content = content)
+}
+
+/**
+ * Design card, v4 skin («دافئ حرفي»): the paper surface at a 28dp radius
+ * with the warm primary-tinted shadow — no border, no tonal flatness.
+ * One treatment for ALL identities; identities change colors, not
+ * geometry. Name and signature are frozen — eighteen files call this.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,23 +188,22 @@ fun PremiumCard(
 ) {
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    val border = BorderStroke(
-        1.dp,
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    )
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
     if (onClick != null) {
-        // v1.10: clickable cards everywhere get the shared bouncy press
-        // scale (Motion.kt) — one adoption point, app-wide coverage.
+        // Clickable cards everywhere get the shared bouncy press scale
+        // (Motion.kt) — one adoption point, app-wide coverage.
         val interaction = remember { MutableInteractionSource() }
         Card(
-            modifier = modifier.animatedPress(interaction, pressedScale = 0.97f),
+            modifier = modifier
+                .animatedPress(interaction, pressedScale = 0.97f)
+                .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary),
             shape = shape, colors = colors, elevation = elevation,
-            border = border, onClick = onClick, interactionSource = interaction
+            onClick = onClick, interactionSource = interaction
         ) { content() }
     } else {
         Card(
-            modifier = modifier, shape = shape, colors = colors, elevation = elevation, border = border
+            modifier = modifier.warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary),
+            shape = shape, colors = colors, elevation = elevation
         ) { content() }
     }
 }
@@ -141,26 +223,47 @@ object Spacing {
     val lg = 24.dp
     val xl = 32.dp
 
-    /** v3: the standard screen edge inset (20dp). */
+    /** The standard screen edge inset (20dp). */
     val screen = 20.dp
 
-    /** v3: the standard gap between sections (24dp — same step as [lg]). */
+    /** The standard gap between sections (24dp — same step as [lg]). */
     val section = 24.dp
 }
 
 /**
- * Section title (v1.2-dev.4): ONE treatment for every screen's group
- * headings — titleLarge (20sp per the type ramp), bold, onSurface. Screens
- * must not invent local title styles anymore.
+ * Section title (v4): ONE treatment for every screen's group headings —
+ * Baloo ExtraBold 20sp (headlineSmall), ink. An optional terracotta
+ * «عرض الكل»-style action rides the same row. Screens must not invent
+ * local title styles anymore.
  */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        modifier = modifier
-    )
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    if (actionLabel != null && onAction != null) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f)
+            )
+            TertiaryTextButton(text = actionLabel, onClick = onAction)
+        }
+    } else {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = modifier
+        )
+    }
 }
 
 /**
@@ -168,8 +271,8 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier) {
  * language, shared — a neutral «المدفوع» chip, a red debt chip while
  * money is outstanding, a settled chip when it is not. Used by the sales
  * and purchases lists alike so both sides of the shop speak the same
- * visual dialect. v3 skin: the spec's soft-tint discipline — a semantic
- * color washed to a quiet tint, never a saturated fill.
+ * visual dialect. Soft-tint discipline: a semantic color washed to a
+ * quiet tint, never a saturated fill.
  */
 @Composable
 fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
@@ -198,7 +301,7 @@ fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
 /**
  * The brand gradient (drawer header band): for INSTAGRAM it IS the famous
  * five-stop gradient; for every other identity it is the identity's own
- * primary deepened toward black — one gradient language, eight colors.
+ * primary deepened toward black — one gradient language, nine colors.
  */
 @Composable
 fun primaryGradient(): Brush {
@@ -209,6 +312,53 @@ fun primaryGradient(): Brush {
     } else {
         Brush.linearGradient(listOf(primary, mixColors(primary, Color.Black, 0.28f)))
     }
+}
+
+/**
+ * The caramel header band (v4, spec §7): a warm gradient cap — amber
+ * melting into light caramel by day, chocolate tiers by night — with
+ * 28dp bottom corners. Screens place a floating paper card overlapping
+ * it (POS + Dashboard headers).
+ */
+@Composable
+fun ArtisanHeaderBand(modifier: Modifier = Modifier) {
+    val dark = LocalDarkTheme.current
+    val colors = MaterialTheme.colorScheme
+    val brush = if (dark) {
+        Brush.verticalGradient(listOf(colors.surfaceContainerHigh, colors.background))
+    } else {
+        Brush.verticalGradient(listOf(colors.secondary, Color(0xFFE8B06F)))
+    }
+    Box(
+        modifier = modifier
+            .height(118.dp)
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .background(brush)
+    )
+}
+
+/**
+ * The attached bottom bar (v4, spec §5): full-width deep-earth bar with
+ * 28dp top corners and a heavy warm shadow — the POS cart bar and the
+ * sticky save/payment bars. Content reads in inverseOnSurface; the one
+ * hero action inside it is an amber [PrimaryButton].
+ */
+@Composable
+fun ArtisanBottomBar(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Row(
+        modifier = modifier
+            .warmShadow(16.dp, shape, MaterialTheme.colorScheme.inverseSurface, spotAlpha = 0.35f)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }
 
 /**
@@ -250,10 +400,10 @@ fun rememberAppVersionName(fallback: String = "1.3"): String {
 }
 
 /**
- * The primary action button, v3 skin: 52dp FULL PILL in `primary` — the
- * one dominant action per screen wears this. Same name/signature as
- * always (thirteen call sites); [PrimaryButton] is its contract twin for
- * new code. Press feedback rides the shared v3 press spring.
+ * The hero action button, v4 skin: a 56dp AMBER full pill with warm ink
+ * text (Baloo Bold — the labelLarge role) and an amber-tinted warm
+ * shadow. The one dominant action per screen wears this. Same
+ * name/signature as always; [PrimaryButton] is its contract twin.
  */
 @Composable
 fun GradientButton(
@@ -267,7 +417,80 @@ fun GradientButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
+        modifier = modifier
+            .animatedPress(interaction, pressedScale = 0.96f)
+            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f)
+            .height(56.dp),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.secondary,
+            contentColor = MaterialTheme.colorScheme.onSecondary,
+            disabledContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onSecondary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The v4 primary action: a 56dp AMBER full pill — see [GradientButton]. */
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .animatedPress(interaction, pressedScale = 0.96f)
+            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f)
+            .height(56.dp),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.secondary,
+            contentColor = MaterialTheme.colorScheme.onSecondary,
+            disabledContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onSecondary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The v4 secondary action: a 52dp TERRACOTTA full pill, cream Baloo Bold text. */
+@Composable
+fun SecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .animatedPress(interaction, pressedScale = 0.96f)
+            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.primary)
+            .height(52.dp),
         interactionSource = interaction,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
@@ -286,10 +509,311 @@ fun GradientButton(
     }
 }
 
+/** The v4 tertiary action: a 48dp SAND pill, brown Baloo SemiBold text. */
+@Composable
+fun SandButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .height(48.dp)
+            .animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = BalooFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
+            )
+        )
+    }
+}
+
+/** The v4 tonal action (frozen v3 signature): the SAND pill — same form as [SandButton]. */
+@Composable
+fun TonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .height(48.dp)
+            .animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = BalooFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
+            )
+        )
+    }
+}
+
+/** The v4 text action: terracotta Baloo Bold — the «عرض الكل» link voice. */
+@Composable
+fun TertiaryTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The v4 danger action: brick text on the error-container pill (never a saturated fill). */
+@Composable
+fun GhostDangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .height(48.dp)
+            .animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onErrorContainer
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
 /**
- * Text field, v3 skin: a quiet TONAL fill (surfaceContainerHigh) at 16dp
- * with no border heaviness — the outline appears only as the error
- * color. Numeric variants filter input before it reaches state.
+ * The v4 icon action: a 44dp SAND CIRCLE with a brown icon; [selected]
+ * fills it terracotta with a cream icon. Press-spring included.
+ */
+@Composable
+fun IconActionButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainer
+            )
+            .animatedPress(interaction, pressedScale = 0.92f)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+/**
+ * The v4 add action (spec §5): a 42dp terracotta SQUIRCLE (16dp radius)
+ * with a white plus — the product-tile button from the F reference.
+ * Press-spring + a light haptic tick on tap.
+ */
+@Composable
+fun AddButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .animatedPress(interaction, pressedScale = 0.9f)
+            .warmShadow(6.dp, shape, MaterialTheme.colorScheme.primary)
+            .size(42.dp)
+            .clip(shape)
+            .background(
+                if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Filled.Add,
+            contentDescription = "إضافة",
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+/**
+ * The v4 quantity stepper: a SAND pill track holding two PAPER circular
+ * −/+ buttons (warm-shadowed) around a Baloo count. 48dp tall overall.
+ */
+@Composable
+fun QtyStepper(
+    value: String,
+    onMinus: () -> Unit,
+    onPlus: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StepperButton(icon = Icons.Filled.Remove, onClick = onMinus, enabled = enabled)
+        Text(
+            value,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 44.dp)
+        )
+        StepperButton(icon = Icons.Filled.Add, onClick = onPlus, enabled = enabled)
+    }
+}
+
+@Composable
+private fun StepperButton(icon: ImageVector, onClick: () -> Unit, enabled: Boolean) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .animatedPress(interaction, pressedScale = 0.9f)
+            .warmShadow(4.dp, CircleShape, MaterialTheme.colorScheme.primary)
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+/** The shared filled-sand field colors (v4, spec §6): sand fill, no outline, ink text. */
+@Composable
+private fun sandFieldColors() = TextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    errorContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent,
+    errorIndicatorColor = MaterialTheme.colorScheme.error,
+    cursorColor = MaterialTheme.colorScheme.primary,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+/**
+ * Text field, v4 skin: a quiet SAND fill (surfaceContainer) at 20dp
+ * radius with NO outline — the error color is the only line that ever
+ * appears. Numeric variants filter input before it reaches state.
+ * Signature frozen from v3.
  */
 @Composable
 fun PremiumTextField(
@@ -304,32 +828,122 @@ fun PremiumTextField(
     singleLine: Boolean = true,
     isPassword: Boolean = false
 ) {
-    OutlinedTextField(
+    TextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         singleLine = singleLine,
         isError = isError,
         supportingText = supportingText?.let { msg -> { Text(msg) } },
         leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedBorderColor = Color.Transparent,
-            unfocusedBorderColor = Color.Transparent,
-            disabledBorderColor = Color.Transparent,
-            errorBorderColor = MaterialTheme.colorScheme.error
-        )
+        colors = sandFieldColors()
     )
 }
 
-/** Dashboard stat card, v3 skin: soft-tint icon chip + display-role value + caption. */
+/**
+ * The v4 form field (spec §6): the label sits ABOVE the field in Baloo
+ * SemiBold 13sp brown when provided; the field itself is the filled-sand
+ * 20dp form; supporting/error text whispers below in brick.
+ */
+@Composable
+fun AppTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String? = null,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    singleLine: Boolean = true,
+    isPassword: Boolean = false,
+    enabled: Boolean = true
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                label,
+                style = TextStyle(
+                    fontFamily = BalooFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            )
+        }
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            singleLine = singleLine,
+            isError = isError,
+            enabled = enabled,
+            leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
+            trailingIcon = trailingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+            colors = sandFieldColors()
+        )
+        if (!supportingText.isNullOrBlank()) {
+            Text(
+                supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+            )
+        }
+    }
+}
+
+/** The v4 decimal field: [AppTextField] with the decimal keyboard. */
+@Composable
+fun AppDecimalField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String? = null,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    leadingIcon: ImageVector? = null
+) {
+    AppTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        modifier = modifier,
+        keyboardType = KeyboardType.Decimal,
+        isError = isError,
+        supportingText = supportingText,
+        leadingIcon = leadingIcon
+    )
+}
+
+/** The v4 search field: the [SearchPill] form under the field-family name. */
+@Composable
+fun AppSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "بحث"
+) {
+    SearchPill(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        placeholder = placeholder
+    )
+}
+
+/** Dashboard stat card, v4 skin: peach squircle chip + Baloo value + caption. */
 @Composable
 fun StatCard(
     title: String,
@@ -343,7 +957,7 @@ fun StatCard(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(chipColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -353,7 +967,7 @@ fun StatCard(
             Text(
                 value,
                 style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 softWrap = false
             )
@@ -432,9 +1046,9 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
 }
 
 /**
- * Empty state, v3 skin: a quiet TONAL disc (surfaceContainerLow — no
- * saturated container), the title, and an optional one-line hint (the
- * purge rule keeps hints rare and short). Never a blank screen.
+ * Empty state, v4 skin: a big soft SAND disc, a Baloo title, and an
+ * optional one-line hint (the purge rule keeps hints rare and short).
+ * Never a blank screen.
  */
 @Composable
 fun EmptyState(
@@ -454,7 +1068,7 @@ fun EmptyState(
             modifier = Modifier
                 .size(88.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -499,7 +1113,7 @@ fun ProductImage(
         }
     }
     Box(
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center
     ) {
         val bmp = bitmap
@@ -543,7 +1157,7 @@ fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modi
     }
 }
 
-/** Soft pulsing placeholder used while lists load (v3: tonal tier, tile radius). */
+/** Soft pulsing placeholder used while lists load (v4: sand tier, tile radius). */
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "shimmer")
@@ -581,6 +1195,7 @@ fun CustomerFormDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(if (initial == null) "إضافة زبون" else "تعديل زبون") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -637,16 +1252,133 @@ fun CustomerFormDialog(
     )
 }
 
+/**
+ * The shared dialog shell (v4): paper at 28dp radius with the Baloo
+ * title voice; confirm reads terracotta Baloo Bold, dismiss stays quiet.
+ */
+@Composable
+fun AppDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissText: String? = "إلغاء",
+    confirmEnabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold
+            )
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
+                Text(
+                    confirmText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        dismissButton = if (dismissText != null) {
+            {
+                TextButton(onClick = onDismissRequest) {
+                    Text(
+                        dismissText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            null
+        }
+    )
+}
+
+/** Receipt-language divider (v4): a dashed warm hairline between receipt blocks. */
+@Composable
+fun DashedDivider(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.outline
+) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(1.dp)
+    ) {
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = size.height,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f)
+        )
+    }
+}
+
+/**
+ * A person's avatar (v4): a SAND circle carrying the Baloo initials of
+ * the first two name words, in the deep terracotta ink.
+ */
+@Composable
+fun AvatarCircle(
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp
+) {
+    val initials = name.trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotEmpty() }
+        .take(2)
+        .map { it.first() }
+        .joinToString(" ")
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            initials,
+            style = TextStyle(
+                fontFamily = BalooFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                lineHeight = 20.sp
+            ),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 // ================================================================
-// Design v3 contract components («فخامة هادئة», spec 2026-10-24).
-// New screens and rebuilt screens compose from THESE; the re-skinned
-// classics above remain for the call sites that already speak them.
+// Design v3 contract components — kept (names/signatures frozen) and
+// re-skinned to the v4 Warm Artisan forms (spec 2026-10-24).
 // ================================================================
 
 /**
- * In-content screen header (v3): the LARGE headline title living in the
- * content (never cramped in a top bar), an optional values-only subtitle
- * (a date, a count — never prose), and trailing actions.
+ * In-content screen header: the LARGE Baloo headline title living in
+ * the content (never cramped in a top bar), an optional values-only
+ * subtitle (a date, a count — never prose), and trailing actions.
  */
 @Composable
 fun LargeTitle(
@@ -678,14 +1410,15 @@ fun LargeTitle(
     }
 }
 
-/** Search field, v3: a 52dp full pill on the high tonal tier, borderless. */
+/** Search field, v4: a 52dp SAND full pill, borderless (the F reference search bar). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchPill(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "بحث"
+    placeholder: String = "بحث",
+    onScan: (() -> Unit)? = null
 ) {
     TextField(
         value = value,
@@ -701,23 +1434,46 @@ fun SearchPill(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
+        trailingIcon = if (onScan != null) {
+            {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { onScan() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.QrCodeScanner,
+                        contentDescription = "مسح باركود",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
+        } else null,
         singleLine = true,
         shape = CircleShape,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent
+            disabledIndicatorColor = Color.Transparent,
+            cursorColor = MaterialTheme.colorScheme.primary,
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
         )
     )
 }
 
 /**
- * Expressive segmented control (v3): connected pills on a tonal track;
- * the selected segment fills with the primary container. One row, equal
- * weights, spring press on every segment.
+ * Expressive segmented control (v4): connected pills on a SAND track;
+ * the selected segment is a PAPER pill carrying a warm shadow and
+ * terracotta Baloo Bold text. One row, equal weights, spring press on
+ * every segment.
  */
 @Composable
 fun SegmentedGroup(
@@ -730,7 +1486,7 @@ fun SegmentedGroup(
         modifier = modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -742,9 +1498,18 @@ fun SegmentedGroup(
                 modifier = Modifier
                     .weight(1f)
                     .height(40.dp)
+                    .then(
+                        if (selected) {
+                            Modifier.warmShadow(
+                                4.dp, CircleShape, MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clip(CircleShape)
                     .background(
-                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                        if (selected) MaterialTheme.colorScheme.surface
                         else Color.Transparent
                     )
                     .animatedPress(interaction, pressedScale = 0.96f)
@@ -757,8 +1522,8 @@ fun SegmentedGroup(
                 Text(
                     label,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false
@@ -768,99 +1533,32 @@ fun SegmentedGroup(
     }
 }
 
-/** The v3 primary action: a 52dp full pill in `primary`, spring-pressed. */
-@Composable
-fun PrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .height(52.dp)
-            .animatedPress(interaction, pressedScale = 0.96f),
-        interactionSource = interaction,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onPrimary
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
-}
-
-/** The v3 secondary action: a 44dp tonal pill (surfaceContainerHigh). */
-@Composable
-fun TonalButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .height(44.dp)
-            .animatedPress(interaction, pressedScale = 0.96f),
-        interactionSource = interaction,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
-}
-
 /**
- * The floating bottom action bar (v3): an INVERSE-surface pill floating
- * over the content — the cart bar, sticky save bars. Content reads in
- * inverseOnSurface; actions inside it (a PrimaryButton segment, chips)
- * keep their own colors.
+ * The floating bottom action bar (v4): a DEEP-EARTH pill (24dp radius)
+ * floating over the content with a heavy warm shadow — the cart bar,
+ * sticky save bars. Content reads in inverseOnSurface; actions inside
+ * it (an amber PrimaryButton segment, chips) keep their own colors.
  */
 @Composable
 fun FloatingBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .warmShadow(16.dp, shape, MaterialTheme.colorScheme.inverseSurface, spotAlpha = 0.35f)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.inverseSurface)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
 }
 
 /**
- * Money figure (v3): the amount in a display/title role (Tajawal
- * ExtraBold/Bold comes from the role) with the «ل.س» suffix sized down
- * beside it — figures dominate, currency whispers.
+ * Money figure (v4): the amount in a Baloo role with the «ل.س» suffix
+ * sized down beside it — figures dominate, currency whispers.
  */
 @Composable
 fun MoneyText(
@@ -877,7 +1575,7 @@ fun MoneyText(
             withStyle(
                 SpanStyle(
                     fontSize = style.fontSize * 0.55f,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.SemiBold
                 )
             ) { append(suffix) }
         }
@@ -892,9 +1590,28 @@ fun MoneyText(
     )
 }
 
+/** The hero money figure (v4): [MoneyText] at display scale — Baloo ExtraBold. */
+@Composable
+fun MoneyHero(
+    value: Double,
+    modifier: Modifier = Modifier,
+    size: TextUnit = 40.sp,
+    color: Color = Color.Unspecified,
+    suffix: String = "ل.س"
+) {
+    MoneyText(
+        value = value,
+        modifier = modifier,
+        style = MaterialTheme.typography.displayLarge.copy(fontSize = size),
+        color = color,
+        suffix = suffix
+    )
+}
+
 /**
- * Tonal content card (v3): 24dp on surfaceContainerLow, no shadow, no
- * border — the quiet workhorse under [StatTile] and form sections.
+ * Tonal content card (v4): 28dp on the warm sand tier (surfaceContainer),
+ * no shadow, no border — the quiet workhorse under [StatTile] and form
+ * sections.
  */
 @Composable
 fun TonalCard(
@@ -903,10 +1620,10 @@ fun TonalCard(
     content: @Composable () -> Unit
 ) {
     val colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     )
     val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Card(
@@ -921,7 +1638,7 @@ fun TonalCard(
     }
 }
 
-/** Compact stat (v3): optional tint chip, display-role value, caption label. */
+/** Compact stat (v4): a [WarmCard] with a PEACH squircle icon, Baloo value, caption. */
 @Composable
 fun StatTile(
     label: String,
@@ -930,37 +1647,42 @@ fun StatTile(
     tint: Color? = null,
     icon: ImageVector? = null
 ) {
-    TonalCard(modifier = modifier) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            if (icon != null && tint != null) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tint.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.height(10.dp))
+    WarmCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon, contentDescription = null,
+                    tint = tint ?: MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
-            Text(
-                value,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(Modifier.height(10.dp))
         }
+        Text(
+            value,
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
-/** Shared soft-tint pill — the one anatomy under every v3 semantic chip. */
+/** Shared soft-tint pill — the one anatomy under every semantic chip. */
 @Composable
 private fun SoftTintChip(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(
@@ -981,13 +1703,13 @@ private fun SoftTintChip(text: String, color: Color, modifier: Modifier = Modifi
     }
 }
 
-/** Invoice-kind badge (v3): purchases read amber, sales read green — soft tints only. */
+/** Invoice-kind badge: purchases read amber, sales read green — soft tints only. */
 @Composable
 fun KindBadge(text: String, purchase: Boolean, modifier: Modifier = Modifier) {
     SoftTintChip(text, if (purchase) AccentAmber else AccentGreen, modifier)
 }
 
-/** Balance chip (v3): [MoneyChip]'s language in the v3 soft-tint anatomy. */
+/** Balance chip: [MoneyChip]'s language in the soft-tint anatomy. */
 @Composable
 fun BalanceChip(
     text: String,
@@ -1003,7 +1725,7 @@ fun BalanceChip(
     SoftTintChip(text, color, modifier)
 }
 
-/** Stock-state pill (v3): status word + quantity, tinted by [stockStatusOf]. */
+/** Stock-state pill: status word + quantity, tinted by [stockStatusOf]. */
 @Composable
 fun StockPill(quantity: Double, modifier: Modifier = Modifier, threshold: Double = 5.0) {
     val (label, color) = when (stockStatusOf(quantity, threshold)) {
@@ -1032,9 +1754,9 @@ fun StockPill(quantity: Double, modifier: Modifier = Modifier, threshold: Double
 }
 
 /**
- * The shared bottom-sheet wrapper (v3): 28dp top corners and a drag
- * handle, on the identity surface. Sheets put their PrimaryButton at the
- * bottom of [content].
+ * The shared bottom-sheet wrapper (v4): 32dp top corners and a SAND
+ * drag handle, on the identity paper surface. Sheets put their
+ * PrimaryButton at the bottom of [content].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1048,14 +1770,18 @@ fun AppSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+        },
         content = content
     )
 }
 
-/** Minimal empty state (v3): tonal disc + ONE line. Nothing else. */
+/** Minimal empty state (v4): sand disc + ONE line. Nothing else. */
 @Composable
 fun MinimalEmpty(icon: ImageVector, line: String, modifier: Modifier = Modifier) {
     Column(
@@ -1069,7 +1795,7 @@ fun MinimalEmpty(icon: ImageVector, line: String, modifier: Modifier = Modifier)
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(

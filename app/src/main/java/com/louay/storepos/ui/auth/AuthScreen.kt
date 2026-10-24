@@ -36,7 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,7 +47,6 @@ import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
@@ -132,10 +131,19 @@ fun AuthScreen(container: AppContainer) {
         }
     }
 
+    // v4 stage: the full-bleed CARAMEL gradient (amber → terracotta →
+    // deep earth), the Warm Artisan welcome; the card floats on it as paper.
+    val caramelGradient = Brush.verticalGradient(
+        listOf(
+            MaterialTheme.colorScheme.secondary,
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.inverseSurface
+        )
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(primaryGradient())
+            .background(caramelGradient)
     ) {
         Column(
             modifier = Modifier
@@ -145,14 +153,14 @@ fun AuthScreen(container: AppContainer) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(56.dp))
-            // Brand block (v3 blueprint): the logo disc on the full-bleed
-            // brand gradient — the shop's own logo once a profile exists,
-            // the app brand mark before that.
+            // Brand block (v4): the SAND logo disc on the caramel gradient —
+            // the shop's own logo once a profile exists, the app brand mark
+            // before that.
             Box(
                 modifier = Modifier
                     .size(88.dp)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
                 contentAlignment = Alignment.Center
             ) {
                 val logoPath = current?.logoPath.orEmpty()
@@ -174,13 +182,13 @@ fun AuthScreen(container: AppContainer) {
             Text(
                 "متجري POS",
                 style = MaterialTheme.typography.displayMedium,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
                 "محاسبة ومخزون متجرك — بلا إنترنت",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.85f)
             )
             Spacer(Modifier.height(28.dp))
 
@@ -305,7 +313,7 @@ fun AuthScreen(container: AppContainer) {
             Text(
                 "طُوِّر بواسطة لؤي خالد",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.75f)
+                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
             )
             Spacer(Modifier.height(Spacing.lg))
         }

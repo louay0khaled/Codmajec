@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,11 +33,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.data.session.AppTheme
-import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.PremiumCard
 
 /** Arabic name for each brand identity (picker + Settings). */
 fun AppTheme.displayName(): String = when (this) {
+    AppTheme.WARM_ARTISAN -> "دافئ حرفي"
     AppTheme.APPLE -> "آبل"
     AppTheme.WHATSAPP -> "واتساب"
     AppTheme.TELEGRAM -> "تيليجرام"
@@ -177,7 +180,32 @@ fun ThemePreviewMock(theme: AppTheme, modifier: Modifier = Modifier, compact: Bo
     }
 }
 
-/** One selectable theme card — used by the first-launch picker and Settings. */
+/** The identity's five preview dots, straight from its LIGHT palette record. */
+@Composable
+private fun PaletteDots(theme: AppTheme) {
+    val light = BrandIdentities.getValue(theme).light
+    val dots = listOf(
+        light.primary, light.secondary, light.background, light.surface, light.onSurface
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        dots.forEach { color ->
+            Box(
+                Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(color)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            )
+        }
+    }
+}
+
+/**
+ * One selectable identity card (v4) — used by the first-launch picker and
+ * Settings: a paper WarmCard carrying the live preview mock, the five
+ * palette dots and the Baloo name; WARM_ARTISAN wears the amber
+ * «الأساسية» chip; the selected card gets the 2dp terracotta ring + check.
+ */
 @Composable
 fun ThemeOptionCard(
     theme: AppTheme,
@@ -186,8 +214,17 @@ fun ThemeOptionCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
-    PremiumCard(modifier = modifier, onClick = onSelect) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val ring = if (selected) {
+        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(30.dp))
+    } else {
+        Modifier
+    }
+    WarmCard(
+        modifier = modifier.then(ring),
+        onClick = onSelect,
+        contentPadding = PaddingValues(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ThemePreviewMock(
                 theme = theme,
                 compact = compact,
@@ -196,12 +233,26 @@ fun ThemeOptionCard(
                     .height(if (compact) 118.dp else 168.dp)
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        theme.displayName(),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                Text(
+                    theme.displayName(),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                if (theme == AppTheme.WARM_ARTISAN) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "الأساسية",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                 }
                 if (selected) {
                     Icon(
@@ -212,8 +263,9 @@ fun ThemeOptionCard(
                     )
                 }
             }
+            PaletteDots(theme)
             if (!compact) {
-                GradientButton(
+                PrimaryButton(
                     text = if (selected) "الثيم الحالي" else "اختر هذا الثيم",
                     onClick = onSelect,
                     enabled = !selected,
@@ -225,11 +277,12 @@ fun ThemeOptionCard(
 }
 
 /**
- * First-launch identity picker (v1.7; EIGHT brand identities since v1.9):
- * shown ONCE after login when the owner has never chosen an identity
- * (fresh installs and upgraders alike). Previews only — no store data is
- * rendered here. «لاحقًا» keeps the current default (آبل) and never nags
- * again; the choice can be changed anytime in Settings.
+ * First-launch identity picker (v1.7; brand identities since v1.9, the
+ * Warm Artisan flagship added v4): shown ONCE after login when the owner
+ * has never chosen an identity (fresh installs and upgraders alike).
+ * Previews only — no store data is rendered here. «لاحقًا» keeps the
+ * current default (دافئ حرفي) and never nags again; the choice can be
+ * changed anytime in Settings. WARM_ARTISAN always lists FIRST.
  */
 @Composable
 fun ThemePickerScreen(
@@ -237,9 +290,13 @@ fun ThemePickerScreen(
     onPick: (AppTheme) -> Unit,
     onSkip: () -> Unit
 ) {
+    // WARM_ARTISAN first, the eight brand identities after it.
+    val orderedThemes = listOf(AppTheme.WARM_ARTISAN) +
+        AppTheme.entries.filter { it != AppTheme.WARM_ARTISAN }
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -259,7 +316,7 @@ fun ThemePickerScreen(
         ) {
             Text("لاحقًا")
         }
-        AppTheme.entries.forEach { theme ->
+        orderedThemes.forEach { theme ->
             ThemeOptionCard(
                 theme = theme,
                 selected = theme == currentTheme,

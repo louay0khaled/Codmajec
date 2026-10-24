@@ -5,7 +5,6 @@ import android.widget.Toast
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.LocalShipping
@@ -34,7 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,7 +59,12 @@ import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.LargeTitle
+import com.louay.storepos.ui.components.MoneyText
+import com.louay.storepos.ui.components.SearchPill
+import com.louay.storepos.ui.components.SegmentedGroup
+import com.louay.storepos.ui.components.StatTile
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,158 +153,12 @@ class InvoicesViewModel(
     suspend fun exportAll(): ExportedFile = exportRepository.exportAll()
 }
 
-// ---------------------------------------------------------------------------
-// Design v3 screen-local anatomy (quiet luxury): in-content large title,
-// pill search, connected-pill segmented group, tonal stat tiles. Composed
-// against MaterialTheme roles so the v3 type/color foundations flow in.
-// ---------------------------------------------------------------------------
-
-@Composable
-private fun V3LargeTitle(
-    title: String,
-    subtitle: String?,
-    trailing: @Composable () -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        trailing()
-    }
-}
-
-@Composable
-private fun V3SearchPill(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Filled.Search, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f),
-                decorationBox = { inner ->
-                    Box {
-                        if (value.isEmpty()) {
-                            Text(
-                                placeholder,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        inner()
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun V3SegmentedGroup(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            options.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh
-                        )
-                        .clickable { onSelect(index) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun V3StatTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                value,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-        }
-    }
-}
-
 /**
  * «الفواتير» — ONE register for both invoice kinds (dev.5, owner's
- * information architecture). Design v3 composition: large in-content
- * title, pill search, connected segmented group, per-segment summary
- * tiles, and rows built on a tonal kind-icon circle + display total +
- * balance chip.
+ * information architecture). Design v4 composition («دافئ حرفي»): large
+ * Baloo title, sand search pill, warm segmented group, per-segment
+ * summary tiles, and WarmCard rows built on a kind-icon squircle
+ * (بيع terracotta / شراء olive) + Baloo money totals + brick remaining.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -336,7 +190,7 @@ fun InvoicesScreen(
             Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            V3LargeTitle(
+            LargeTitle(
                 title = "الفواتير",
                 subtitle = "${Numbers.int(entries.size)} فاتورة"
             ) {
@@ -368,12 +222,12 @@ fun InvoicesScreen(
                     }
                 }
             }
-            V3SearchPill(
+            SearchPill(
                 value = query,
                 onValueChange = { viewModel.query.value = it },
                 placeholder = "ابحث برقم الفاتورة أو الاسم…"
             )
-            V3SegmentedGroup(
+            SegmentedGroup(
                 options = InvoiceKindFilter.entries.map { it.label },
                 selectedIndex = InvoiceKindFilter.entries.indexOf(filter),
                 onSelect = { viewModel.filter.value = InvoiceKindFilter.entries[it] }
@@ -382,17 +236,21 @@ fun InvoicesScreen(
             // in the direction(s) the segment shows.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (filter != InvoiceKindFilter.PURCHASES) {
-                    V3StatTile(
+                    StatTile(
                         label = "مستحق من الزبائن",
                         value = "${Numbers.money(salesOutstanding)} ل.س",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        tint = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Filled.ReceiptLong
                     )
                 }
                 if (filter != InvoiceKindFilter.SALES) {
-                    V3StatTile(
+                    StatTile(
                         label = "مستحق للمورّدين",
                         value = "${Numbers.money(supplierOwed)} ل.س",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        icon = Icons.Filled.LocalShipping
                     )
                 }
             }
@@ -438,7 +296,7 @@ fun InvoicesScreen(
     }
 }
 
-/** Tonal kind-icon circle: sale = primary tint, purchase = tertiary tint. */
+/** Kind-icon squircle (v4): sale = peach/terracotta, purchase = olive. */
 @Composable
 private fun KindCircle(isSale: Boolean) {
     val container = if (isSale) MaterialTheme.colorScheme.primaryContainer
@@ -448,7 +306,7 @@ private fun KindCircle(isSale: Boolean) {
     Box(
         modifier = Modifier
             .size(48.dp)
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(16.dp))
             .background(container),
         contentAlignment = Alignment.Center
     ) {
@@ -463,9 +321,8 @@ private fun KindCircle(isSale: Boolean) {
 
 @Composable
 private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: () -> Unit) {
-    PremiumCard(onClick = onClick) {
+    WarmCard(onClick = onClick) {
         Row(
-            Modifier.padding(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -473,8 +330,7 @@ private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: (
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     invoice.serial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleLarge
                 )
                 Text(
                     invoice.customerName,
@@ -491,17 +347,28 @@ private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: (
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    Numbers.money(invoice.total) + " ل.س",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
+                MoneyText(
+                    value = invoice.total,
+                    style = MaterialTheme.typography.titleLarge
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (invoice.isUsd) MoneyChip("بالدولار $")
                     if (remaining > 0.0) {
-                        MoneyChip("المتبقي: ${Numbers.money(remaining)}", debt = true)
+                        Text(
+                            "المتبقي: ${Numbers.money(remaining)} ل.س",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     } else {
-                        MoneyChip("مدفوعة", settled = true)
+                        Text(
+                            "مدفوعة",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
                     }
                 }
             }
@@ -511,9 +378,8 @@ private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: (
 
 @Composable
 private fun PurchaseInvoiceRow(purchase: PurchaseInvoiceEntity, onClick: () -> Unit) {
-    PremiumCard(onClick = onClick) {
+    WarmCard(onClick = onClick) {
         Row(
-            Modifier.padding(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -521,8 +387,7 @@ private fun PurchaseInvoiceRow(purchase: PurchaseInvoiceEntity, onClick: () -> U
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     purchase.serial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.titleLarge
                 )
                 Text(
                     purchase.supplierName,
@@ -539,17 +404,28 @@ private fun PurchaseInvoiceRow(purchase: PurchaseInvoiceEntity, onClick: () -> U
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    Numbers.money(purchase.total) + " ل.س",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
+                MoneyText(
+                    value = purchase.total,
+                    style = MaterialTheme.typography.titleLarge
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (purchase.isUsd) MoneyChip("بالدولار $")
                     if (purchase.remaining > 0.0) {
-                        MoneyChip("المتبقي للمورّد: ${Numbers.money(purchase.remaining)}", debt = true)
+                        Text(
+                            "المتبقي للمورّد: ${Numbers.money(purchase.remaining)} ل.س",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     } else {
-                        MoneyChip("مدفوعة", settled = true)
+                        Text(
+                            "مدفوعة",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
                     }
                 }
             }

@@ -56,13 +56,12 @@ import com.louay.storepos.data.repo.CustomerLedger
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.theme.AccentAmber
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.CancellationException
@@ -159,9 +158,10 @@ class CustomerDetailViewModel(
 }
 
 /**
- * Customer detail — design v3: inverse-surface hero balance card, ledger
- * stat tiles, one dominant payment action, and invoice/payment history
- * as timeline rows (tonal icon dot + entry). All figures come from the
+ * Customer detail — design v4 («دافئ حرفي»): DEEP TERRACOTTA hero balance
+ * card (inverseSurface, cream Baloo numbers, amber accents), ledger tiles
+ * as paper WarmCards, one dominant amber payment action, and invoice/
+ * payment history as paper timeline rows. All figures come from the
  * shared ledger state, unchanged from dev.6.
  */
 @Composable
@@ -222,7 +222,7 @@ fun CustomerDetailScreen(
                 // Inverse hero: identity + the ONE balance figure, display type.
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.inverseSurface
                 ) {
                     Column(Modifier.padding(20.dp)) {
@@ -237,16 +237,14 @@ fun CustomerDetailScreen(
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f)
-                                    ),
+                                    .background(MaterialTheme.colorScheme.inversePrimary),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     initials,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.inverseOnSurface
+                                    color = MaterialTheme.colorScheme.inverseSurface
                                 )
                             }
                             Spacer(Modifier.size(12.dp))
@@ -255,7 +253,8 @@ fun CustomerDetailScreen(
                                     customer.name,
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = MaterialTheme.colorScheme.inverseOnSurface,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = com.louay.storepos.ui.theme.BalooFamily
                                 )
                                 if (customer.phone.isNotBlank()) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -287,7 +286,7 @@ fun CustomerDetailScreen(
                             Text(
                                 Numbers.money(headerLedger.creditAmount) + " ل.س",
                                 style = MaterialTheme.typography.displaySmall,
-                                color = AccentAmber,
+                                color = MaterialTheme.colorScheme.inversePrimary,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         } else {
@@ -361,7 +360,7 @@ fun CustomerDetailScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SectionHeader("الإجراءات")
-                    GradientButton(
+                    PrimaryButton(
                         text = "تسديد دفعة",
                         icon = Icons.Filled.Payments,
                         onClick = { showPayDialog = true },
@@ -383,9 +382,8 @@ fun CustomerDetailScreen(
                 }
             } else {
                 items(state.invoices, key = { "inv_${it.id}" }, contentType = { "customer_invoice" }) { invoice ->
-                    PremiumCard(onClick = { onOpenInvoice(invoice.id) }) {
+                    WarmCard(onClick = { onOpenInvoice(invoice.id) }) {
                         Row(
-                            Modifier.padding(Spacing.md),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -421,9 +419,9 @@ fun CustomerDetailScreen(
                     SectionHeader("سجل الدفعات")
                 }
                 items(state.payments, key = { "pay_${it.id}" }, contentType = { "customer_payment" }) { payment ->
-                    PremiumCard {
+                    WarmCard {
                         Row(
-                            Modifier.padding(Spacing.md).fillMaxWidth(),
+                            Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -513,15 +511,11 @@ private fun TimelineDot(icon: ImageVector, supplier: Boolean = false) {
     }
 }
 
-/** One labelled figure of the customer's ledger tiles (tonal, v3). */
+/** One labelled figure of the customer's ledger tiles (paper WarmCard, v4). */
 @Composable
 private fun LedgerStatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(Modifier.padding(Spacing.md)) {
+    WarmCard(modifier = modifier) {
+        Column {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,

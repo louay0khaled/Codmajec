@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,9 +77,18 @@ import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.NewProductSpec
 import com.louay.storepos.data.repo.PurchaseLine
+import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
+import com.louay.storepos.ui.components.IconActionButton
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.SandButton
+import com.louay.storepos.ui.components.SearchPill
+import com.louay.storepos.ui.components.SectionHeader
+import com.louay.storepos.ui.components.SegmentedGroup
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
+import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
@@ -307,8 +317,8 @@ fun PurchaseCreateScreen(
             // ---------- Currency toggle (exists only with a saved quote) ----------
             if (rateQuote != null) {
                 val currencies = listOf(Currencies.SYP to "ل.س", Currencies.USD to "$ دولار")
-                BuySegmentedPills(
-                    labels = currencies.map { it.second },
+                SegmentedGroup(
+                    options = currencies.map { it.second },
                     selectedIndex = currencies.indexOfFirst { it.first == entryCurrency }.coerceAtLeast(0),
                     onSelect = { index ->
                         val code = currencies[index].first
@@ -362,10 +372,11 @@ fun PurchaseCreateScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BuySearchField(
-                    value = supplierQuery,
-                    onValueChange = { supplierQuery = it },
-                    placeholder = "ابحث عن مورّد مسجل…"
+                SearchPill(
+                    supplierQuery,
+                    { supplierQuery = it },
+                    placeholder = "ابحث عن مورّد مسجل…",
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (supplierResults.isNotEmpty()) {
                     Column {
@@ -425,29 +436,27 @@ fun PurchaseCreateScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                BuySearchField(
-                    value = productQuery,
-                    onValueChange = { productQuery = it },
+                SearchPill(
+                    productQuery,
+                    { productQuery = it },
                     placeholder = "ابحث عن منتج للإضافة…",
                     modifier = Modifier.weight(1f)
                 )
-                BuyScanButton(onClick = { showScanner = true })
+                IconActionButton(
+                    Icons.Filled.QrCodeScanner, "مسح باركود",
+                    { showScanner = true },
+                    Modifier, false
+                )
             }
             // dev.5 (owner's model): the purchase invoice is where products
             // are BORN — a product the shop has never carried is defined
             // right here and stocked in by this same invoice.
-            BuyTonalButton(
+            SandButton(
+                text = "منتج جديد",
                 onClick = { showNewProductDialog = true },
+                icon = Icons.Filled.Add,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    "منتج جديد",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            )
             if (productResults.isNotEmpty()) {
                 Column {
                     productResults.forEach { product ->
@@ -492,7 +501,6 @@ fun PurchaseCreateScreen(
                 lines.forEachIndexed { index, line ->
                     BuyLineCard(Modifier.fillMaxWidth()) {
                         Column(
-                            Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -571,8 +579,8 @@ fun PurchaseCreateScreen(
                 PaymentModes.PARTIAL to "جزئي",
                 PaymentModes.CREDIT to "آجل"
             )
-            BuySegmentedPills(
-                labels = modes.map { it.second },
+            SegmentedGroup(
+                options = modes.map { it.second },
                 selectedIndex = modes.indexOfFirst { it.first == paymentMode }.coerceAtLeast(0),
                 onSelect = { index -> paymentMode = modes[index].first; error = null },
                 modifier = Modifier.fillMaxWidth()
@@ -604,15 +612,17 @@ fun PurchaseCreateScreen(
             }
         }
 
-        // Sticky action zone: the live total + the one confirm action.
-        Column(
-            Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            error?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
-            BuyFloatingBar {
+        // Sticky action zone (v4): the error line above the attached
+        // deep-earth bar — the live total + the one amber confirm action.
+        error?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 10.dp)
+            )
+        }
+        ArtisanBottomBar(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         "إجمالي الشراء",
@@ -633,7 +643,7 @@ fun PurchaseCreateScreen(
                         )
                     }
                 }
-                BuyPrimaryButton(
+                PrimaryButton(
                     text = "تأكيد الشراء وترحيل المخزون",
                     icon = Icons.Filled.LocalShipping,
                     enabled = !busy && lines.isNotEmpty(),
@@ -704,7 +714,6 @@ fun PurchaseCreateScreen(
                     },
                     modifier = Modifier.weight(1.4f)
                 )
-            }
         }
     }
 
@@ -800,8 +809,8 @@ private fun NewProductDialog(
                     onValueChange = { name = it; error = null },
                     label = "اسم المنتج"
                 )
-                BuySegmentedPills(
-                    labels = Units.ALL,
+                SegmentedGroup(
+                    options = Units.ALL,
                     selectedIndex = Units.ALL.indexOf(unit).coerceAtLeast(0),
                     onSelect = { index -> unit = Units.ALL[index] },
                     modifier = Modifier.fillMaxWidth()
@@ -886,73 +895,46 @@ private fun NewProductDialog(
 }
 
 // ---------------------------------------------------------------------------
-// v3 screen-local primitives: grouped tonal sections, pill search, tonal
-// inputs, segmented pills and the sticky floating action bar.
+// v4 screen-local primitives («Warm Artisan»): grouped WarmCard sections
+// under the shared SectionHeader, purchase line cards (WarmCards), and
+// the F form field (label above, filled sand, 20dp radius — spec §6
+// form, kept local because the category dropdown anchor needs
+// readOnly/trailingIcon). Everything else composes from the shared v4
+// components (SegmentedGroup, SearchPill, SandButton, PrimaryButton,
+// ArtisanBottomBar, IconActionButton).
 // ---------------------------------------------------------------------------
 
-/** Small section caption in the v3 ramp (labels only, no descriptions). */
-@Composable
-private fun BuySectionTitle(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-    )
-}
-
-/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary. */
-@Composable
-private fun BuyTonalCard(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(
-            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        )
-    ) { content() }
-}
-
-/** Nested line card inside a section (slightly lifted tone). */
-@Composable
-private fun BuyLineCard(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(
-            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        )
-    ) { content() }
-}
-
-/** A titled form group: caption + tonal card with 18dp inner padding. */
+/** A titled form group: shared SectionHeader + WarmCard with 18dp inner padding. */
 @Composable
 private fun BuySection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BuySectionTitle(title)
-        BuyTonalCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(18.dp),
-                content = content
-            )
-        }
+        SectionHeader(title)
+        WarmCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(18.dp),
+            content = content
+        )
     }
 }
 
-/** Tonal filled input: surfaceContainerHigh fill, 16dp radius, no outline. */
+/** One purchase line's card inside the items section: a WarmCard. */
+@Composable
+private fun BuyLineCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    WarmCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        content = content
+    )
+}
+
+/**
+ * Form field, v4 form (spec §6): the label sits ABOVE the field in Baloo
+ * SemiBold brown; the field is filled sand (surfaceContainer) at 20dp
+ * radius with NO outline. Same call shape as the v3 local field.
+ */
 @Composable
 private fun BuyField(
     value: String,
@@ -963,197 +945,33 @@ private fun BuyField(
     readOnly: Boolean = false,
     trailingIcon: @Composable (() -> Unit)? = null
 ) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        modifier = modifier.fillMaxWidth(),
-        singleLine = true,
-        readOnly = readOnly,
-        trailingIcon = trailingIcon,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        shape = RoundedCornerShape(16.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            errorIndicatorColor = Color.Transparent,
-            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    Column(modifier = modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    )
-}
-
-/** Pill search field (52dp, tonal fill, transparent indicators). */
-@Composable
-private fun BuySearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier
-) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        singleLine = true,
-        modifier = modifier.height(52.dp),
-        shape = RoundedCornerShape(50),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent
-        )
-    )
-}
-
-/** 52dp tonal square button carrying the barcode-scan action. */
-@Composable
-private fun BuyScanButton(onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
+        Spacer(Modifier.height(6.dp))
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            readOnly = readOnly,
+            trailingIcon = trailingIcon,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = RoundedCornerShape(20.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                errorIndicatorColor = Color.Transparent,
+                errorContainerColor = MaterialTheme.colorScheme.surfaceContainer
             )
-            .animatedPress(interaction, pressedScale = 0.94f),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            Icons.Filled.QrCodeScanner,
-            contentDescription = "مسح باركود",
-            tint = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-/** Segmented pills: tonal track, the selected pill fills with primary. */
-@Composable
-private fun BuySegmentedPills(
-    labels: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        labels.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.primary
-                        else Color.Transparent
-                    )
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        onClick = { onSelect(index) }
-                    )
-                    .animatedPress(interaction, pressedScale = 0.95f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-/** The one dominant action: 52dp primary pill with the shared press spring. */
-@Composable
-private fun BuyPrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
-        interactionSource = interaction,
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onPrimary
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.padding(horizontal = 4.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
-}
-
-/** Tonal pill button for secondary form actions. */
-@Composable
-private fun BuyTonalButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        modifier = modifier.height(46.dp).animatedPress(interaction, pressedScale = 0.96f),
-        interactionSource = interaction,
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-        content = { content() }
-    )
-}
-
-/** Floating dark action bar (inverse surface) for the sticky action zone. */
-@Composable
-private fun BuyFloatingBar(content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(10.dp, RoundedCornerShape(28.dp))
-            .clip(RoundedCornerShape(28.dp))
-            .background(MaterialTheme.colorScheme.inverseSurface)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            content = { content() }
         )
     }
 }

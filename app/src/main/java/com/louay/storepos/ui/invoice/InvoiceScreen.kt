@@ -2,11 +2,13 @@ package com.louay.storepos.ui.invoice
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,11 +28,9 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,8 +62,9 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.BalanceChip
+import com.louay.storepos.ui.components.MoneyText
+import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.InvoicePdfGenerator
@@ -165,7 +168,7 @@ private fun V3ActionButton(
             modifier = Modifier
                 .size(54.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -183,13 +186,29 @@ private fun V3ActionButton(
     }
 }
 
+/** Dashed receipt divider (v4 receipt language): a warm hairline dash row. */
+@Composable
+private fun ReceiptDashedDivider() {
+    val color = MaterialTheme.colorScheme.outline
+    Canvas(Modifier.fillMaxWidth().height(1.dp)) {
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f)
+        )
+    }
+}
+
 /**
- * Sale invoice detail — design v3: ONE receipt card (surface, 24dp) on a
- * tonal page background: serial + status chip, party, lines, derived
- * totals with a display-type grand total, USD snapshot block when the
- * invoice was USD-issued; returns in their own card; actions as a row of
- * tonal icon buttons. Every figure and output flow is unchanged from
- * dev.6/dev.7 (derived display-paid + returns row included).
+ * Sale invoice detail — design v4 («دافئ حرفي»): ONE paper receipt
+ * WarmCard on the cream background: Baloo serial + status chip, party,
+ * lines, dashed dividers, derived totals with a Baloo grand total, USD
+ * snapshot block when the invoice was USD-issued; returns in their own
+ * paper card; actions as a row of sand-circle icon buttons. Every figure
+ * and output flow is unchanged from dev.6/dev.7 (derived display-paid +
+ * returns row included).
  */
 @Composable
 fun InvoiceScreen(
@@ -244,7 +263,7 @@ fun InvoiceScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Row(
             Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
@@ -291,13 +310,11 @@ fun InvoiceScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             // ===== Receipt card: header + lines + totals in ONE card =====
-            Surface(
+            WarmCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface
+                contentPadding = PaddingValues(20.dp)
             ) {
                 Column(
-                    Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     Row(
@@ -311,9 +328,9 @@ fun InvoiceScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (displayRemaining > 0.0) {
-                            MoneyChip("المتبقي: ${Numbers.money(displayRemaining)} ل.س", debt = true)
+                            BalanceChip("المتبقي: ${Numbers.money(displayRemaining)} ل.س", debt = true)
                         } else {
-                            MoneyChip("مدفوعة", settled = true)
+                            BalanceChip("مدفوعة", settled = true)
                         }
                     }
                     Text(
@@ -335,7 +352,7 @@ fun InvoiceScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReceiptDashedDivider()
                     invoiceData.items.forEach { item ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -350,7 +367,7 @@ fun InvoiceScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReceiptDashedDivider()
                     if (returnsTotalAll > 0.0) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -358,7 +375,11 @@ fun InvoiceScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("مرتجعات", style = MaterialTheme.typography.bodyMedium)
-                            MoneyChip(Numbers.money(returnsTotalAll) + " ل.س")
+                            MoneyText(
+                                value = returnsTotalAll,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                     Row(
@@ -367,7 +388,10 @@ fun InvoiceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
-                        MoneyChip(Numbers.money(displayPaid) + " ل.س")
+                        MoneyText(
+                            value = displayPaid,
+                            style = MaterialTheme.typography.titleMedium
+                        )
                     }
                     Row(
                         Modifier.fillMaxWidth(),
@@ -375,10 +399,11 @@ fun InvoiceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("المتبقي", style = MaterialTheme.typography.bodyMedium)
-                        MoneyChip(
-                            Numbers.money(displayRemaining) + " ل.س",
-                            debt = displayRemaining > 0,
-                            settled = displayRemaining <= 0
+                        MoneyText(
+                            value = displayRemaining,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (displayRemaining > 0) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.tertiary
                         )
                     }
                     // v1.2-dev.3 — currency block, USD-issued invoices ONLY:
@@ -416,7 +441,7 @@ fun InvoiceScreen(
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ReceiptDashedDivider()
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -427,10 +452,9 @@ fun InvoiceScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            Numbers.money(invoice.total) + " ل.س",
+                        MoneyText(
+                            value = invoice.total,
                             style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -440,8 +464,11 @@ fun InvoiceScreen(
             // Refunds recorded against this invoice + net amounts
             if (returns.isNotEmpty()) {
                 val returnsTotal = returns.sumOf { it.total }
-                PremiumCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                WarmCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(20.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         SectionHeader("المرتجعات")
                         returns.forEach { ret ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

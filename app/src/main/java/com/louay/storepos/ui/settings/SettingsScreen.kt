@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +90,10 @@ import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.SandButton
+import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.Spacing
@@ -116,10 +123,21 @@ private sealed interface RateFetchUiState {
 }
 
 // ---------------------------------------------------------------------------
-// Design v3 settings anatomy: small gray section captions, ONE grouped
-// tonal card per section, iOS-style 56dp rows (tinted rounded-square icon
-// + label + control). Labels and values only — no descriptions.
+// Design v4 settings anatomy («دافئ حرفي»): Baloo section captions, ONE
+// grouped paper WarmCard per section, 56dp rows (sand squircle icon +
+// Baloo SemiBold label + control). Labels and values only — no prose.
 // ---------------------------------------------------------------------------
+
+/** The F switch colors: sand track off / terracotta on, paper-cream thumbs. */
+@Composable
+private fun artisanSwitchColors() = SwitchDefaults.colors(
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedBorderColor = Color.Transparent,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    uncheckedThumbColor = MaterialTheme.colorScheme.surface,
+    uncheckedBorderColor = Color.Transparent
+)
 
 @Composable
 private fun V3SettingsSection(
@@ -129,15 +147,16 @@ private fun V3SettingsSection(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text(
             caption,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontFamily = BalooFamily,
+                fontWeight = FontWeight.SemiBold
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp)
         )
-        Surface(
+        WarmCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow
+            contentPadding = PaddingValues(0.dp)
         ) {
             Column(content = content)
         }
@@ -168,21 +187,24 @@ private fun V3SettingsRow(
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .size(40.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp)
             )
         }
         Spacer(Modifier.width(12.dp))
         Text(
             label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontFamily = BalooFamily,
+                fontWeight = FontWeight.SemiBold
+            ),
             modifier = Modifier.weight(1f)
         )
         trailing()
@@ -197,55 +219,30 @@ private fun V3SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     V3SettingsRow(icon = icon, label = label) {
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = artisanSwitchColors()
+        )
     }
 }
 
-/** In-card subhead for a block inside a grouped section card. */
+/** In-card subhead for a block inside a grouped section card (Baloo, v4). */
 @Composable
 private fun V3BlockTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.titleSmall.copy(fontFamily = BalooFamily),
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
-/** Secondary tonal pill button (v3). */
-@Composable
-private fun V3TonalButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
-            Spacer(Modifier.size(7.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
-}
-
 /**
- * Settings — design v3 composition: large in-content title, then ordered
- * sections (المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة،
- * سعر الصرف، حول التطبيق) as grouped tonal cards of 56dp rows. EVERY
+ * Settings — design v4 composition («دافئ حرفي»): large Baloo title,
+ * then the ordered sections (المحل، المظهر، الأمان، الأصوات، النسخ
+ * الاحتياطي، الطابعة، سعر الصرف، حول التطبيق) as grouped paper
+ * WarmCards of 56dp sand-squircle rows. EVERY
  * control from the dev.6 page survives with its exact behavior; the ONLY
  * long-gone removal remains the v1.5 cloud-share backup card (superseded
  * by the automatic folder backup) — manual file export/import stays, it
@@ -485,7 +482,7 @@ fun SettingsScreen(container: AppContainer) {
                     profileError?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
-                    GradientButton(
+                    PrimaryButton(
                         text = "حفظ",
                         onClick = {
                             when {
@@ -787,7 +784,21 @@ fun SettingsScreen(container: AppContainer) {
                                             container.settingsRepository.setSoundPack(index)
                                         }
                                     },
-                                    label = { Text(label) }
+                                    label = { Text(label) },
+                                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        labelColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = soundPack == index,
+                                        borderColor = Color.Transparent,
+                                        selectedBorderColor = Color.Transparent,
+                                        borderWidth = 0.dp,
+                                        selectedBorderWidth = 0.dp
+                                    )
                                 )
                             }
                         }
@@ -864,7 +875,7 @@ fun SettingsScreen(container: AppContainer) {
                 ) {
                     V3BlockTitle("نسخة يدوية")
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        V3TonalButton(
+                        SandButton(
                             text = "تصدير نسخة",
                             icon = Icons.Filled.Backup,
                             modifier = Modifier.weight(1f),
@@ -881,7 +892,7 @@ fun SettingsScreen(container: AppContainer) {
                                 }
                             }
                         )
-                        V3TonalButton(
+                        SandButton(
                             text = "استيراد نسخة",
                             icon = Icons.Filled.Restore,
                             modifier = Modifier.weight(1f),
@@ -906,7 +917,7 @@ fun SettingsScreen(container: AppContainer) {
                             CircularProgressIndicator()
                         }
                     } else {
-                        GradientButton(
+                        PrimaryButton(
                             text = "إنشاء ملف إكسل شامل لكل الأقسام",
                             icon = Icons.Filled.FileDownload,
                             onClick = {
@@ -1071,7 +1082,7 @@ fun SettingsScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val fetching = rateFetchState is RateFetchUiState.Loading
-                    GradientButton(
+                    PrimaryButton(
                         text = if (fetching) "جارٍ الجلب…" else "جلب السعر الآن",
                         onClick = {
                             rateFetchState = RateFetchUiState.Loading
@@ -1159,13 +1170,13 @@ fun SettingsScreen(container: AppContainer) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.Info, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1345,12 +1356,22 @@ fun SettingsScreen(container: AppContainer) {
  */
 @Composable
 private fun RateQuoteLines(quote: RateQuote, title: String, source: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Bold
-        )
+    // The quote rides a PEACH card (v4): the rate is a money figure, it
+    // gets the money surface.
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer
+    ) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = BalooFamily),
+                fontWeight = FontWeight.Bold
+            )
         Text(
             "بالليرة القديمة — شراء: ${Numbers.money(quote.buyOld)} / مبيع: ${Numbers.money(quote.sellOld)}",
             style = MaterialTheme.typography.bodyMedium
@@ -1367,9 +1388,10 @@ private fun RateQuoteLines(quote: RateQuote, title: String, source: String? = nu
             } else {
                 "آخر جلب: ${Numbers.formatDateTime(quote.fetchedAt)} — $source"
             },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
