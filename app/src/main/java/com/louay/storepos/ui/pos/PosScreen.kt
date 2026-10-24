@@ -1255,9 +1255,9 @@ private fun PosTile(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MoneyText(
-                text = "${Numbers.money(tilePrice)} ل.س",
-                size = 19.sp,
+            Text(
+                "${Numbers.money(tilePrice)} ل.س",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
                 modifier = Modifier.weight(1f)
             )
             if (!inCart) {

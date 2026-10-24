@@ -585,9 +585,9 @@ private fun ProductGridCard(
             val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
                 product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
             )
-            MoneyText(
-                text = "بيع ${Numbers.money(effectiveSell)} ل.س",
-                size = 17.sp
+            Text(
+                "بيع ${Numbers.money(effectiveSell)} ل.س",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp)
             )
             Text(
                 "شراء ${Numbers.money(product.purchasePrice)} ل.س",
@@ -669,9 +669,9 @@ private fun ProductListRow(
                 val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
                     product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
                 )
-                MoneyText(
-                    text = Numbers.money(effectiveSell) + " ل.س",
-                    size = 17.sp
+                Text(
+                    Numbers.money(effectiveSell) + " ل.س",
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp)
                 )
                 Text(
                     "شراء ${Numbers.money(product.purchasePrice)}",
