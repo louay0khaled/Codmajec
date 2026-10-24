@@ -306,7 +306,7 @@ private fun MainShell(container: AppContainer) {
                 // v3: a solid tonal sheet (no glass) with the v3 card radius
                 // on its free edge.
                 drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
+                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                 // Brand block (v3): the drawer's deliberately dark element —

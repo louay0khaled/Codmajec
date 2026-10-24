@@ -238,7 +238,7 @@ fun CustomerDetailScreen(
                                     .size(52.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        MaterialTheme.colorScheme.onInverseSurface.copy(alpha = 0.14f)
+                                        MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f)
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
