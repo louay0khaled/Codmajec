@@ -1,5 +1,6 @@
 package com.louay.storepos.util
 
+import java.math.RoundingMode
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -16,6 +17,9 @@ object Numbers {
         NumberFormat.getNumberInstance(Locale.US).apply {
             minimumFractionDigits = 2
             maximumFractionDigits = 2
+            // HALF_UP (dev.7 audit): NumberFormat's default HALF_EVEN
+            // disagreed with Tafqeet's rounding on exact .005 figures.
+            roundingMode = RoundingMode.HALF_UP
         }.format(value)
 
     /** Quantities: grouping, up to 3 decimals, trailing zeros trimmed (2.5 كيلو، 10 علبة). DISPLAY ONLY. */
@@ -35,6 +39,21 @@ object Numbers {
             isGroupingUsed = false
             minimumFractionDigits = 0
             maximumFractionDigits = 3
+        }.format(value)
+
+    /**
+     * Like [editable] but keeps FOUR fraction digits — the USD purchase-cost
+     * prefill (dev.7 audit): a SYP cost ÷ buy rate prefilled at cent
+     * precision (roundUsd) lost up to ~70 SYP per unit when re-accepted
+     * (100,000 @ 14,150 = $7.0671…, not $7.07); at 4 decimals the round-trip
+     * error is under 1 SYP.
+     */
+    fun editableUsd(value: Double): String =
+        NumberFormat.getNumberInstance(Locale.US).apply {
+            isGroupingUsed = false
+            minimumFractionDigits = 0
+            maximumFractionDigits = 4
+            roundingMode = RoundingMode.HALF_UP
         }.format(value)
 
     fun int(value: Int): String = NumberFormat.getNumberInstance(Locale.US).apply {

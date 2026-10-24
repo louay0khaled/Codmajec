@@ -1,13 +1,14 @@
 package com.louay.storepos.ui.navigation
 
 import android.content.Intent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Dashboard
@@ -36,8 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,16 +75,12 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.ui.graphics.graphicsLayer
 import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.LocalSoundEffects
 import com.louay.storepos.ui.components.LogoImage
-import com.louay.storepos.ui.components.primaryGradient
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
@@ -100,7 +98,6 @@ import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.theme.GlassBackdrop
 import com.louay.storepos.ui.theme.LocalHazeState
 import com.louay.storepos.ui.theme.ThemePickerScreen
-import com.louay.storepos.ui.theme.glassSurface
 import com.louay.storepos.util.CrashTrap
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
@@ -143,6 +140,15 @@ private val SECTIONS = listOf(
 )
 
 private val SECTION_ROUTES = SECTIONS.map { it.route }.toSet()
+
+/** Drawer grouping (v3 blueprint): destinations read as three quiet groups. */
+private data class SectionGroup(val title: String, val routes: List<String>)
+
+private val SECTION_GROUPS = listOf(
+    SectionGroup("البيع", listOf(Routes.POS, Routes.INVOICES)),
+    SectionGroup("المحل", listOf(Routes.INVENTORY, Routes.CUSTOMERS, Routes.DASHBOARD)),
+    SectionGroup("أدوات", listOf(Routes.CALCULATOR, Routes.SETTINGS))
+)
 
 /**
  * Session gate: loading → fake auth → one-time identity picker (v1.7) → main app.
@@ -248,10 +254,10 @@ private fun MainShell(container: AppContainer) {
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
 
-    // Glass chrome (universal since v1.9): the scaffold lets the AppRoot
-    // identity backdrop show through and the top bar / drawer frost
-    // themselves against it, in every identity.
-    val glass = true
+    // v3 shell: solid TONAL chrome — the scaffold and top bar sit on the
+    // identity background and the drawer is a tonal sheet with an inverse
+    // brand block. (The AppRoot backdrop survives for the theme picker,
+    // which has no scaffold of its own.)
 
     // Feed the crash trap: the current route pattern is the single most useful
     // clue in a report (e.g. it names the screen that was open when things died).
@@ -297,103 +303,92 @@ private fun MainShell(container: AppContainer) {
                 // Material3 names this `drawerContainerColor` (NOT `containerColor`
                 // like Scaffold/TopAppBar) — the wrong name failed overload
                 // resolution for the whole call in v1.7's first CI runs.
-                drawerContainerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface,
-                modifier = if (glass) {
-                    Modifier.glassSurface(RoundedCornerShape(16.dp))
-                } else {
-                    Modifier
-                }
+                // v3: a solid tonal sheet (no glass) with the v3 card radius
+                // on its free edge.
+                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
             ) {
-                // Identity header: gradient band, the OWNER'S LOGO when one
-                // is set (v1.9 — his brand leads his drawer; the app brand
-                // mark is only the no-logo fallback) + store name + phone.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Brand block (v3): the drawer's deliberately dark element —
+                // an inverse-surface band carrying the OWNER'S LOGO in a white
+                // disc (v1.9: his brand leads his drawer; the app brand mark
+                // is only the no-logo fallback) + store name + phone.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(primaryGradient())
+                        .background(MaterialTheme.colorScheme.inverseSurface)
                 ) {
                     Row(
-                        Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                        Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val logoPath = session?.logoPath.orEmpty()
-                        if (logoPath.isNotBlank()) {
-                            LogoImage(
-                                path = logoPath,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                        } else {
-                            BrandMark(Modifier.size(34.dp), tint = Color.White)
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val logoPath = session?.logoPath.orEmpty()
+                            if (logoPath.isNotBlank()) {
+                                LogoImage(
+                                    path = logoPath,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                )
+                            } else {
+                                BrandMark(
+                                    Modifier.size(30.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
-                        Spacer(Modifier.size(12.dp))
+                        Spacer(Modifier.size(14.dp))
                         Column {
                             Text(
                                 session?.storeName?.ifBlank { "متجري" } ?: "متجري",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                             if (!session?.ownerPhone.isNullOrBlank()) {
                                 Text(
                                     session?.ownerPhone ?: "",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.inverseOnSurface
+                                        .copy(alpha = 0.7f)
                                 )
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 val sounds = LocalSoundEffects.current
-                SECTIONS.forEach { item ->
-                    val selected = currentRoute == item.route
-                    // v1.10: the selected chip springs to full size (state
-                    // transition), and navigation taps play the CLICK sound.
-                    val chipScale by animateFloatAsState(
-                        targetValue = if (selected) 1f else 0.9f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "drawerChip"
+                SECTION_GROUPS.forEach { group ->
+                    Text(
+                        group.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp)
                     )
-                    NavigationDrawerItem(
-                        icon = {
-                            // Icon chip: filled primary when selected, soft container otherwise.
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.primaryContainer
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    item.icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(19.dp)
-                                        .graphicsLayer { scaleX = chipScale; scaleY = chipScale },
-                                    tint = if (selected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                    group.routes.forEach { route ->
+                        val item = SECTIONS.first { it.route == route }
+                        DrawerRow(
+                            item = item,
+                            selected = currentRoute == item.route,
+                            onClick = {
+                                sounds(com.louay.storepos.util.SoundEvent.CLICK)
+                                scope.launch { drawerState.close() }
+                                navController.navigateToSection(item.route)
                             }
-                        },
-                        label = { Text(item.label) },
-                        selected = selected,
-                        onClick = {
-                            sounds(com.louay.storepos.util.SoundEvent.CLICK)
-                            scope.launch { drawerState.close() }
-                            navController.navigateToSection(item.route)
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
                 }
-                Spacer(Modifier.weight(1f))
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp)) {
                     Text(
                         "متجري POS — الإصدار $appVersion",
                         style = MaterialTheme.typography.labelMedium,
@@ -405,20 +400,16 @@ private fun MainShell(container: AppContainer) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                }
             }
         }
     ) {
         Scaffold(
-            containerColor = if (glass) Color.Transparent else MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 if (onSection && section != null) {
                     TopAppBar(
                         title = { Text(section.label) },
-                        modifier = if (glass) {
-                            Modifier.glassSurface(RoundedCornerShape(0.dp))
-                        } else {
-                            Modifier
-                        },
                         navigationIcon = {
                             AnimatedIconButton(onClick = { scope.launch { drawerState.open() } }) {
                                 Icon(Icons.Filled.Menu, contentDescription = "القائمة")
@@ -434,8 +425,7 @@ private fun MainShell(container: AppContainer) {
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = if (glass) Color.Transparent
-                            else MaterialTheme.colorScheme.surface,
+                            containerColor = MaterialTheme.colorScheme.background,
                             titleContentColor = MaterialTheme.colorScheme.onSurface,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
                             actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -446,6 +436,48 @@ private fun MainShell(container: AppContainer) {
         ) { padding ->
             AppNavHost(container, navController, Modifier.padding(padding))
         }
+    }
+}
+
+/**
+ * One drawer destination (v3): a 52dp row whose selected state is the
+ * Expressive primary-container PILL; 24dp icon, spring press, no ripple
+ * wash (the pill + press carry the feedback, with the CLICK sound fired
+ * by the caller).
+ */
+@Composable
+private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(CircleShape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else Color.Transparent
+            )
+            .animatedPress(interaction, pressedScale = 0.98f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            item.icon,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.size(14.dp))
+        Text(
+            item.label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
@@ -464,21 +496,31 @@ private fun AppNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier
 ) {
+    // v3 transitions (design spec): fade + a subtle ~24dp horizontal
+    // slide, 280ms. The owner's motion master switch degrades every spec
+    // to instant — no slide, no fade duration.
+    val animationsOn = LocalAnimationsEnabled.current
     NavHost(
         navController = navController,
         startDestination = Routes.POS,
         modifier = modifier,
-        // Apple-grade motion (v1.7): fade + a slight rise, 280ms ease-out,
-        // replacing the v1.6 plain 90ms fades. Exit stays a calm short fade.
         enterTransition = {
-            fadeIn(tween(280, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 14 }
+            if (animationsOn) {
+                fadeIn(tween(280)) +
+                    slideInHorizontally(tween(280)) { (it * 0.07f).toInt() }
+            } else {
+                fadeIn(tween(0))
+            }
         },
-        exitTransition = { fadeOut(tween(180)) },
-        popEnterTransition = { fadeIn(tween(280, easing = FastOutSlowInEasing)) },
+        exitTransition = { fadeOut(tween(if (animationsOn) 200 else 0)) },
+        popEnterTransition = { fadeIn(tween(if (animationsOn) 280 else 0)) },
         popExitTransition = {
-            fadeOut(tween(220)) +
-                slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it / 14 }
+            if (animationsOn) {
+                fadeOut(tween(220)) +
+                    slideOutHorizontally(tween(280)) { (it * 0.07f).toInt() }
+            } else {
+                fadeOut(tween(0))
+            }
         }
     ) {
         composable(Routes.POS) {

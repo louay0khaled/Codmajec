@@ -14,11 +14,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,25 +29,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,9 +88,7 @@ import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
-import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.theme.ThemeOptionCard
@@ -103,16 +115,141 @@ private sealed interface RateFetchUiState {
     data class Failure(val reason: String) : RateFetchUiState
 }
 
+// ---------------------------------------------------------------------------
+// Design v3 settings anatomy: small gray section captions, ONE grouped
+// tonal card per section, iOS-style 56dp rows (tinted rounded-square icon
+// + label + control). Labels and values only — no descriptions.
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun V3SettingsSection(
+    caption: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(
+            caption,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+private fun V3SettingsDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        modifier = Modifier.padding(horizontal = Spacing.md)
+    )
+}
+
+@Composable
+private fun V3SettingsRow(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = Spacing.md, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f)
+        )
+        trailing()
+    }
+}
+
+@Composable
+private fun V3SettingsSwitchRow(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    V3SettingsRow(icon = icon, label = label) {
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** In-card subhead for a block inside a grouped section card. */
+@Composable
+private fun V3BlockTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+/** Secondary tonal pill button (v3). */
+@Composable
+private fun V3TonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.size(7.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
 /**
- * Settings, reorganized (commercial v1.1.1, owner: the page was «عشوائية
- * جدًا وغير منتظمة»). The screen is now calm, ordered sections —
- * المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة، سعر الصرف
- * (بطاقة اختبار جلب الدولار، أُضيفت في v1.2 Phase-0)، حول التطبيق —
- * each introduced by a [SectionHeader] and built from the same
- * PremiumCards as before. EVERY control from the old flat page survives
- * in its new home; the ONLY removal is the v1.5 cloud-share backup card
- * (Telegram/Drive share-sheet), superseded by the automatic folder backup
- * — manual file export/import stays, it is the restore path.
+ * Settings — design v3 composition: large in-content title, then ordered
+ * sections (المحل، المظهر، الأمان، الأصوات، النسخ الاحتياطي، الطابعة،
+ * سعر الصرف، حول التطبيق) as grouped tonal cards of 56dp rows. EVERY
+ * control from the dev.6 page survives with its exact behavior; the ONLY
+ * long-gone removal remains the v1.5 cloud-share backup card (superseded
+ * by the automatic folder backup) — manual file export/import stays, it
+ * is the restore path.
  */
 @Composable
 fun SettingsScreen(container: AppContainer) {
@@ -315,21 +452,23 @@ fun SettingsScreen(container: AppContainer) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 20.dp, vertical = Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
-            // ================= ١) المحل =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("المحل")
-            }
+            Text(
+                "الإعدادات",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
 
-            // ---- بيانات المحل ----
-            PremiumCard(Modifier.fillMaxWidth()) {
+            // ================= ١) المحل =================
+            V3SettingsSection("المحل") {
+                // ---- بيانات المحل ----
                 Column(
-                    Modifier.padding(20.dp),
+                    Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("بيانات المحل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    V3BlockTitle("بيانات المحل")
                     PremiumTextField(
                         value = storeName,
                         onValueChange = { storeName = it; profileError = null },
@@ -363,25 +502,25 @@ fun SettingsScreen(container: AppContainer) {
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
 
-            // ---- شعار المحل (v1.9) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
+                V3SettingsDivider()
+
+                // ---- شعار المحل (v1.9) ----
                 Column(
-                    Modifier.padding(20.dp),
+                    Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("شعار المحل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    V3BlockTitle("شعار المحل")
                     val logoPath = current?.logoPath.orEmpty()
                     if (logoPath.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             LogoImage(
                                 path = logoPath,
                                 modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(16.dp))
                             )
-                            Spacer(Modifier.padding(horizontal = Spacing.sm))
+                            Spacer(Modifier.width(Spacing.sm))
                             Column {
                                 TextButton(
                                     enabled = !logoBusy,
@@ -413,50 +552,44 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
-            }
 
-            // ---- اختصار الشاشة الرئيسية (v1.9.2) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
+                V3SettingsDivider()
+
+                // ---- اختصار الشاشة الرئيسية (v1.9.2) ----
                 Column(
-                    Modifier.padding(20.dp),
+                    Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        "اختصار باسم محلك على الشاشة الرئيسية",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    V3BlockTitle("اختصار باسم محلك على الشاشة الرئيسية")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val logoPath = current?.logoPath.orEmpty()
                         if (logoPath.isNotBlank()) {
                             LogoImage(
                                 path = logoPath,
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(androidx.compose.ui.graphics.Color(0xFF0C0C0F)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 BrandMark(
-                                    modifier = Modifier.size(34.dp),
+                                    modifier = Modifier.size(32.dp),
                                     tint = androidx.compose.ui.graphics.Color(0xFFD4AF37)
                                 )
                             }
                         }
-                        Spacer(Modifier.padding(horizontal = Spacing.sm))
-                        Column {
-                            Text(
-                                current?.storeName?.takeIf { it.isNotBlank() } ?: "متجري POS",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Spacer(Modifier.width(Spacing.sm))
+                        Text(
+                            current?.storeName?.takeIf { it.isNotBlank() } ?: "متجري POS",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     if (ShopShortcut.isSupported(context)) {
                         GradientButton(
@@ -476,34 +609,24 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٢) المظهر =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("المظهر")
-            }
-
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // الهوية البصرية الحالية + تغييرها (قائمة الثيمات مطوية
-                    // افتراضيًا — هدوء الصفحة أولًا، والتفاصيل عند الطلب).
-                    Text("الهوية البصرية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "الثيم الحالي: ${appTheme.displayName()}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        TextButton(onClick = { themesExpanded = !themesExpanded }) {
-                            Text(if (themesExpanded) "إغلاق القائمة" else "تغيير الثيم")
-                        }
+            V3SettingsSection("المظهر") {
+                // الهوية البصرية الحالية + تغييرها (قائمة الثيمات مطوية
+                // افتراضيًا — هدوء الصفحة أولًا، والتفاصيل عند الطلب).
+                V3SettingsRow(icon = Icons.Filled.Palette, label = "الهوية البصرية") {
+                    Text(
+                        appTheme.displayName(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { themesExpanded = !themesExpanded }) {
+                        Text(if (themesExpanded) "إغلاق" else "تغيير")
                     }
-                    if (themesExpanded) {
+                }
+                if (themesExpanded) {
+                    Column(
+                        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         AppTheme.entries.forEach { theme ->
                             ThemeOptionCard(
                                 theme = theme,
@@ -517,11 +640,16 @@ fun SettingsScreen(container: AppContainer) {
                             )
                         }
                     }
+                }
 
-                    HorizontalDivider()
+                V3SettingsDivider()
 
-                    // وضع العرض (فاتح / داكن / حسب النظام).
-                    Text("وضع العرض", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                // وضع العرض (فاتح / داكن / حسب النظام).
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    V3BlockTitle("وضع العرض")
                     ThemeMode.entries.forEach { mode ->
                         val label = when (mode) {
                             ThemeMode.LIGHT -> "فاتح"
@@ -531,10 +659,12 @@ fun SettingsScreen(container: AppContainer) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable {
                                     scope.launch { container.settingsRepository.setThemeMode(mode) }
                                 }
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
@@ -546,78 +676,58 @@ fun SettingsScreen(container: AppContainer) {
                             Text(label, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
-
-                    HorizontalDivider()
-
-                    // مفتاح الحركات الرئيسي (كان في بطاقة الأصوات قبل إعادة
-                    // التنظيم — مكانه الطبيعي هنا، مع المظهر).
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("حركات الأيقونات والأزرار", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Switch(
-                            checked = animationsEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
-                            }
-                        )
-                    }
                 }
+
+                V3SettingsDivider()
+
+                // مفتاح الحركات الرئيسي (مع المظهر).
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.Animation,
+                    label = "حركات الأيقونات والأزرار",
+                    checked = animationsEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
+                    }
+                )
             }
 
             // ================= ٣) الأمان =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("الأمان")
-            }
-
-            // ---- الأمان (v1.9: مفتاح رئيسي + بصمة؛ v1.9.2: القفل عند الإغلاق فقط) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
+            V3SettingsSection("الأمان") {
+                // ---- الأمان (v1.9: مفتاح رئيسي + بصمة؛ v1.9.2: القفل عند الإغلاق فقط) ----
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.Lock,
+                    label = "قفل التطبيق",
+                    checked = securityEnabled,
+                    onCheckedChange = { wantOn ->
+                        if (wantOn && current?.pin.isNullOrEmpty()) {
+                            // Security needs a PIN first: route through
+                            // the create-PIN flow, then switch on.
+                            enableSecurityAfterPinSet = true
+                            pinAction = PinAction.SET
+                        } else {
+                            scope.launch {
+                                container.settingsRepository.setSecurityEnabled(wantOn)
+                            }
+                        }
+                    }
+                )
+                if (securityEnabled && BiometricAuth.canAuthenticate(context)) {
+                    V3SettingsSwitchRow(
+                        icon = Icons.Filled.Fingerprint,
+                        label = "الدخول بالبصمة",
+                        checked = biometricEnabled,
+                        onCheckedChange = { wantBio ->
+                            scope.launch {
+                                container.settingsRepository.setBiometricEnabled(wantBio)
+                            }
+                        }
+                    )
+                }
+                V3SettingsDivider()
                 Column(
-                    Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text("قفل التطبيق والرقم السري", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("قفل التطبيق", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Switch(
-                            checked = securityEnabled,
-                            onCheckedChange = { wantOn ->
-                                if (wantOn && current?.pin.isNullOrEmpty()) {
-                                    // Security needs a PIN first: route through
-                                    // the create-PIN flow, then switch on.
-                                    enableSecurityAfterPinSet = true
-                                    pinAction = PinAction.SET
-                                } else {
-                                    scope.launch {
-                                        container.settingsRepository.setSecurityEnabled(wantOn)
-                                    }
-                                }
-                            }
-                        )
-                    }
-                    if (securityEnabled && BiometricAuth.canAuthenticate(context)) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("الدخول بالبصمة", style = MaterialTheme.typography.bodyLarge)
-                            }
-                            Switch(
-                                checked = biometricEnabled,
-                                onCheckedChange = { wantBio ->
-                                    scope.launch {
-                                        container.settingsRepository.setBiometricEnabled(wantBio)
-                                    }
-                                }
-                            )
-                        }
-                    }
                     if (current?.pin.isNullOrEmpty()) {
                         Text(
                             "لا يوجد رقم سري",
@@ -626,7 +736,7 @@ fun SettingsScreen(container: AppContainer) {
                         )
                         TextButton(onClick = { pinAction = PinAction.SET }) {
                             Icon(Icons.Filled.Lock, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = Spacing.xs))
+                            Spacer(Modifier.width(Spacing.xs))
                             Text("تعيين رقم سري")
                         }
                     } else {
@@ -639,7 +749,7 @@ fun SettingsScreen(container: AppContainer) {
                         Row {
                             TextButton(onClick = { pinAction = PinAction.CHANGE }) {
                                 Icon(Icons.Filled.Lock, contentDescription = null)
-                                Spacer(Modifier.padding(horizontal = Spacing.xs))
+                                Spacer(Modifier.width(Spacing.xs))
                                 Text("تغيير الرقم السري")
                             }
                             TextButton(onClick = { pinAction = PinAction.REMOVE }) {
@@ -651,28 +761,23 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٤) الأصوات =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("الأصوات")
-            }
-
-            // ---- الأصوات (v1.10) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    Text("أصوات العمليات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("تشغيل الأصوات", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = soundEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.settingsRepository.setSoundEnabled(enabled) }
-                            }
-                        )
+            V3SettingsSection("الأصوات") {
+                // ---- الأصوات (v1.10) ----
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.VolumeUp,
+                    label = "تشغيل الأصوات",
+                    checked = soundEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.settingsRepository.setSoundEnabled(enabled) }
                     }
-                    if (soundEnabled) {
-                        Text("حزمة الأصوات", style = MaterialTheme.typography.bodyLarge)
+                )
+                if (soundEnabled) {
+                    V3SettingsDivider()
+                    Column(
+                        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        V3BlockTitle("حزمة الأصوات")
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             com.louay.storepos.util.SoundManager.PACK_LABELS.forEachIndexed { index, label ->
                                 FilterChip(
@@ -697,52 +802,33 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٥) النسخ الاحتياطي =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("النسخ الاحتياطي")
-            }
-
-            // ---- النسخ الاحتياطي التلقائي (v1.10) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    Text(
-                        "النسخ الاحتياطي التلقائي",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("التشغيل التلقائي", style = MaterialTheme.typography.bodyLarge)
+            V3SettingsSection("النسخ الاحتياطي") {
+                // ---- النسخ الاحتياطي التلقائي (v1.10) ----
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.Backup,
+                    label = "التشغيل التلقائي",
+                    checked = autoBackupEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            container.settingsRepository.setAutoBackupEnabled(enabled)
                         }
-                        Switch(
-                            checked = autoBackupEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch {
-                                    container.settingsRepository.setAutoBackupEnabled(enabled)
-                                }
-                                if (enabled) container.dataChangeBus.ping()
-                            }
-                        )
+                        if (enabled) container.dataChangeBus.ping()
                     }
+                )
+                V3SettingsRow(icon = Icons.Filled.FolderOpen, label = "مجلد النسخ") {
                     Text(
-                        if (autoBackupFolderName.isBlank()) {
-                            "المجلد الخارجي: لم يُختر بعد"
-                        } else {
-                            "المجلد الخارجي: $autoBackupFolderName"
-                        },
+                        if (autoBackupFolderName.isBlank()) "لم يُختر بعد" else autoBackupFolderName,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextButton(onClick = { folderPickerLauncher.launch(null) }) {
-                        Icon(Icons.Filled.Backup, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = Spacing.xs))
-                        Text(if (autoBackupFolderName.isBlank()) "اختيار مجلد النسخ" else "تغيير المجلد")
+                        Text(if (autoBackupFolderName.isBlank()) "اختيار" else "تغيير")
                     }
+                }
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                ) {
                     when {
                         lastAutoBackupAt <= 0L -> Text(
                             "آخر نسخة تلقائية: لم تُكتب بعد",
@@ -768,48 +854,50 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
-            }
 
-            // ---- النسخ الاحتياطي اليدوي (تصدير / استيراد) ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("نسخة يدوية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(onClick = {
-                            scope.launch {
-                                runCatching { container.backupRepository.exportToDownloads() }
-                                    .onSuccess { location ->
-                                        container.soundManager.play(
-                                            com.louay.storepos.util.SoundEvent.BACKUP_DONE
-                                        )
-                                        snackbar.showSnackbar("تم حفظ النسخة الاحتياطية في $location")
-                                    }
-                                    .onFailure { snackbar.showSnackbar("فشل التصدير: ${it.message}") }
-                            }
-                        }) {
-                            Icon(Icons.Filled.Backup, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = Spacing.xs))
-                            Text("تصدير نسخة احتياطية")
-                        }
-                        TextButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) {
-                            Icon(Icons.Filled.Restore, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = Spacing.xs))
-                            Text("استيراد نسخة")
-                        }
-                    }
-                }
-            }
+                V3SettingsDivider()
 
-            // ---- التصدير الشامل ----
-            PremiumCard(Modifier.fillMaxWidth()) {
+                // ---- النسخ الاحتياطي اليدوي (تصدير / استيراد) ----
                 Column(
-                    Modifier.padding(20.dp),
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("التصدير الشامل", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    V3BlockTitle("نسخة يدوية")
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        V3TonalButton(
+                            text = "تصدير نسخة",
+                            icon = Icons.Filled.Backup,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                scope.launch {
+                                    runCatching { container.backupRepository.exportToDownloads() }
+                                        .onSuccess { location ->
+                                            container.soundManager.play(
+                                                com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                            )
+                                            snackbar.showSnackbar("تم حفظ النسخة الاحتياطية في $location")
+                                        }
+                                        .onFailure { snackbar.showSnackbar("فشل التصدير: ${it.message}") }
+                                }
+                            }
+                        )
+                        V3TonalButton(
+                            text = "استيراد نسخة",
+                            icon = Icons.Filled.Restore,
+                            modifier = Modifier.weight(1f),
+                            onClick = { importLauncher.launch(arrayOf("application/json")) }
+                        )
+                    }
+                }
+
+                V3SettingsDivider()
+
+                // ---- التصدير الشامل ----
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    V3BlockTitle("التصدير الشامل")
                     if (exportingAll) {
                         Box(
                             Modifier.fillMaxWidth().padding(vertical = Spacing.sm),
@@ -853,37 +941,33 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٦) الطابعة =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("الطابعة")
-            }
-
-            // ---- الطابعة الحرارية (بلوتوث ESC/POS) — v1.6 ----
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("الطابعة الحرارية (بلوتوث)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
+            V3SettingsSection("الطابعة") {
+                // ---- الطابعة الحرارية (بلوتوث ESC/POS) — v1.6 ----
+                V3SettingsRow(icon = Icons.Filled.Print, label = "الطابعة الحرارية") {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            thermal.name ?: "لم يتم الاختيار بعد",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        thermal.mac?.let {
                             Text(
-                                thermal.name ?: "لم يتم اختيار طابعة بعد",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            thermal.mac?.let {
-                                Text(
-                                    it,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        TextButton(onClick = { openPrinterPicker() }) {
-                            Text(if (thermal.configured) "تغيير الطابعة" else "اختيار الطابعة")
                         }
                     }
-                    Text("عرض الورق", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { openPrinterPicker() }) {
+                        Text(if (thermal.configured) "تغيير" else "اختيار")
+                    }
+                }
+                V3SettingsDivider()
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    V3BlockTitle("عرض الورق")
                     Row {
                         listOf(
                             "58 مم" to ThermalPrinterSettings.WIDTH_58MM,
@@ -903,30 +987,23 @@ fun SettingsScreen(container: AppContainer) {
                             }
                         }
                     }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("طباعة تلقائية بعد البيع", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Switch(
-                            checked = thermal.autoPrint,
-                            onCheckedChange = { persistThermal(thermal.copy(autoPrint = it)) }
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("فتح درج الكاش عند الطباعة", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Switch(
-                            checked = thermal.drawerPulse,
-                            onCheckedChange = { persistThermal(thermal.copy(drawerPulse = it)) }
-                        )
-                    }
+                }
+                V3SettingsDivider()
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.Print,
+                    label = "طباعة تلقائية بعد البيع",
+                    checked = thermal.autoPrint,
+                    onCheckedChange = { persistThermal(thermal.copy(autoPrint = it)) }
+                )
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.AttachMoney,
+                    label = "فتح درج الكاش عند الطباعة",
+                    checked = thermal.drawerPulse,
+                    onCheckedChange = { persistThermal(thermal.copy(drawerPulse = it)) }
+                )
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                ) {
                     TextButton(
                         enabled = thermal.configured && !testingPrinter,
                         onClick = {
@@ -960,60 +1037,39 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ================= ٧) سعر الصرف (اختبار الجلب) =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("سعر الصرف")
-            }
-
-            // ---- اختبار جلب سعر الدولار (v1.2 — نموذج Phase-0 الأولي) ----
-            // Hidden-WebView fetch from «الليرة اليوم» exactly as the owner
-            // specified; the quote is test-only for now (nothing prices
-            // from it yet) and every failure shows its reason.
-            PremiumCard(Modifier.fillMaxWidth()) {
+            // ================= ٧) سعر الصرف =================
+            V3SettingsSection("سعر الصرف") {
+                // ---- سعر الدولار من «الليرة اليوم» (v1.2) ----
+                // Hidden-WebView fetch exactly as the owner specified; the
+                // card keeps numbers, source, timestamp and buttons only.
                 Column(
-                    Modifier.padding(20.dp),
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                ) {
+                    V3BlockTitle("سعر صرف الدولار — «الليرة اليوم»")
+                }
+                // تفعيل الدولار (v1.2-dev.3): المفتاح الرئيسي للعملتين.
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.CurrencyExchange,
+                    label = "تفعيل الدولار (USD)",
+                    checked = usdEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.settingsRepository.setUsdEnabled(enabled) }
+                    }
+                )
+                // التحديث التلقائي (v1.2-dev.2): عامل خلفي كل 30 دقيقة
+                // + تحديث عند فتح التطبيق إذا كان السعر أقدم من ذلك.
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.Refresh,
+                    label = "تحديث تلقائي كل 30 دقيقة",
+                    checked = rateAutoRefresh,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.settingsRepository.setRateAutoRefresh(enabled) }
+                    }
+                )
+                Column(
+                    Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        "سعر صرف الدولار — «الليرة اليوم»",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    // تفعيل الدولار (v1.2-dev.3): المفتاح الرئيسي للعملتين.
-                    // عند إيقافه لا يظهر أي سعر أو بيع بالدولار في التطبيق
-                    // كله؛ وعند تشغيله تبقى كل أسطح الدولار مشروطة بوجود
-                    // سعر محفوظ — بلا سعر، بلا أرقام مخترعة.
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("تفعيل الدولار (USD)", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Switch(
-                            checked = usdEnabled,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.settingsRepository.setUsdEnabled(enabled) }
-                            }
-                        )
-                    }
-                    // التحديث التلقائي (v1.2-dev.2): عامل خلفي كل 30 دقيقة
-                    // + تحديث عند فتح التطبيق إذا كان السعر أقدم من ذلك.
-                    // العامل نفسه يفرض هذا المفتاح — لا إعادة جدولة هنا.
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("تحديث تلقائي كل 30 دقيقة", style = MaterialTheme.typography.bodyLarge)
-                        }
-                        Switch(
-                            checked = rateAutoRefresh,
-                            onCheckedChange = { enabled ->
-                                scope.launch { container.settingsRepository.setRateAutoRefresh(enabled) }
-                            }
-                        )
-                    }
                     val fetching = rateFetchState is RateFetchUiState.Loading
                     GradientButton(
                         text = if (fetching) "جارٍ الجلب…" else "جلب السعر الآن",
@@ -1093,37 +1149,55 @@ fun SettingsScreen(container: AppContainer) {
             }
 
             // ================= ٨) حول التطبيق =================
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                SectionHeader("حول التطبيق")
-            }
-
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            V3SettingsSection("حول التطبيق") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             Icons.Filled.Info, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
                         )
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Column {
-                            Text("متجري POS — الإصدار $appVersion", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "طُوِّر بواسطة لؤي خالد",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            "متجري POS — الإصدار $appVersion",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "طُوِّر بواسطة لؤي خالد",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
-            OutlinedButton(
+
+            Button(
                 onClick = { scope.launch { container.sessionRepository.logout() } },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
             ) {
-                Icon(Icons.Filled.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.padding(horizontal = 6.dp))
-                Text("تسجيل الخروج", color = MaterialTheme.colorScheme.error)
+                Icon(Icons.Filled.Logout, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("تسجيل الخروج", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(Spacing.sm))
         }
@@ -1310,7 +1384,10 @@ private fun SoundEventRow(
     container: AppContainer,
     event: com.louay.storepos.util.SoundEvent
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
             event.label,
             style = MaterialTheme.typography.bodyLarge,

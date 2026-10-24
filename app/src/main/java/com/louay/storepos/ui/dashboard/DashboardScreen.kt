@@ -1,7 +1,12 @@
 package com.louay.storepos.ui.dashboard
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,27 +21,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -63,25 +75,25 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Store
+import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.LogoImage
-import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.ShimmerBox
-import com.louay.storepos.ui.components.StatCard
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.AccentRed
-import com.louay.storepos.ui.theme.glassSurface
-import com.louay.storepos.util.Currency
 import com.louay.storepos.util.Numbers
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -104,6 +116,7 @@ enum class StudyPeriod(val label: String) { TODAY("اليوم"), WEEK("هذا ا
 /** One bar of the 7-day revenue strip: Arabic weekday label + that day's revenue. */
 data class DayBar(val label: String, val revenue: Double)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
     storeRepository: StoreRepository,
     salesRepository: SalesRepository,
@@ -144,9 +157,27 @@ class DashboardViewModel(
         return Bounds(from, toCal.timeInMillis)
     }
 
-    private val todayBounds = bounds(StudyPeriod.TODAY)
-    private val weekBounds = bounds(StudyPeriod.WEEK)
-    private val monthBounds = bounds(StudyPeriod.MONTH)
+    // Period bounds are derived from the CURRENT date at every emission
+    // (dev.7 audit): the pre-fix bounds were frozen vals computed once at
+    // ViewModel creation, so a dashboard left open across midnight studied
+    // yesterday forever. A one-minute ticker re-derives them; every
+    // period-driven flow below flatMapLatests on this state.
+    private data class AllBounds(val today: Bounds, val week: Bounds, val month: Bounds)
+
+    private fun allBounds() = AllBounds(
+        bounds(StudyPeriod.TODAY), bounds(StudyPeriod.WEEK), bounds(StudyPeriod.MONTH)
+    )
+
+    private val boundsState = MutableStateFlow(allBounds())
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                delay(60_000)
+                boundsState.value = allBounds()
+            }
+        }
+    }
 
     // Debts vs customer credits (v1.8.1): the two signed sides of the shared
     // per-customer balances (PaymentDao.observeCustomerBalances — returns
@@ -169,12 +200,13 @@ class DashboardViewModel(
     val session = sessionRepository.session
 
     /** Figures for TODAY / WEEK / MONTH, indexed by [StudyPeriod.ordinal]. */
-    val figures: StateFlow<List<PeriodFigures>?> = combine(
-        salesRepository.observePeriodFigures(todayBounds.from, todayBounds.to),
-        salesRepository.observePeriodFigures(weekBounds.from, weekBounds.to),
-        salesRepository.observePeriodFigures(monthBounds.from, monthBounds.to)
-    ) { today, week, month -> listOf(today, week, month) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val figures: StateFlow<List<PeriodFigures>?> = boundsState.flatMapLatest { b ->
+        combine(
+            salesRepository.observePeriodFigures(b.today.from, b.today.to),
+            salesRepository.observePeriodFigures(b.week.from, b.week.to),
+            salesRepository.observePeriodFigures(b.month.from, b.month.to)
+        ) { today, week, month -> listOf(today, week, month) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // ---- Buying side (v1.2-dev.4): what the shop owes its suppliers, and
     // today's purchasing volume — the payables half of the hero row. ----
@@ -184,53 +216,48 @@ class DashboardViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     /** Today's purchase count + total (DB v6 period aggregate). */
-    val todayPurchases: StateFlow<PurchasePeriodFigures?> =
-        purchaseRepository.observePurchasePeriodFigures(todayBounds.from, todayBounds.to)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val todayPurchases: StateFlow<PurchasePeriodFigures?> = boundsState.flatMapLatest { b ->
+        purchaseRepository.observePurchasePeriodFigures(b.today.from, b.today.to)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** The period the owner is currently studying (drives both money cards). */
     val period = MutableStateFlow(StudyPeriod.TODAY)
 
     /** Best sellers of the current calendar month. */
-    val topProducts: StateFlow<List<TopProductRow>> =
-        salesRepository.observeTopProducts(monthBounds.from, monthBounds.to)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val topProducts: StateFlow<List<TopProductRow>> = boundsState.flatMapLatest { b ->
+        salesRepository.observeTopProducts(b.month.from, b.month.to)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Biggest debtors across all time (shared ledger balances, v1.8.1). */
     val topDebtors: StateFlow<List<DebtorRow>> = salesRepository.observeTopDebtors()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Revenue of the last 7 local days (oldest → today), zero-filled. */
-    val weekBars: StateFlow<List<DayBar>> = salesRepository.observeDailyRevenue(
-        startOfToday().apply { add(Calendar.DAY_OF_YEAR, -6) }.timeInMillis,
-        todayBounds.to
-    ).map { rows -> buildDayBars(rows) }
+    val weekBars: StateFlow<List<DayBar>> = boundsState.flatMapLatest { b ->
+        salesRepository.observeDailyRevenue(b.today.from - 6 * 86_400_000L, b.today.to)
+    }.map { rows -> buildDayBars(rows) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Inventory value at cost (purchase prices) — SQL aggregate. */
-    val inventoryCostValue: StateFlow<Double?> = storeRepository.observeInventoryValue()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    /**
-     * Inventory value at sell prices, shown beside the cost — peg-aware
-     * (DB v8): the SAME computation as the Inventory screen's «قيمة البيع»
-     * stat (Σ over products-with-stock of quantity ×
-     * [Currency.effectiveSellPrice] at the current quote's sell-old rate;
-     * the rate is null unless the USD switch is on AND a quote exists), so
-     * the two screens can never diverge on pegged products. (The old SQL
-     * aggregate, InventoryDao.observeInventorySaleValue, stays in place but
-     * is no longer consumed anywhere.)
-     */
-    val inventorySaleValue: StateFlow<Double?> = combine(
-        storeRepository.observeProductsWithStock(),
+    // Stock valuation (dev.7): BOTH figures sum the ONE shared pool model
+    // (StockValuation) — variant pools at the variants' own prices, pegged
+    // pools resolved at the current quote — identical to the Inventory
+    // header and the Excel summary by construction. (The old SQL
+    // aggregates stay in the DAO but are no longer consumed anywhere.)
+    private val poolsWithRate = combine(
+        storeRepository.observeStockPools(),
         settingsRepository.usdEnabled,
         settingsRepository.lastRateQuote
-    ) { products, usdOn, quote ->
-        val rate = if (usdOn) quote?.sellOld else null
-        products.sumOf {
-            it.quantity * Currency.effectiveSellPrice(it.sellPrice, it.usdSellPrice, rate)
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    ) { pools, usdOn, quote -> pools to (if (usdOn) quote?.sellOld else null) }
+
+    /** Inventory value at cost (purchase prices), over the shared pools. */
+    val inventoryCostValue: StateFlow<Double?> = poolsWithRate
+        .map { (pools, _) -> pools.sumOf { it.costValue } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Inventory value at sell prices beside the cost — peg-aware (DB v8). */
+    val inventorySaleValue: StateFlow<Double?> = poolsWithRate
+        .map { (pools, rate) -> pools.sumOf { it.saleValue(rate) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private fun buildDayBars(rows: List<DayRevenueRow>): List<DayBar> {
         val byDay = rows.associate { it.day to it.revenue }
@@ -328,54 +355,50 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
-        // Shop header band (dev.5 recomposition): the shop's own identity
-        // leads the page — logo + name + phone on the identity gradient,
-        // with today's date — replacing the dev.4 frosted greeting panel.
+        // Shop header (v3): a quiet tonal identity row — the brand
+        // gradient is reserved for the money band below alone.
         ShopHeaderBand(
             storeName = session?.storeName?.ifBlank { "متجري" } ?: "متجري",
             phone = session?.ownerPhone ?: "",
             logoPath = session?.logoPath ?: ""
         )
 
-        // ---------------- Hero KPI card (v1.2-dev.4 overhaul) ----------------
-        // ONE hero, per the overhaul spec: TODAY's sales as the dominant
-        // number (28–32sp ramp) on the identity gradient, with estimated
-        // profit + invoice count as its two supporting figures. Always
-        // TODAY — the period selector below studies other windows.
+        // ---------------- Money band (v3) ----------------
+        // TODAY's sales as THE dominant figure (display 40, ExtraBold) on
+        // the identity gradient, with estimated profit + invoice count +
+        // today's purchases as its supporting figures. Always TODAY — the
+        // period selector below studies other windows.
         val todayFigures = figures?.getOrNull(StudyPeriod.TODAY.ordinal)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(primaryGradient())
-                .padding(20.dp)
+                .padding(22.dp)
         ) {
             if (todayFigures == null) {
-                ShimmerBox(Modifier.fillMaxWidth().height(72.dp))
+                ShimmerBox(Modifier.fillMaxWidth().height(84.dp))
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "مبيعات اليوم",
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.8f)
+                        color = Color.White.copy(alpha = 0.82f)
                     )
-                    Text(
-                        "${Numbers.money(todayFigures.revenue)} ل.س",
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1
+                    DashMoneyDisplay(
+                        value = Numbers.money(todayFigures.revenue),
+                        color = Color.White
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                "الربح التقديري اليوم",
+                                "الربح التقديري",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.82f)
                             )
                             Text(
                                 "${Numbers.money(todayFigures.estimatedProfit)} ل.س",
@@ -388,7 +411,7 @@ fun DashboardScreen(
                             Text(
                                 "فواتير اليوم",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.82f)
                             )
                             Text(
                                 Numbers.int(todayFigures.invoiceCount),
@@ -401,7 +424,7 @@ fun DashboardScreen(
                             Text(
                                 "مشتريات اليوم",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.82f)
                             )
                             Text(
                                 "${Numbers.money(todayPurchases?.purchasesTotal ?: 0.0)} ل.س",
@@ -415,34 +438,34 @@ fun DashboardScreen(
             }
         }
 
-        // -------- Receivables / payables row (v1.2-dev.4) --------
+        // -------- Receivables / payables row (v3) --------
         // The two debt directions side by side: what customers owe the shop
-        // (shared-ledger positive side) vs what the shop owes its suppliers
-        // (Σ purchase remaining). StatCard is the shared stat treatment.
+        // (shared-ledger positive side, on the INVERSE card) vs what the
+        // shop owes its suppliers (Σ purchase remaining, tonal card).
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard(
+            DuesCard(
                 title = "ديون لي — على الزبائن",
                 value = "${Numbers.money(stats?.outstandingDebts ?: 0.0)} ل.س",
                 icon = Icons.Filled.People,
-                chipColor = AccentRed,
+                inverse = true,
                 modifier = Modifier.weight(1f)
             )
-            StatCard(
+            DuesCard(
                 title = "ديون عليّ — للمورّدين",
                 value = "${Numbers.money(supplierPayables)} ل.س",
                 icon = Icons.Filled.LocalShipping,
-                chipColor = MaterialTheme.colorScheme.primary,
+                inverse = false,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // -------- Quick actions grid (dev.5) --------
-        // 2 rows × 3 icon tiles: the six moves the owner makes all day,
+        // -------- Quick actions grid (v3) --------
+        // 2 rows × 3 tonal tiles: the six moves the owner makes all day,
         // one tap from the dashboard. «فاتورة بيع» and «نقطة البيع» both
         // land on the POS (a sale IS made there); «فاتورة شراء» opens the
         // purchase creator directly.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionHeader("إجراءات سريعة")
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DashSectionTitle("إجراءات سريعة")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickActionTile(
                     icon = Icons.Filled.PointOfSale,
@@ -486,15 +509,12 @@ fun DashboardScreen(
         }
 
         // One period selector drives the whole money study below.
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StudyPeriod.entries.forEach { option ->
-                FilterChip(
-                    selected = period == option,
-                    onClick = { viewModel.period.value = option },
-                    label = { Text(option.label) }
-                )
-            }
-        }
+        DashSegmentedPills(
+            labels = StudyPeriod.entries.map { it.label },
+            selectedIndex = period.ordinal,
+            onSelect = { index -> viewModel.period.value = StudyPeriod.entries[index] },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         // ---------------- المبيعات والربح ----------------
         StudySection(title = "المبيعات والربح") {
@@ -588,15 +608,17 @@ fun DashboardScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                topDebtors.forEach { debtor ->
+                topDebtors.forEachIndexed { index, debtor ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable { onOpenCustomer(debtor.customerId) }
                             .padding(horizontal = 6.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        RankDisc(index + 1)
                         Text(
                             debtor.name,
                             style = MaterialTheme.typography.bodyLarge,
@@ -626,15 +648,10 @@ fun DashboardScreen(
                 topProducts.forEachIndexed { index, product ->
                     Row(
                         Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            "${Numbers.int(index + 1)}.",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.width(28.dp)
-                        )
+                        RankDisc(index + 1)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 product.name,
@@ -758,20 +775,19 @@ fun DashboardScreen(
             )
         } else {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LowStockFilter.entries.forEach { option ->
-                    FilterChip(
-                        selected = lowFilter == option,
-                        onClick = { viewModel.lowStockFilter.value = option },
-                        label = { Text(option.label) }
-                    )
-                }
-                Spacer(Modifier.weight(1f))
+                DashSegmentedPills(
+                    labels = LowStockFilter.entries.map { it.label },
+                    selectedIndex = lowFilter.ordinal,
+                    onSelect = { index -> viewModel.lowStockFilter.value = LowStockFilter.entries[index] },
+                    modifier = Modifier.weight(1f)
+                )
                 Text(
                     "${Numbers.int(visibleLowStock.size)} صنف",
                     style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -783,14 +799,14 @@ fun DashboardScreen(
                 )
             } else {
                 visibleLowStock.forEachIndexed { index, entry ->
-                    PremiumCard(
+                    DashTonalCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .entranceRise(entry.listKey, index, seenKeys),
                         onClick = { onEditProduct(entry.productId) }
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
@@ -819,10 +835,10 @@ fun DashboardScreen(
 }
 
 /**
- * Shop header band (dev.5): the shop's identity as the page header —
- * logo in a white disc, store name dominant, phone, and today's date
- * (Arabic weekday + dd/MM/yyyy with ENGLISH numerals, per house rule),
- * all on the identity gradient.
+ * Shop header (v3): a quiet tonal identity row — logo in a tonal disc,
+ * store name as the screen's large title, phone + today's date as the
+ * caption (Arabic weekday + dd/MM/yyyy with ENGLISH numerals, per house
+ * rule). No gradient here: the money band owns it.
  */
 @Composable
 private fun ShopHeaderBand(storeName: String, phone: String, logoPath: String) {
@@ -832,66 +848,54 @@ private fun ShopHeaderBand(storeName: String, phone: String, logoPath: String) {
     val now = Calendar.getInstance()
     val todayLabel = "${weekdayNames[now.get(Calendar.DAY_OF_WEEK) - 1]} • " +
         SimpleDateFormat("dd/MM/yyyy", Locale.US).format(now.time)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(primaryGradient())
-            .padding(16.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.92f)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (logoPath.isNotBlank()) {
-                    LogoImage(
-                        path = logoPath,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(50))
-                    )
-                } else {
-                    Icon(
-                        Icons.Filled.Store,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    storeName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            if (logoPath.isNotBlank()) {
+                LogoImage(
+                    path = logoPath,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
                 )
-                if (phone.isNotBlank()) {
-                    Text(
-                        phone,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.85f)
-                    )
-                }
-                Text(
-                    todayLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.85f)
+            } else {
+                Icon(
+                    Icons.Filled.Store,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(30.dp)
                 )
             }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                storeName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            val caption = listOf(phone, todayLabel).filter { it.isNotBlank() }.joinToString(" • ")
+            Text(
+                caption,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
 /**
- * One quick-action tile of the dev.5 dashboard grid: icon in a tinted
- * disc over a short label, on a PremiumCard. Whole tile is the tap target.
+ * One quick-action tile (v3): a tonal card with a big icon in a
+ * primary-container rounded square over a short label. Whole tile taps.
  */
 @Composable
 private fun QuickActionTile(
@@ -900,26 +904,26 @@ private fun QuickActionTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    PremiumCard(modifier = modifier, onClick = onClick) {
+    DashTonalCard(modifier = modifier, onClick = onClick) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 6.dp),
+                .padding(vertical = 16.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(25.dp)
                 )
             }
             Text(
@@ -932,19 +936,15 @@ private fun QuickActionTile(
     }
 }
 
-/** One titled group of the economic study: big title + a PremiumCard of rows. */
+/** One titled group of the economic study: section title + a tonal card of rows. */
 @Composable
 private fun StudySection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-        PremiumCard(Modifier.fillMaxWidth()) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DashSectionTitle(title)
+        DashTonalCard(Modifier.fillMaxWidth()) {
             Column(
-                Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 content = content
             )
         }
@@ -973,25 +973,36 @@ private fun FigureRow(label: String, value: String, valueColor: Color? = null) {
 }
 
 /**
- * Hand-drawn 7-day revenue bars (no chart library): proportional Box columns,
- * today in full primary, earlier days in a faded primary. Values use
+ * Hand-drawn 7-day revenue bars (no chart library): proportional columns
+ * with fully rounded caps that GROW on entry (spring of the strip's single
+ * progress value), today in full primary, earlier days faded. Values use
  * [Numbers.qty] (grouped, no forced decimals) so they stay compact.
  */
 @Composable
 private fun WeekBarStrip(bars: List<DayBar>) {
     if (bars.isEmpty() || bars.all { it.revenue <= 0.0 }) {
         Text(
-            "لا مبيعات مسجّلة في آخر 7 أيام.",
+            "لا مبيعات في آخر 7 أيام",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
+    val animationsOn = LocalAnimationsEnabled.current
+    val progress = remember(bars) { Animatable(if (animationsOn) 0f else 1f) }
+    LaunchedEffect(bars) {
+        if (animationsOn) {
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(750, easing = FastOutSlowInEasing))
+        } else {
+            progress.snapTo(1f)
+        }
+    }
     val maxRevenue = bars.maxOf { it.revenue }.coerceAtLeast(1.0)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(150.dp),
+            .height(154.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         bars.forEachIndexed { index, bar ->
@@ -1011,15 +1022,18 @@ private fun WeekBarStrip(bars: List<DayBar>) {
                 Spacer(Modifier.weight(1f))
                 Box(
                     modifier = Modifier
-                        .width(26.dp)
-                        .height((104.0 * (bar.revenue / maxRevenue)).dp.coerceAtLeast(3.dp))
-                        .clip(RoundedCornerShape(6.dp))
+                        .width(30.dp)
+                        .height(
+                            (106.0 * (bar.revenue / maxRevenue) * progress.value)
+                                .dp.coerceAtLeast(4.dp)
+                        )
+                        .clip(RoundedCornerShape(50))
                         .background(
                             if (isToday) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                         )
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(7.dp))
                 Text(
                     bar.label,
                     style = MaterialTheme.typography.labelMedium,
@@ -1029,4 +1043,197 @@ private fun WeekBarStrip(bars: List<DayBar>) {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// v3 screen-local primitives: tonal cards, segmented pill groups, section
+// titles, rank discs, dues cards and the display money figure — composed
+// from MaterialTheme roles + the shared press spring.
+// ---------------------------------------------------------------------------
+
+/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary, press spring. */
+@Composable
+private fun DashTonalCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    )
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val border = BorderStroke(
+        1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    )
+    val shape = RoundedCornerShape(24.dp)
+    if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
+        Card(
+            modifier = modifier.animatedPress(interaction, pressedScale = 0.97f),
+            shape = shape, colors = colors, elevation = elevation,
+            border = border, onClick = onClick, interactionSource = interaction
+        ) { content() }
+    } else {
+        Card(
+            modifier = modifier, shape = shape, colors = colors,
+            elevation = elevation, border = border
+        ) { content() }
+    }
+}
+
+/** Section title in the v3 ramp: 17sp Bold, standing alone (no prose). */
+@Composable
+private fun DashSectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+/** Segmented pill group: tonal track, selected pill fills with primary. */
+@Composable
+private fun DashSegmentedPills(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else Color.Transparent
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onSelect(index) }
+                    )
+                    .animatedPress(interaction, pressedScale = 0.95f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Rank marker for ranked rows: the number in a small tonal disc. */
+@Composable
+private fun RankDisc(rank: Int) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            Numbers.int(rank),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+/**
+ * One side of the dues row: receivables on the INVERSE (dark) card,
+ * payables on a tonal card — icon in a tinted rounded square, big value,
+ * short title.
+ */
+@Composable
+private fun DuesCard(
+    title: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    inverse: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val container = if (inverse) MaterialTheme.colorScheme.inverseSurface
+    else MaterialTheme.colorScheme.surfaceContainerLow
+    val content = if (inverse) MaterialTheme.colorScheme.inverseOnSurface
+    else MaterialTheme.colorScheme.onSurface
+    val caption = if (inverse) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.72f)
+    else MaterialTheme.colorScheme.onSurfaceVariant
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = container),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = if (inverse) null else BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (inverse) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon, contentDescription = null,
+                    tint = if (inverse) MaterialTheme.colorScheme.inverseOnSurface
+                    else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = content,
+                maxLines = 1
+            )
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium,
+                color = caption,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** The money-band figure: 40sp ExtraBold with the «ل.س» suffix sized down. */
+@Composable
+private fun DashMoneyDisplay(value: String, color: Color) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontSize = 40.sp, fontWeight = FontWeight.ExtraBold)) {
+                append(value)
+            }
+            withStyle(SpanStyle(fontSize = 19.sp, fontWeight = FontWeight.Bold)) {
+                append(" ل.س")
+            }
+        },
+        color = color,
+        maxLines = 1
+    )
 }

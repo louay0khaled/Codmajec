@@ -3,8 +3,14 @@ package com.louay.storepos.ui.product
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,8 +18,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,6 +35,10 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -34,9 +47,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -63,12 +81,9 @@ import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.ProductImage
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
@@ -317,30 +332,30 @@ fun ProductEditScreen(
     val showPriceWarning = (pegUsd != null || form.sellText.isNotBlank()) &&
         form.purchaseText.isNotBlank() && effectiveSell <= purchase
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onDone) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
             Text(
-                if (isEdit) "تعديل منتج" else "إضافة منتج جديد",
-                style = MaterialTheme.typography.titleLarge
+                if (isEdit) "تعديل منتج" else "منتج جديد",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
             )
         }
 
         // Photo picker — preview shows the stored 3:4 frame (auto-cropped on intake).
-        SectionHeader("الصورة")
-        PremiumCard(Modifier.fillMaxWidth()) {
+        EditSection("الصورة") {
             Column(
-                Modifier.padding(Spacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ProductImage(
                     path = form.imagePath,
@@ -351,34 +366,30 @@ fun ProductEditScreen(
                     placeholderIcon = Icons.Filled.Image
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(onClick = {
+                    EditTonalButton(onClick = {
                         val (file, uri) = container.imageStore.newCameraTarget()
                         pendingCapture = file
                         cameraLauncher.launch(uri)
                     }) {
-                        Icon(Icons.Filled.PhotoCamera, contentDescription = null)
+                        Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.padding(horizontal = 4.dp))
                         Text("التقاط صورة")
                     }
-                    TextButton(onClick = { galleryLauncher.launch("image/*") }) {
-                        Icon(Icons.Filled.AddAPhoto, contentDescription = null)
+                    EditTonalButton(onClick = { galleryLauncher.launch("image/*") }) {
+                        Icon(Icons.Filled.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.padding(horizontal = 4.dp))
                         Text("من المعرض")
                     }
                     if (form.imagePath != null) {
-                        TextButton(onClick = { form.imagePath = null }) { Text("إزالة الصورة") }
+                        EditTonalButton(onClick = { form.imagePath = null }) { Text("إزالة") }
                     }
                 }
             }
         }
 
-        SectionHeader("بيانات أساسية")
-        PremiumCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                PremiumTextField(
+        EditSection("بيانات أساسية") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                EditField(
                     value = form.name,
                     onValueChange = { form.name = it; error = null },
                     label = "اسم المنتج"
@@ -389,14 +400,14 @@ fun ProductEditScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PremiumTextField(
+            EditField(
                 value = form.barcode,
                 onValueChange = { form.barcode = it; error = null },
                 label = "الباركود (اختياري)",
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = { showBarcodeScanner = true }) {
-                Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+            EditTonalButton(onClick = { showBarcodeScanner = true }) {
+                Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.padding(horizontal = 4.dp))
                 Text("مسح")
             }
@@ -409,7 +420,7 @@ fun ProductEditScreen(
                 )
                 Spacer(Modifier.padding(horizontal = 4.dp))
                 Text(
-                    "تنبيه: هذا الباركود مسجّل للمنتج «$ownerName». يمكنك الحفظ، لكن المسح عند البيع سيجد المنتج الأول المسجّل بهذا الرمز.",
+                    "هذا الباركود مسجّل للمنتج «$ownerName»",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -422,13 +433,12 @@ fun ProductEditScreen(
             onExpandedChange = { categoryMenuOpen = it },
             modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedTextField(
+            EditField(
                 value = categories.firstOrNull { it.id == form.categoryId }?.name ?: "بدون فئة",
                 onValueChange = {},
                 readOnly = true,
-                label = { Text("الفئة (اختياري)") },
+                label = "الفئة (اختياري)",
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuOpen) },
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                     .fillMaxWidth()
@@ -449,12 +459,10 @@ fun ProductEditScreen(
             }
         }
 
-        SectionHeader("المخزون")
-        PremiumCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(Spacing.md)) {
+        EditSection("المخزون") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (form.variants.isEmpty()) {
-                PremiumTextField(
+                EditField(
                     value = form.quantityText,
                     onValueChange = { form.quantityText = Numbers.sanitizeDecimal(it); error = null },
                     label = if (isEdit) "الكمية الحالية" else "الكمية الابتدائية",
@@ -483,13 +491,12 @@ fun ProductEditScreen(
                 onExpandedChange = { unitMenuOpen = it },
                 modifier = Modifier.weight(1f)
             ) {
-                OutlinedTextField(
+                EditField(
                     value = form.unit,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("وحدة البيع") },
+                    label = "وحدة البيع",
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitMenuOpen) },
-                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         .fillMaxWidth()
@@ -504,24 +511,19 @@ fun ProductEditScreen(
                 }
             }
         }
-            }
         }
 
-        SectionHeader("التسعير")
-        PremiumCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        EditSection("التسعير") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PremiumTextField(
+            EditField(
                 value = form.purchaseText,
                 onValueChange = { form.purchaseText = Numbers.sanitizeDecimal(it); error = null },
                 label = "سعر الشراء (ل.س)",
                 keyboardType = KeyboardType.Decimal,
                 modifier = Modifier.weight(1f)
             )
-            PremiumTextField(
+            EditField(
                 // While pegged, this field is display-only: it shows the
                 // live equivalent of the dollar price and ignores input.
                 value = if (pegUsd != null) Numbers.editable(effectiveSell) else form.sellText,
@@ -536,7 +538,7 @@ fun ProductEditScreen(
             )
         }
         if (usdEnabled) {
-            PremiumTextField(
+            EditField(
                 value = form.usdSellText,
                 onValueChange = { form.usdSellText = Numbers.sanitizeDecimal(it); error = null },
                 label = "السعر بالدولار $",
@@ -552,7 +554,7 @@ fun ProductEditScreen(
                 )
                 Spacer(Modifier.padding(horizontal = 4.dp))
                 Text(
-                    "تنبيه: سعر البيع أقل من سعر الشراء أو يساويه — ستبيع بخسارة.",
+                    "سعر البيع لا يتجاوز سعر الشراء",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -563,27 +565,27 @@ fun ProductEditScreen(
 
         // Variants section (v1.6): one level, owner-named (أحمر — L …). Each
         // variant carries its own stock, optional price overrides and barcode.
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionHeader("المتغيرات (اختياري)")
+                EditSectionTitle("المتغيرات (اختياري)")
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { form.variants.add(VariantDraft()); error = null }) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
+                EditTonalButton(onClick = { form.variants.add(VariantDraft()); error = null }) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.padding(horizontal = 4.dp))
                     Text("إضافة متغير")
                 }
             }
             form.variants.forEach { draft ->
-                PremiumCard(Modifier.fillMaxWidth()) {
+                EditTonalCard(Modifier.fillMaxWidth()) {
                     Column(
-                        Modifier.padding(14.dp),
+                        Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            PremiumTextField(
+                            EditField(
                                 value = draft.name,
                                 onValueChange = { draft.name = it; error = null },
                                 label = "اسم المتغير (مثال: أحمر — L)",
@@ -597,14 +599,14 @@ fun ProductEditScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PremiumTextField(
+                            EditField(
                                 value = draft.sellText,
                                 onValueChange = { draft.sellText = Numbers.sanitizeDecimal(it) },
                                 label = "سعر البيع (اختياري)",
                                 keyboardType = KeyboardType.Decimal,
                                 modifier = Modifier.weight(1f)
                             )
-                            PremiumTextField(
+                            EditField(
                                 value = draft.purchaseText,
                                 onValueChange = { draft.purchaseText = Numbers.sanitizeDecimal(it) },
                                 label = "سعر الشراء (اختياري)",
@@ -613,7 +615,7 @@ fun ProductEditScreen(
                             )
                         }
                         if (usdEnabled) {
-                            PremiumTextField(
+                            EditField(
                                 value = draft.usdSellText,
                                 onValueChange = { draft.usdSellText = Numbers.sanitizeDecimal(it) },
                                 label = "السعر بالدولار (اختياري)",
@@ -625,19 +627,19 @@ fun ProductEditScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            PremiumTextField(
+                            EditField(
                                 value = draft.barcode,
                                 onValueChange = { draft.barcode = it },
                                 label = "باركود المتغير (اختياري)",
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = { scanTarget = draft }) {
-                                Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                            EditTonalButton(onClick = { scanTarget = draft }) {
+                                Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.padding(horizontal = 4.dp))
                                 Text("مسح")
                             }
                         }
-                        PremiumTextField(
+                        EditField(
                             value = draft.qtyText,
                             onValueChange = { draft.qtyText = Numbers.sanitizeDecimal(it) },
                             label = "كمية هذا المتغير",
@@ -649,73 +651,98 @@ fun ProductEditScreen(
             }
         }
 
-        error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
-
-        GradientButton(
-            text = if (isEdit) "حفظ التعديلات" else "حفظ المنتج",
-            icon = Icons.Filled.Save,
-            onClick = {
-                val hasVariants = form.variants.isNotEmpty()
-                val qty = Numbers.parseDecimal(form.quantityText)
-                when {
-                    form.name.isBlank() -> error = "اسم المنتج مطلوب"
-                    !hasVariants && form.quantityText.isBlank() -> error = "أدخل الكمية"
-                    // A pegged product needs no typed SYP sell price — the
-                    // dollar field drives it (storedSell above).
-                    form.purchaseText.isBlank() || (pegUsd == null && form.sellText.isBlank()) ->
-                        error = "أدخل سعر الشراء وسعر البيع"
-                    purchase < 0 || storedSell < 0 || (!hasVariants && qty < 0) -> error = "لا يمكن إدخال قيم سالبة"
-                    form.variants.any { it.name.isBlank() } -> error = "أدخل اسم كل متغير أو احذفه"
-                    else -> scope.launch {
-                        val variantEntities = form.variants.map { it.toEntity(productId ?: 0L) }
-                        if (isEdit) {
-                            val base = form.existing ?: return@launch
-                            viewModel.saveExisting(
-                                base.copy(
-                                    name = form.name.trim(), unit = form.unit,
-                                    purchasePrice = purchase, sellPrice = storedSell,
-                                    imagePath = form.imagePath,
-                                    barcode = form.barcode.trim().ifBlank { null },
-                                    categoryId = form.categoryId,
-                                    usdSellPrice = pegUsd
-                                ),
-                                if (hasVariants) null else qty,
-                                variantEntities
-                            )
-                        } else {
-                            viewModel.saveNew(
-                                ProductEntity(
-                                    name = form.name.trim(), unit = form.unit,
-                                    purchasePrice = purchase, sellPrice = storedSell,
-                                    imagePath = form.imagePath,
-                                    barcode = form.barcode.trim().ifBlank { null },
-                                    categoryId = form.categoryId,
-                                    usdSellPrice = pegUsd
-                                ),
-                                if (hasVariants) 0.0 else qty,
-                                variantEntities
-                            )
-                        }
-                        onDone()
+        // Sticky bottom zone (v3): the validation error line, then the
+        // floating dark bar — delete (edit mode) + the one save action.
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            error?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+            }
+            EditFloatingBar {
+                if (isEdit) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error)
+                            .clickable { showDeleteConfirm = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete, contentDescription = "حذف المنتج",
+                            tint = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (isEdit) {
-            TextButton(
-                onClick = { showDeleteConfirm = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.padding(horizontal = 4.dp))
-                Text("حذف المنتج نهائيًا", color = MaterialTheme.colorScheme.error)
+                EditPrimaryButton(
+                    text = if (isEdit) "حفظ التعديلات" else "حفظ المنتج",
+                    icon = Icons.Filled.Save,
+                    onClick = {
+                        val hasVariants = form.variants.isNotEmpty()
+                        val qty = Numbers.parseDecimal(form.quantityText)
+                        when {
+                            form.name.isBlank() -> error = "اسم المنتج مطلوب"
+                            !hasVariants && form.quantityText.isBlank() -> error = "أدخل الكمية"
+                            // A pegged product needs no typed SYP sell price — the
+                            // dollar field drives it (storedSell above).
+                            form.purchaseText.isBlank() || (pegUsd == null && form.sellText.isBlank()) ->
+                                error = "أدخل سعر الشراء وسعر البيع"
+                            // dev.7 audit: peg set + NO rate quote + blank SYP text
+                            // would store sellPrice 0 (the peg cannot resolve and
+                            // there is no fallback) — the product would sell for
+                            // free. Block it: type the lira price as the fallback,
+                            // or fetch the rate first.
+                            pegUsd != null && rateQuote == null && form.sellText.isBlank() ->
+                                error = "أدخل سعر الليرة أو اجلب سعر الصرف"
+                            purchase < 0 || storedSell < 0 || (!hasVariants && qty < 0) -> error = "لا يمكن إدخال قيم سالبة"
+                            form.variants.any { it.name.isBlank() } -> error = "أدخل اسم كل متغير أو احذفه"
+                            else -> scope.launch {
+                                val variantEntities = form.variants.map { it.toEntity(productId ?: 0L) }
+                                if (isEdit) {
+                                    val base = form.existing ?: return@launch
+                                    viewModel.saveExisting(
+                                        base.copy(
+                                            name = form.name.trim(), unit = form.unit,
+                                            purchasePrice = purchase, sellPrice = storedSell,
+                                            imagePath = form.imagePath,
+                                            barcode = form.barcode.trim().ifBlank { null },
+                                            categoryId = form.categoryId,
+                                            usdSellPrice = pegUsd
+                                        ),
+                                        if (hasVariants) null else qty,
+                                        variantEntities
+                                    )
+                                } else {
+                                    viewModel.saveNew(
+                                        ProductEntity(
+                                            name = form.name.trim(), unit = form.unit,
+                                            purchasePrice = purchase, sellPrice = storedSell,
+                                            imagePath = form.imagePath,
+                                            barcode = form.barcode.trim().ifBlank { null },
+                                            categoryId = form.categoryId,
+                                            usdSellPrice = pegUsd
+                                        ),
+                                        if (hasVariants) 0.0 else qty,
+                                        variantEntities
+                                    )
+                                }
+                                onDone()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
-        Spacer(Modifier.height(Spacing.lg))
     }
 
     if (showBarcodeScanner) {
@@ -776,6 +803,165 @@ fun ProductEditScreen(
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("إلغاء") }
             }
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v3 screen-local primitives: grouped tonal sections, 56dp tonal inputs,
+// the primary/tonal pill buttons and the sticky floating save bar.
+// ---------------------------------------------------------------------------
+
+/** Small section caption in the v3 ramp (labels only, no descriptions). */
+@Composable
+private fun EditSectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary. */
+@Composable
+private fun EditTonalCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) { content() }
+}
+
+/** A titled form group: caption + tonal card with 18dp inner padding. */
+@Composable
+private fun EditSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        EditSectionTitle(title)
+        EditTonalCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(18.dp),
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Tonal filled input (the 56dp family): surfaceContainerHigh fill, 16dp
+ * radius, no outline, floating label — the v3 replacement for the old
+ * outlined field in this form.
+ */
+@Composable
+private fun EditField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    readOnly: Boolean = false,
+    trailingIcon: @Composable (() -> Unit)? = null
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        readOnly = readOnly,
+        trailingIcon = trailingIcon,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(16.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    )
+}
+
+/** The one dominant action: 52dp primary pill with the shared press spring. */
+@Composable
+private fun EditPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.padding(horizontal = 4.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Small tonal pill button for secondary form actions (photo, scan, add). */
+@Composable
+private fun EditTonalButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(42.dp).animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        content = { content() }
+    )
+}
+
+/** Floating dark action bar (inverse surface) for the sticky save zone. */
+@Composable
+private fun EditFloatingBar(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            content = { content() }
         )
     }
 }

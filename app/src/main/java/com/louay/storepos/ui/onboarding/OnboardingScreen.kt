@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +54,7 @@ import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.animatedPress
+import com.louay.storepos.ui.components.primaryGradient
 import kotlinx.coroutines.launch
 
 /**
@@ -66,18 +66,13 @@ import kotlinx.coroutines.launch
  * no shop data exists yet, and the security lock (which needs a profile +
  * PIN) can never be involved.
  *
- * The stage is deliberately theme-independent: the brand's own cinematic
- * palette — deep ink with gold — whatever identity the owner later picks.
+ * v3 stage (design spec): the full-bleed BRAND gradient (the active
+ * identity's own gradient via [primaryGradient]) with a white logo disc
+ * and an ExtraBold headline — the same brand block language as Auth.
  * All motion is hand-rolled Compose (springs, fades, parallax drift, a
  * slow ambient glow): NO new dependencies, and everything goes still
  * when the owner's master animation switch is off.
  */
-private val Ink = Color(0xFF0C0C0F)
-private val InkDeep = Color(0xFF060608)
-private val Gold = Color(0xFFD4AF37)
-private val GoldBright = Color(0xFFF3DC8F)
-private val Ivory = Color(0xFFF7F3E8)
-private val IvoryMuted = Color(0xFFCFC9B8)
 
 private data class OnboardingSlide(
     val headline: String,
@@ -144,7 +139,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Ink, InkDeep)))
+            .background(primaryGradient())
     ) {
         // The drifting glow (pure decoration; clipped by the stage edges).
         Box(
@@ -155,7 +150,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(Gold.copy(alpha = 0.16f), Color.Transparent)
+                        listOf(Color.White.copy(alpha = 0.14f), Color.Transparent)
                     )
                 )
         )
@@ -182,7 +177,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
             ) {
                 Text(
                     "تخطي",
-                    color = IvoryMuted,
+                    color = Color.White.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -213,12 +208,12 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             .width(dotWidth)
                             .height(Spacing.sm)
                             .clip(RoundedCornerShape(50))
-                            .background(if (active) Gold else Color.White.copy(alpha = 0.22f))
+                            .background(if (active) Color.White else Color.White.copy(alpha = 0.35f))
                     )
                 }
             }
             Spacer(Modifier.height(Spacing.lg))
-            GoldCtaButton(
+            OnboardingCtaButton(
                 text = if (onLast) "لنبدأ الإعداد" else "التالي",
                 onClick = {
                     if (onLast) {
@@ -281,21 +276,19 @@ private fun OnboardingSlideContent(
                 )
                 .size(176.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(Gold.copy(alpha = 0.14f), Gold.copy(alpha = 0.03f))
-                    )
-                )
-                .border(1.5.dp, Gold.copy(alpha = 0.5f), CircleShape),
+                .background(Color.White),
             contentAlignment = Alignment.Center
         ) {
             if (slide.isBrand) {
-                BrandMark(modifier = Modifier.size(92.dp), tint = Gold)
+                BrandMark(
+                    modifier = Modifier.size(92.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
             } else if (slide.icon != null) {
                 androidx.compose.material3.Icon(
                     imageVector = slide.icon,
                     contentDescription = null,
-                    tint = Gold,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(80.dp)
                 )
             }
@@ -310,19 +303,19 @@ private fun OnboardingSlideContent(
             Text(
                 slide.headline,
                 style = if (slide.isBrand) {
-                    MaterialTheme.typography.displayMedium
+                    MaterialTheme.typography.displayLarge
                 } else {
-                    MaterialTheme.typography.displaySmall
+                    MaterialTheme.typography.displayMedium
                 },
-                fontWeight = FontWeight.Bold,
-                color = if (slide.isBrand) Gold else Ivory,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(Spacing.md))
             Text(
                 slide.line,
                 style = MaterialTheme.typography.titleMedium,
-                color = IvoryMuted,
+                color = Color.White.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center
             )
         }
@@ -332,9 +325,9 @@ private fun OnboardingSlideContent(
     }
 }
 
-/** The onboarding's own call to action: solid gold gradient, ink text, pill. */
+/** The onboarding's own call to action (v3): a white pill on the brand gradient, primary text. */
 @Composable
-private fun GoldCtaButton(
+private fun OnboardingCtaButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -343,8 +336,8 @@ private fun GoldCtaButton(
     Box(
         modifier = modifier
             .height(56.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Gold, GoldBright)))
+            .clip(CircleShape)
+            .background(Color.White)
             .animatedPress(interaction, pressedScale = 0.96f)
             .clickable(interactionSource = interaction, indication = null) { onClick() },
         contentAlignment = Alignment.Center
@@ -353,7 +346,7 @@ private fun GoldCtaButton(
             text,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = Ink
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }

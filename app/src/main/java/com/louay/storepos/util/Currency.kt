@@ -1,5 +1,6 @@
 package com.louay.storepos.util
 
+import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ProductWithStock
 import java.math.BigDecimal
@@ -72,9 +73,16 @@ object Currency {
      */
     fun effectiveSellPrice(sypPrice: Double, usdPrice: Double?, sellOldRate: Double?): Double {
         if (usdPrice == null || sellOldRate == null || sellOldRate <= 0.0) return sypPrice
-        return BigDecimal.valueOf(usdPrice * sellOldRate / 10.0)
-            .setScale(0, RoundingMode.HALF_UP)
-            .toDouble() * 10.0
+        // Decimal purity (dev.7 audit): the product is computed FULLY in
+        // BigDecimal — valueOf(usd) × valueOf(rate), ÷10 at scale 0 HALF_UP,
+        // ×10. Doing the multiply in Double first (2.30 × 14,150 =
+        // 32,544.999…) rounded a hair under the half and yielded 32,540
+        // instead of 32,550.
+        return BigDecimal.valueOf(usdPrice)
+            .multiply(BigDecimal.valueOf(sellOldRate))
+            .divide(BigDecimal.TEN, 0, RoundingMode.HALF_UP)
+            .multiply(BigDecimal.TEN)
+            .toDouble()
     }
 
     /**
@@ -87,6 +95,25 @@ object Currency {
      */
     fun effectiveSellPrice(
         product: ProductWithStock,
+        variant: ProductVariantEntity?,
+        sellOldRate: Double?
+    ): Double {
+        if (variant != null && (variant.usdSellPrice != null || variant.sellPrice != null)) {
+            return effectiveSellPrice(
+                variant.sellPrice ?: product.sellPrice, variant.usdSellPrice, sellOldRate
+            )
+        }
+        return effectiveSellPrice(product.sellPrice, product.usdSellPrice, sellOldRate)
+    }
+
+    /**
+     * Entity-level twin of the [ProductWithStock] overload above — the same
+     * pair-resolution rule (variant's own price/peg wins, else the product's
+     * pair whole) for consumers that hold catalog entities rather than the
+     * stock projection (the shared StockValuation pools).
+     */
+    fun effectiveSellPrice(
+        product: ProductEntity,
         variant: ProductVariantEntity?,
         sellOldRate: Double?
     ): Double {

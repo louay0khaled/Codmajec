@@ -261,9 +261,10 @@ interface InvoiceDao {
     /**
      * Dashboard study (v1.8): every money figure for the period [from, to) in
      * ONE aggregate statement — revenue + invoice count from invoices, cash
-     * collected from payments, refunds from returns, and estimated profit from
-     * invoice_items (line total minus quantity × CURRENT purchase price; the
-     * variant's own purchase price wins when set). No table is ever loaded.
+     * collected from payments (+ walk-in invoice.paid, dev.7), refunds from
+     * returns, and the items-margin term of estimated profit from
+     * invoice_items at the DB v9 cost snapshot (SalesRepository completes
+     * the profit formula with the period's returns; see PeriodFigures).
      */
     @Query(
         "SELECT " +
@@ -271,19 +272,27 @@ interface InvoiceDao {
             "WHERE createdAt >= :from AND createdAt < :to) AS revenue, " +
             "(SELECT COUNT(*) FROM invoices " +
             "WHERE createdAt >= :from AND createdAt < :to) AS invoiceCount, " +
-            // Cash collected = CASH payments only (v1.8.1): the lump مرتجع
-            // credit rows a return posts into payments are bookkeeping, not
-            // cash through the till, so the note prefix excludes them (the
-            // same discriminator CustomerLedger uses on the Kotlin side).
+            // Cash collected (v1.8.1 + dev.7 audit): CASH payments only —
+            // the lump مرتجع credit rows a return posts into payments are
+            // bookkeeping, not cash through the till, so the note prefix
+            // excludes them (the same discriminator CustomerLedger uses on
+            // the Kotlin side) — PLUS walk-in cash: checkout writes payment
+            // rows ONLY for registered customers, so a walk-in's money lives
+            // solely in invoices.paid, frozen at sale time (no payment row
+            // can ever attach to it later), and must be added here or every
+            // walk-in cash sale is invisible to «المقبوضات».
             "(SELECT COALESCE(SUM(amount), 0) FROM payments " +
-            "WHERE createdAt >= :from AND createdAt < :to AND note NOT LIKE 'مرتجع%') AS paymentsCollected, " +
+            "WHERE createdAt >= :from AND createdAt < :to AND note NOT LIKE 'مرتجع%') + " +
+            "(SELECT COALESCE(SUM(paid), 0) FROM invoices " +
+            "WHERE customerId IS NULL AND createdAt >= :from AND createdAt < :to) " +
+            "AS paymentsCollected, " +
             "(SELECT COALESCE(SUM(total), 0) FROM returns " +
             "WHERE createdAt >= :from AND createdAt < :to) AS returnsTotal, " +
-            "(SELECT COALESCE(SUM(ii.lineTotal - ii.quantity * " +
-            "COALESCE(v.purchasePrice, p.purchasePrice, 0)), 0) " +
+            // Items margin at the DB v9 cost SNAPSHOT (dev.7 audit). The
+            // returns half of profit is valued in SalesRepository (return
+            // items live in JSON) and always replaces this term there.
+            "(SELECT COALESCE(SUM(ii.lineTotal - ii.quantity * ii.unitCost), 0) " +
             "FROM invoice_items ii JOIN invoices inv ON inv.id = ii.invoiceId " +
-            "LEFT JOIN products p ON p.id = ii.productId " +
-            "LEFT JOIN product_variants v ON v.id = ii.variantId " +
             "WHERE inv.createdAt >= :from AND inv.createdAt < :to) AS estimatedProfit"
     )
     fun observePeriodFigures(from: Long, to: Long): Flow<PeriodFigures>
@@ -308,6 +317,16 @@ interface InvoiceItemDao {
 
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllOnce(): List<InvoiceItemEntity>
+
+    @Query("SELECT * FROM invoice_items ORDER BY id ASC")
+    fun observeAll(): Flow<List<InvoiceItemEntity>>
+
+    /** Items of invoices issued in the period [from, to) — the profit formula's input (DB v9). */
+    @Query(
+        "SELECT ii.* FROM invoice_items ii JOIN invoices inv ON inv.id = ii.invoiceId " +
+            "WHERE inv.createdAt >= :from AND inv.createdAt < :to ORDER BY ii.id ASC"
+    )
+    fun observeByPeriod(from: Long, to: Long): Flow<List<InvoiceItemEntity>>
 
     /** Best sellers of a period (v1.8): top 5 products by units sold, then revenue. */
     @Query(
@@ -338,6 +357,9 @@ interface PurchaseDao {
 
     @Query("SELECT * FROM purchase_invoices WHERE supplierId = :supplierId ORDER BY id DESC")
     fun observeBySupplier(supplierId: Long): Flow<List<PurchaseInvoiceEntity>>
+
+    @Query("SELECT * FROM purchase_invoices WHERE supplierId = :supplierId ORDER BY id ASC")
+    suspend fun getBySupplier(supplierId: Long): List<PurchaseInvoiceEntity>
 
     @Query("SELECT * FROM purchase_invoices ORDER BY id ASC")
     suspend fun getAllOnce(): List<PurchaseInvoiceEntity>
@@ -463,8 +485,12 @@ interface ReturnDao {
     @Query("SELECT * FROM returns ORDER BY id ASC")
     suspend fun getAllOnce(): List<ReturnEntity>
 
+    /** Refund events inside the period [from, to) — the profit formula's returns input. */
+    @Query("SELECT * FROM returns WHERE createdAt >= :from AND createdAt < :to ORDER BY id ASC")
+    fun observeByPeriod(from: Long, to: Long): Flow<List<ReturnEntity>>
+
     @Query("SELECT COALESCE(SUM(total), 0) FROM returns")
-    suspend fun sumAllOnce(): Long
+    suspend fun sumAllOnce(): Double
 }
 
 @Dao

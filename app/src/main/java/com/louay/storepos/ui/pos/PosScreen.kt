@@ -1,8 +1,16 @@
 package com.louay.storepos.ui.pos
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,24 +49,22 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -72,12 +79,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -103,15 +112,18 @@ import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.StockChip
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.entranceRise
-import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.rememberPulseScale
+import com.louay.storepos.ui.components.stockStatusOf
+import com.louay.storepos.ui.components.StockStatus
 import androidx.compose.ui.graphics.graphicsLayer
+import com.louay.storepos.ui.theme.AccentAmber
+import com.louay.storepos.ui.theme.AccentGreen
+import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.glassFallbackColor
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
@@ -599,122 +611,89 @@ fun PosScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // dev.5 header block: title/shop row + search + categories +
-            // rate strip read as ONE designed header. The product tile
-            // geometry below is untouched (the owner praised it).
+            // v3 header: a SLIM top row — shop name and (with a live quote)
+            // the rate chip; the section title lives in the app bar above.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.PointOfSale, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "نقطة البيع",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        session?.storeName?.ifBlank { "متجري" } ?: "متجري",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                Text(
+                    session?.storeName?.ifBlank { "متجري" } ?: "متجري",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                if (rateQuote != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "شراء ${Numbers.money(rateQuote.buyOld)} • مبيع ${Numbers.money(rateQuote.sellOld)} ل.س",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
-            // Sticky live search + continuous-scan entry point. USB/Bluetooth HID
+            // SearchPill + continuous-scan entry point. USB/Bluetooth HID
             // scanners type straight into this field (barcode matches exactly).
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
+                PosSearchField(
                     value = query,
                     onValueChange = { viewModel.query.value = it },
-                    placeholder = { Text("ابحث عن منتج أو امسح باركود…") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    placeholder = "ابحث عن منتج أو امسح باركود…",
                     modifier = Modifier.weight(1f)
                 )
-                FilledTonalButton(
+                PosTonalPillButton(
                     onClick = { scanFeedback = null; showScanner = true },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(56.dp)
+                    modifier = Modifier.height(52.dp)
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
                     Spacer(Modifier.size(6.dp))
-                    Text("مسح")
+                    Text("مسح", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
+            Spacer(Modifier.height(12.dp))
 
-            // Exchange-rate strip (dev.5: part of the header block — moved
-            // up from above the cart bar, where dev.4 put it): the saved
-            // quote's two sides, shown only while a quote exists; the
-            // cashier sees the rate the cart converts at before checkout.
-            if (rateQuote != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        "دولار اليوم — شراء ${Numbers.money(rateQuote.buyOld)} • " +
-                            "مبيع ${Numbers.money(rateQuote.sellOld)} ل.س",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
-            // Category filter chips (owner-defined categories; hidden when none exist)
+            // Category pills (owner-defined categories; hidden when none exist)
             if (categories.isNotEmpty()) {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier.padding(bottom = 6.dp)
                 ) {
                     item(key = "cat_all") {
-                        FilterChip(
+                        PosCategoryPill(
+                            label = "الكل",
                             selected = categoryFilter == null,
-                            onClick = { viewModel.categoryFilter.value = null },
-                            label = { Text("الكل") }
+                            onClick = { viewModel.categoryFilter.value = null }
                         )
                     }
                     items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
                         val category = categories[index]
-                        FilterChip(
+                        PosCategoryPill(
+                            label = category.name,
                             selected = categoryFilter == category.id,
                             onClick = {
                                 viewModel.categoryFilter.value =
                                     if (categoryFilter == category.id) null else category.id
-                            },
-                            label = { Text(category.name) }
+                            }
                         )
                     }
                 }
@@ -724,18 +703,16 @@ fun PosScreen(
                 allProducts.isEmpty() -> EmptyState(
                     icon = Icons.Filled.PointOfSale,
                     title = "لا منتجات بعد",
-                    hint = "أضف منتجات من قسم المخزون لتبدأ البيع من هنا.",
                     modifier = Modifier.weight(1f)
                 )
                 products.isEmpty() -> EmptyState(
                     icon = Icons.Filled.SearchOff,
                     title = "لا نتائج مطابقة",
-                    hint = "جرّب كلمة بحث مختلفة.",
                     modifier = Modifier.weight(1f)
                 )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.weight(1f)
@@ -795,7 +772,7 @@ fun PosScreen(
                 onCheckout = { checkoutError = null; sheetOpen = true }
             )
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 176.dp))
     }
 
     // Precise quantity entry (e.g. 2.75 kg) — tap the quantity on a tile
@@ -849,25 +826,19 @@ fun PosScreen(
                 productVariants.forEach { variant ->
                     val inCartQty = viewModel.quantityInCart(product.id, variant.id)
                     val outOfStock = variant.quantity <= 0.0
-                    Card(
+                    PosTonalCard(
                         onClick = { if (!outOfStock) viewModel.addOne(product, variant) },
-                        enabled = !outOfStock,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     variant.name,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     "السعر: ${Numbers.money(Currency.effectiveSellPrice(product, variant, rateQuote?.sellOld))} ل.س",
@@ -890,15 +861,15 @@ fun PosScreen(
                 }
                 if (productVariants.isEmpty()) {
                     Text(
-                        "لا توجد متغيرات معرفة لهذا المنتج بعد.",
+                        "لا متغيرات لهذا المنتج",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                TextButton(
+                PosTonalPillButton(
                     onClick = { pickerProduct = null },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("إغلاق") }
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("إغلاق", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -1034,17 +1005,11 @@ fun PosScreen(
             onDismissRequest = { showHoldDialog = false },
             title = { Text("تعليق البيعة") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "ستُحفظ السلة جانبًا لتخدم زبونًا آخر ثم تستأنفها. " +
-                            "التعليق ليس بيعة: لا يتأثر المخزون ولا الديون ولا التقارير."
-                    )
-                    com.louay.storepos.ui.components.PremiumTextField(
-                        value = holdLabel,
-                        onValueChange = { holdLabel = it },
-                        label = "اسم البيعة المعلّقة (اختياري)"
-                    )
-                }
+                PosFormField(
+                    value = holdLabel,
+                    onValueChange = { holdLabel = it },
+                    label = "اسم البيعة المعلّقة (اختياري)"
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -1092,21 +1057,14 @@ fun PosScreen(
                     )
                 }
                 heldSales.forEach { held ->
-                    Card(
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    PosTonalCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         held.label.ifBlank { "بيعة بدون اسم" },
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.Bold
                                     )
                                     Text(
                                         "${Numbers.formatDateTime(held.createdAt)} — " +
@@ -1115,8 +1073,7 @@ fun PosScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        "المجموع عند التعليق: ${Numbers.money(held.totalAtHold)} ل.س" +
-                                            " (الأسعار تُقرأ حية عند الاستئناف)",
+                                        "المجموع عند التعليق: ${Numbers.money(held.totalAtHold)} ل.س",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1132,26 +1089,23 @@ fun PosScreen(
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            FilledTonalButton(
+                            Spacer(Modifier.height(10.dp))
+                            PosPrimaryButton(
+                                text = "استئناف",
+                                icon = Icons.Filled.History,
                                 onClick = {
                                     if (cart.isEmpty()) doResume(held)
                                     else pendingResume = held
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Filled.History, contentDescription = null)
-                                Spacer(Modifier.size(6.dp))
-                                Text("استئناف")
-                            }
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            )
                         }
                     }
                 }
-                TextButton(
+                PosTonalPillButton(
                     onClick = { showHeldList = false },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("إغلاق") }
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("إغلاق", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -1219,14 +1173,12 @@ fun PosScreen(
 }
 
 /**
- * Product tile (v1.8 — rebuilt to the INVENTORY card standard at the owner's
- * verdict «غير متناسقة بتاتا… يجب أن تكون متناسقة بقدر صفحة المخزون»): the
- * same [PremiumCard] shell, the same 3:4 image treatment, the same 14dp
- * content padding and 6dp rhythm as ProductGridCard. The stock chip sits on
- * its OWN row, sized to its content — in v1.7 it shared a SpaceBetween row
- * with the price, got squeezed to a sliver, and wrapped «300 قطعة» one glyph
- * per line; the chip's text is additionally hard-set to a single non-wrapping
- * line (see StockChip), so that failure mode cannot return.
+ * Product tile (v3 — photo-dominant): a wide photo band over a compact
+ * body — name (2 lines), the EFFECTIVE price in bold display type (a
+ * pegged product shows its live dollar-following SYP figure, exactly what
+ * a tap will charge), the secondary money line, and a stock DOT + quantity
+ * (never a wrappable chip). In-cart pools keep the v1.8 stepper strip /
+ * variant strip anatomy on primaryContainer.
  */
 @Composable
 private fun PosTile(
@@ -1240,7 +1192,7 @@ private fun PosTile(
     modifier: Modifier = Modifier
 ) {
     val inCart = inCartQty > 0.0
-    PremiumCard(
+    PosTonalCard(
         modifier = modifier,
         onClick = onTap
     ) {
@@ -1249,13 +1201,13 @@ private fun PosTile(
                 path = product.imagePath,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                    .aspectRatio(1.15f)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
             Column(
-                Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     product.name,
@@ -1265,23 +1217,19 @@ private fun PosTile(
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                // dev.6: the primary price is the EFFECTIVE one — a pegged
-                // product shows its live dollar-following SYP figure here,
-                // exactly what a tap will charge.
+                // dev.6: the primary price is the EFFECTIVE one.
                 val tilePrice = Currency.effectiveSellPrice(
                     product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
                 )
                 Text(
                     "${Numbers.money(tilePrice)} ل.س",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
                     maxLines = 1
                 )
                 // v1.2-dev.3: compact secondary line (new lira + USD) under
-                // the primary price — the tile composition itself (image,
-                // name, stock chip row) is untouched. A pegged product names
-                // its USD base instead of a back-computed equivalent.
+                // the primary price. A pegged product names its USD base
+                // instead of a back-computed equivalent.
                 val tileSecondary = if (product.usdSellPrice != null && rateQuote != null) {
                     Currency.pegSecondaryLine(tilePrice, product.usdSellPrice)
                 } else {
@@ -1297,17 +1245,38 @@ private fun PosTile(
                 }
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StockChip(product.quantity, product.unit)
-                }
-                if (product.hasVariants) {
-                    Text(
-                        "له متغيرات — اضغط للاختيار",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                    val dotColor = when (stockStatusOf(product.quantity)) {
+                        StockStatus.AVAILABLE -> AccentGreen
+                        StockStatus.LOW -> AccentAmber
+                        StockStatus.OUT -> AccentRed
+                    }
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
                     )
+                    Text(
+                        "${Numbers.qty(product.quantity)} ${product.unit}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (product.hasVariants) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "له متغيرات",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             if (inCart && product.hasVariants) {
@@ -1317,7 +1286,7 @@ private fun PosTile(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1337,7 +1306,7 @@ private fun PosTile(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AnimatedIconButton(
-                        onClick = onMinus, modifier = Modifier.size(36.dp), playClick = false
+                        onClick = onMinus, modifier = Modifier.size(38.dp), playClick = false
                     ) {
                         Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
                     }
@@ -1348,7 +1317,7 @@ private fun PosTile(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     AnimatedIconButton(
-                        onClick = onPlus, modifier = Modifier.size(36.dp), playClick = false
+                        onClick = onPlus, modifier = Modifier.size(38.dp), playClick = false
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = "زيادة")
                     }
@@ -1358,8 +1327,11 @@ private fun PosTile(
     }
 }
 
-/** Persistent bottom bar: hold/resume row + item count + total + checkout button. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Bottom action zone (v3): a slim tonal hold/resume row over the FLOATING
+ * dark cart bar (inverse surface) — count bubble, animated total, the
+ * currency chip while a quote exists, and the dominant checkout segment.
+ */
 @Composable
 private fun CartSummaryBar(
     itemCount: Int,
@@ -1373,117 +1345,180 @@ private fun CartSummaryBar(
     onShowHeld: () -> Unit,
     onCheckout: () -> Unit
 ) {
-    Column {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         // Hold / resume row (v1.11): park this cart, or pick a parked one up.
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            FilledTonalButton(
+            PosTonalPillButton(
                 onClick = onHold,
                 enabled = enabled,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(44.dp)
             ) {
-                Icon(Icons.Filled.PauseCircle, contentDescription = null)
+                Icon(Icons.Filled.PauseCircle, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("تعليق البيعة")
+                Text("تعليق البيعة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
-            FilledTonalButton(
+            PosTonalPillButton(
                 onClick = onShowHeld,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(44.dp)
             ) {
-                Icon(Icons.Filled.History, contentDescription = null)
+                Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("المعلّقة (${Numbers.int(heldCount)})")
+                Text(
+                    "المعلّقة (${Numbers.int(heldCount)})",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        // dev.5 redesigned cart bar: the total is the DOMINANT number
-        // (headlineMedium), the item count sits above it, the currency
-        // toggle (same state the checkout sheet drives) sits beside it
-        // while a quote exists, and checkout is a full-height dominant
-        // gradient block. The rate strip moved to the header (dev.5).
-        Row(
+        // The floating bar itself.
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .shadow(10.dp, RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.inverseSurface)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "${Numbers.int(itemCount)} صنف في السلة",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "${Numbers.money(total)} ل.س",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1
-                )
-                // v1.2-dev.3: the cart total on the other two scales.
-                Currency.secondaryLine(total, rateQuote?.sellOld)?.let { secondary ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Count bubble.
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        secondary,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        Numbers.int(itemCount),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
-            }
-            if (rateQuote != null) {
-                SingleChoiceSegmentedButtonRow {
-                    listOf(Currencies.SYP to "ل.س", Currencies.USD to "$").forEachIndexed { index, (code, label) ->
-                        SegmentedButton(
-                            selected = cartCurrency == code,
-                            onClick = { onCurrencyChange(code) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2)
-                        ) { Text(label) }
+                Column(Modifier.weight(1f)) {
+                    AnimatedCartTotal(total = total)
+                    // v1.2-dev.3: the cart total on the other two scales.
+                    Currency.secondaryLine(total, rateQuote?.sellOld)?.let { secondary ->
+                        Text(
+                            secondary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.65f),
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (rateQuote != null) {
+                    PosCurrencyChip(
+                        cartCurrency = cartCurrency,
+                        onCurrencyChange = onCurrencyChange
+                    )
+                }
+                // Dominant checkout segment; the cart icon pulses on growth.
+                val cartPulse = rememberPulseScale(itemCount)
+                val checkoutInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (enabled) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.18f)
+                        )
+                        .clickable(
+                            interactionSource = checkoutInteraction,
+                            indication = null,
+                            enabled = enabled,
+                            onClick = onCheckout
+                        )
+                        .animatedPress(checkoutInteraction, pressedScale = 0.95f)
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.ShoppingCart, contentDescription = null,
+                            tint = if (enabled) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.6f),
+                            modifier = Modifier.size(22.dp)
+                                .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
+                        )
+                        Spacer(Modifier.size(7.dp))
+                        Text(
+                            "إتمام البيع",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (enabled) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.6f)
+                        )
                     }
                 }
             }
-            val brush = primaryGradient()
+        }
+    }
+}
+
+/** The cart total, rolling to its new figure on every change (v3 motion). */
+@Composable
+private fun AnimatedCartTotal(total: Double) {
+    val style = MaterialTheme.typography.headlineMedium.copy(
+        fontSize = 28.sp,
+        fontWeight = FontWeight.ExtraBold,
+        color = MaterialTheme.colorScheme.inverseOnSurface
+    )
+    if (!LocalAnimationsEnabled.current) {
+        Text("${Numbers.money(total)} ل.س", style = style, maxLines = 1)
+        return
+    }
+    AnimatedContent(
+        targetState = total,
+        transitionSpec = {
+            (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
+                (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 3 })
+        },
+        label = "cartTotal"
+    ) { animatedTotal ->
+        Text("${Numbers.money(animatedTotal)} ل.س", style = style, maxLines = 1)
+    }
+}
+
+/** Mini currency toggle living inside the dark bar (ل.س / $). */
+@Composable
+private fun PosCurrencyChip(cartCurrency: String, onCurrencyChange: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        listOf(Currencies.SYP to "ل.س", Currencies.USD to "$").forEach { (code, label) ->
+            val selected = cartCurrency == code
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(
-                        if (enabled) brush
-                        else androidx.compose.ui.graphics.Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        )
+                        if (selected) MaterialTheme.colorScheme.inverseOnSurface
+                        else Color.Transparent
                     )
-                    .clickable(enabled = enabled, onClick = onCheckout)
-                    .padding(horizontal = 26.dp, vertical = 18.dp),
+                    .clickable { onCurrencyChange(code) }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // v1.10: the cart icon pulses whenever the count grows.
-                val cartPulse = rememberPulseScale(itemCount)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.ShoppingCart, contentDescription = null,
-                        tint = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                            .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        "إتمام البيع",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) MaterialTheme.colorScheme.inverseSurface
+                    else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                )
             }
         }
     }
@@ -1548,18 +1583,20 @@ private fun CheckoutSheetContent(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // Big total header: title + the dominant figure (32sp ExtraBold).
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("إتمام البيع", style = MaterialTheme.typography.titleLarge)
+            Text("إتمام البيع", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
                 displayMoney(total),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontSize = 30.sp, fontWeight = FontWeight.ExtraBold
+                ),
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -1569,19 +1606,12 @@ private fun CheckoutSheetContent(
         // is off or no fetch ever succeeded — no quote, no dollar option).
         if (rateQuote != null) {
             val currencies = listOf(Currencies.SYP to "ل.س", Currencies.USD to "$ دولار")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                currencies.forEachIndexed { index, (code, label) ->
-                    SegmentedButton(
-                        selected = cartCurrency == code,
-                        onClick = { onCartCurrencyChange(code) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index, count = currencies.size
-                        )
-                    ) {
-                        Text(label)
-                    }
-                }
-            }
+            PosSegmentedPills(
+                labels = currencies.map { it.second },
+                selectedIndex = currencies.indexOfFirst { it.first == cartCurrency }.coerceAtLeast(0),
+                onSelect = { index -> onCartCurrencyChange(currencies[index].first) },
+                modifier = Modifier.fillMaxWidth()
+            )
             if (inUsd) {
                 Text(
                     "سعر الصرف (مبيع): ${Numbers.money(sellRate ?: 0.0)} ل.س/$ — " +
@@ -1592,41 +1622,51 @@ private fun CheckoutSheetContent(
             }
         }
 
-        // Cart lines (compact, removable)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            cart.forEach { line ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        line.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "${Numbers.qty(line.quantity)} ${line.unit} × ${displayMoney(line.unitPrice)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AnimatedIconButton(
-                        onClick = { onRemoveLine(line) },
-                        modifier = Modifier.size(36.dp),
-                        playClick = false
-                    ) {
-                        Icon(
-                            Icons.Filled.Delete, contentDescription = "حذف من السلة",
-                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)
+        // Cart lines (compact, removable) in ONE tonal card.
+        PosTonalCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                cart.forEachIndexed { index, line ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                         )
                     }
-                    Text(
-                        displayMoney(line.lineTotal),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            line.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${Numbers.qty(line.quantity)} ${line.unit} × ${displayMoney(line.unitPrice)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        AnimatedIconButton(
+                            onClick = { onRemoveLine(line) },
+                            modifier = Modifier.size(36.dp),
+                            playClick = false
+                        ) {
+                            Icon(
+                                Icons.Filled.Delete, contentDescription = "حذف من السلة",
+                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            displayMoney(line.lineTotal),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
         // Customer selector + quick-add
         Text("الزبون", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1635,9 +1675,9 @@ private fun CheckoutSheetContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1655,14 +1695,10 @@ private fun CheckoutSheetContent(
                 }
             }
         } else {
-            OutlinedTextField(
+            PosSearchField(
                 value = customerQuery,
                 onValueChange = { customerQuery = it },
-                placeholder = { Text("ابحث عن زبون… أو اتركه فارغًا لزبون عابر") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                placeholder = "ابحث عن زبون…"
             )
             if (customerResults.isNotEmpty()) {
                 Column {
@@ -1670,9 +1706,9 @@ private fun CheckoutSheetContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSelectCustomer(result); customerQuery = "" }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(Modifier.weight(1f)) {
@@ -1697,44 +1733,32 @@ private fun CheckoutSheetContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        FilledTonalButton(
+        PosTonalPillButton(
             onClick = { showQuickAdd = true },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(14.dp)
+            modifier = Modifier.fillMaxWidth().height(50.dp)
         ) {
             Icon(Icons.Filled.PersonAdd, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text("＋ زبون جديد", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Text("زبون جديد", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         }
 
-        // Payment
+        // Payment: modes as a segmented pill group; partial/credit stay
+        // disabled until a registered customer is attached (walk-in rule).
         Text("طريقة الدفع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         val modes = listOf(
             PaymentModes.FULL to "كامل",
             PaymentModes.PARTIAL to "جزئي",
             PaymentModes.CREDIT to "آجل"
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            modes.forEachIndexed { index, (mode, label) ->
-                SegmentedButton(
-                    selected = paymentMode == mode,
-                    onClick = { onPaymentModeChange(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                    enabled = mode == PaymentModes.FULL || selectedCustomer != null
-                ) {
-                    Text(label)
-                }
-            }
-        }
-        if (selectedCustomer == null) {
-            Text(
-                "الدفع الجزئي والآجل يتطلبان اختيار زبون مسجل أو إضافة زبون جديد.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        PosSegmentedPills(
+            labels = modes.map { it.second },
+            selectedIndex = modes.indexOfFirst { it.first == paymentMode }.coerceAtLeast(0),
+            onSelect = { index -> onPaymentModeChange(modes[index].first) },
+            enabledFor = { index -> modes[index].first == PaymentModes.FULL || selectedCustomer != null },
+            modifier = Modifier.fillMaxWidth()
+        )
         if (paymentMode == PaymentModes.PARTIAL) {
-            PremiumTextField(
+            PosFormField(
                 value = paidText,
                 onValueChange = { onPaidTextChange(Numbers.sanitizeDecimal(it)) },
                 label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (ل.س)",
@@ -1752,8 +1776,8 @@ private fun CheckoutSheetContent(
         checkoutError?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
-        GradientButton(
-            text = "تأكيد البيع وإصدار الفاتورة",
+        PosPrimaryButton(
+            text = "تأكيد البيع",
             icon = Icons.Filled.PointOfSale,
             enabled = !busy && cart.isNotEmpty(),
             onClick = onConfirm,
@@ -1772,5 +1796,248 @@ private fun CheckoutSheetContent(
                 showQuickAdd = false
             }
         )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v3 screen-local primitives (design system v3 — «quiet luxury»): tonal
+// cards, pill search, tonal fields, segmented pill groups and the primary /
+// tonal pill buttons, composed from MaterialTheme roles + the shared press
+// spring. Kept file-local until the shared Components v3 lands.
+// ---------------------------------------------------------------------------
+
+/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary, press spring. */
+@Composable
+private fun PosTonalCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    )
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val border = BorderStroke(
+        1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    )
+    val shape = RoundedCornerShape(24.dp)
+    if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
+        Card(
+            modifier = modifier.animatedPress(interaction, pressedScale = 0.97f),
+            shape = shape, colors = colors, elevation = elevation,
+            border = border, onClick = onClick, interactionSource = interaction
+        ) { content() }
+    } else {
+        Card(
+            modifier = modifier, shape = shape, colors = colors,
+            elevation = elevation, border = border
+        ) { content() }
+    }
+}
+
+/** SearchPill: 52dp, surfaceContainerHigh, full pill, search icon. */
+@Composable
+private fun PosSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        singleLine = true,
+        shape = RoundedCornerShape(50),
+        modifier = modifier.height(52.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    )
+}
+
+/** Tonal filled form field (56dp family) with a floating label. */
+@Composable
+private fun PosFormField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
+        modifier = modifier.fillMaxWidth(),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    )
+}
+
+/** The one dominant action: 52dp primary pill with the shared press spring. */
+@Composable
+private fun PosPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Tonal pill button: surfaceContainerHigh fill, onSurface content. */
+@Composable
+private fun PosTonalPillButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        content = { content() }
+    )
+}
+
+/** One category pill: selected = primary fill, otherwise tonal. */
+@Composable
+private fun PosCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animatedPress(interaction, pressedScale = 0.94f)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Segmented pill group (Expressive button-group look): a tonal track of
+ * connected pills; the selected pill fills with primary. Options can be
+ * individually disabled (dimmed, untappable).
+ */
+@Composable
+private fun PosSegmentedPills(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabledFor: (Int) -> Boolean = { true }
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val optionEnabled = enabledFor(index)
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else Color.Transparent
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        enabled = optionEnabled,
+                        onClick = { onSelect(index) }
+                    )
+                    .animatedPress(interaction, pressedScale = 0.95f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        selected -> MaterialTheme.colorScheme.onPrimary
+                        optionEnabled -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    },
+                    maxLines = 1
+                )
+            }
+        }
     }
 }

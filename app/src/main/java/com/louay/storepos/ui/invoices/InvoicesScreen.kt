@@ -2,18 +2,27 @@ package com.louay.storepos.ui.invoices
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.LocalShipping
@@ -22,14 +31,10 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -147,14 +153,160 @@ class InvoicesViewModel(
     suspend fun exportAll(): ExportedFile = exportRepository.exportAll()
 }
 
+// ---------------------------------------------------------------------------
+// Design v3 screen-local anatomy (quiet luxury): in-content large title,
+// pill search, connected-pill segmented group, tonal stat tiles. Composed
+// against MaterialTheme roles so the v3 type/color foundations flow in.
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun V3LargeTitle(
+    title: String,
+    subtitle: String?,
+    trailing: @Composable () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun V3SearchPill(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(52.dp),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Filled.Search, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    Box {
+                        if (value.isEmpty()) {
+                            Text(
+                                placeholder,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        inner()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun V3SegmentedGroup(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .clickable { onSelect(index) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun V3StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 /**
  * «الفواتير» — ONE register for both invoice kinds (dev.5, owner's
- * information architecture). Replaces the separate sales/purchases lists:
- * filter segments [الكل | مبيعات | مشتريات], one mixed chronological list,
- * a summary strip for the visible segment (what is still owed, in each
- * direction), and the combined Excel export.
+ * information architecture). Design v3 composition: large in-content
+ * title, pill search, connected segmented group, per-segment summary
+ * tiles, and rows built on a tonal kind-icon circle + display total +
+ * balance chip.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun InvoicesScreen(
     container: AppContainer,
@@ -181,33 +333,13 @@ fun InvoicesScreen(
 
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                InvoiceKindFilter.entries.forEachIndexed { index, option ->
-                    SegmentedButton(
-                        selected = filter == option,
-                        onClick = { viewModel.filter.value = option },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index, count = InvoiceKindFilter.entries.size
-                        )
-                    ) { Text(option.label) }
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            V3LargeTitle(
+                title = "الفواتير",
+                subtitle = "${Numbers.int(entries.size)} فاتورة"
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { viewModel.query.value = it },
-                    placeholder = { Text("ابحث برقم الفاتورة أو الاسم…") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                )
                 if (exporting) {
                     CircularProgressIndicator(Modifier.size(28.dp))
                 } else {
@@ -236,41 +368,32 @@ fun InvoicesScreen(
                     }
                 }
             }
-            // Summary strip for the visible segment: the money still owed,
+            V3SearchPill(
+                value = query,
+                onValueChange = { viewModel.query.value = it },
+                placeholder = "ابحث برقم الفاتورة أو الاسم…"
+            )
+            V3SegmentedGroup(
+                options = InvoiceKindFilter.entries.map { it.label },
+                selectedIndex = InvoiceKindFilter.entries.indexOf(filter),
+                onSelect = { viewModel.filter.value = InvoiceKindFilter.entries[it] }
+            )
+            // Summary tiles for the visible segment: the money still owed,
             // in the direction(s) the segment shows.
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    if (filter != InvoiceKindFilter.PURCHASES) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "مستحق من الزبائن",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                "${Numbers.money(salesOutstanding)} ل.س",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    if (filter != InvoiceKindFilter.SALES) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "مستحق للمورّدين",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                "${Numbers.money(supplierOwed)} ل.س",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (filter != InvoiceKindFilter.PURCHASES) {
+                    V3StatTile(
+                        label = "مستحق من الزبائن",
+                        value = "${Numbers.money(salesOutstanding)} ل.س",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (filter != InvoiceKindFilter.SALES) {
+                    V3StatTile(
+                        label = "مستحق للمورّدين",
+                        value = "${Numbers.money(supplierOwed)} ل.س",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -287,21 +410,27 @@ fun InvoicesScreen(
                 modifier = Modifier.weight(1f)
             )
             else -> LazyColumn(
-                contentPadding = PaddingValues(Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 items(entries, key = { it.stableKey }, contentType = { "invoice_entry" }) { entry ->
-                    when (entry) {
-                        is InvoiceListEntry.Sale -> SaleInvoiceRow(
-                            invoice = entry.invoice,
-                            remaining = entry.remaining,
-                            onClick = { onOpenInvoice(entry.invoice.id) }
+                    Box(
+                        Modifier.animateItemPlacement(
+                            spring(dampingRatio = 0.82f, stiffness = 420f)
                         )
-                        is InvoiceListEntry.Purchase -> PurchaseInvoiceRow(
-                            purchase = entry.purchase,
-                            onClick = { onOpenPurchase(entry.purchase.id) }
-                        )
+                    ) {
+                        when (entry) {
+                            is InvoiceListEntry.Sale -> SaleInvoiceRow(
+                                invoice = entry.invoice,
+                                remaining = entry.remaining,
+                                onClick = { onOpenInvoice(entry.invoice.id) }
+                            )
+                            is InvoiceListEntry.Purchase -> PurchaseInvoiceRow(
+                                purchase = entry.purchase,
+                                onClick = { onOpenPurchase(entry.purchase.id) }
+                            )
+                        }
                     }
                 }
             }
@@ -309,30 +438,25 @@ fun InvoicesScreen(
     }
 }
 
-/** «بيع» / «شراء» kind badge — the two kinds read differently at a glance. */
+/** Tonal kind-icon circle: sale = primary tint, purchase = tertiary tint. */
 @Composable
-private fun KindBadge(isSale: Boolean) {
-    val color = if (isSale) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.tertiary
-    Row(
+private fun KindCircle(isSale: Boolean) {
+    val container = if (isSale) MaterialTheme.colorScheme.primaryContainer
+    else MaterialTheme.colorScheme.tertiaryContainer
+    val content = if (isSale) MaterialTheme.colorScheme.onPrimaryContainer
+    else MaterialTheme.colorScheme.onTertiaryContainer
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(container),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             if (isSale) Icons.Filled.PointOfSale else Icons.Filled.LocalShipping,
             contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(13.dp)
-        )
-        Text(
-            if (isSale) "بيع" else "شراء",
-            style = MaterialTheme.typography.labelMedium,
-            color = color,
-            fontWeight = FontWeight.Bold
+            tint = content,
+            modifier = Modifier.size(24.dp)
         )
     }
 }
@@ -340,49 +464,46 @@ private fun KindBadge(isSale: Boolean) {
 @Composable
 private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: () -> Unit) {
     PremiumCard(onClick = onClick) {
-        Column(
+        Row(
             Modifier.padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    KindBadge(isSale = true)
-                    Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
+            KindCircle(isSale = true)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    invoice.serial,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    invoice.customerName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1
+                )
                 Text(
                     Numbers.formatDateTime(invoice.createdAt),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(invoice.customerName, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     Numbers.money(invoice.total) + " ل.س",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                MoneyChip("المدفوع: ${Numbers.money(invoice.paid)}")
-                if (remaining > 0.0) {
-                    MoneyChip("المتبقي: ${Numbers.money(remaining)}", debt = true)
-                } else {
-                    MoneyChip("مسددة بالكامل", settled = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (invoice.isUsd) MoneyChip("بالدولار $")
+                    if (remaining > 0.0) {
+                        MoneyChip("المتبقي: ${Numbers.money(remaining)}", debt = true)
+                    } else {
+                        MoneyChip("مدفوعة", settled = true)
+                    }
                 }
-                if (invoice.isUsd) MoneyChip("بالدولار $")
             }
         }
     }
@@ -391,49 +512,46 @@ private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: (
 @Composable
 private fun PurchaseInvoiceRow(purchase: PurchaseInvoiceEntity, onClick: () -> Unit) {
     PremiumCard(onClick = onClick) {
-        Column(
+        Row(
             Modifier.padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    KindBadge(isSale = false)
-                    Text(purchase.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
+            KindCircle(isSale = false)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    purchase.serial,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    purchase.supplierName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1
+                )
                 Text(
                     Numbers.formatDateTime(purchase.createdAt),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(purchase.supplierName, style = MaterialTheme.typography.bodyLarge)
                 Text(
                     Numbers.money(purchase.total) + " ل.س",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
                 )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                MoneyChip("المدفوع: ${Numbers.money(purchase.paid)}")
-                if (purchase.remaining > 0.0) {
-                    MoneyChip("المتبقي للمورّد: ${Numbers.money(purchase.remaining)}", debt = true)
-                } else {
-                    MoneyChip("مسددة بالكامل", settled = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (purchase.isUsd) MoneyChip("بالدولار $")
+                    if (purchase.remaining > 0.0) {
+                        MoneyChip("المتبقي للمورّد: ${Numbers.money(purchase.remaining)}", debt = true)
+                    } else {
+                        MoneyChip("مدفوعة", settled = true)
+                    }
                 }
-                if (purchase.isUsd) MoneyChip("بالدولار $")
             }
         }
     }

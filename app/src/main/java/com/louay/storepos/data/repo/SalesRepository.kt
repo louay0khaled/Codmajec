@@ -178,9 +178,48 @@ class SalesRepository(
         returnDao.observeAll()
     ) { invoices, payments, returns -> computeInvoiceRemainingMap(invoices, payments, returns) }
 
-    // Dashboard economic study (v1.8) — all SQL aggregates, see the DAOs.
-    fun observePeriodFigures(from: Long, to: Long): Flow<PeriodFigures> =
-        invoiceDao.observePeriodFigures(from, to)
+    // Dashboard economic study (v1.8) — SQL aggregates, see the DAOs, with
+    // the profit term completed here (dev.7 audit): the DAO's SQL computes
+    // the items margin only; [observePeriodProfit] is the ONE profit
+    // definition (snapshot costs + returns valued at their original lines)
+    // and its value always replaces the SQL term before any consumer reads
+    // the figures.
+    fun observePeriodFigures(from: Long, to: Long): Flow<PeriodFigures> = combine(
+        invoiceDao.observePeriodFigures(from, to),
+        observePeriodProfit(from, to)
+    ) { figures, profit -> figures.copy(estimatedProfit = profit) }
+
+    /**
+     * Period profit (DB v9, dev.7 audit) — the single formula every profit
+     * consumer reads:
+     *   Σ_items(lineTotal − qty × unitCost snapshot)
+     *   − Σ_returnItems(qty × (originalLine.unitPrice − originalLine.unitCost))
+     * over the period (sales by invoice date, refunds by return date). The
+     * cost is the snapshot frozen at sale time, so editing a product's
+     * purchase price today never rewrites yesterday's profit — the pre-v9
+     * formula valued history at CURRENT prices. A return line whose
+     * original invoice line no longer exists falls back to its JSON price
+     * with cost 0 (full margin handed back).
+     */
+    fun observePeriodProfit(from: Long, to: Long): Flow<Double> = combine(
+        itemDao.observeByPeriod(from, to),
+        returnDao.observeByPeriod(from, to),
+        itemDao.observeAll()
+    ) { periodItems, periodReturns, allItems ->
+        var profit = periodItems.sumOf { it.lineTotal - it.quantity * it.unitCost }
+        val originalsByInvoice = allItems.groupBy { it.invoiceId }
+            .mapValues { entry -> entry.value.groupBy { StockLineKey(it.productId, it.variantId) } }
+        for (ret in periodReturns) {
+            val originals = originalsByInvoice[ret.invoiceId].orEmpty()
+            for (line in parseReturnItems(ret.itemsJson)) {
+                val original = originals[line.stockKey]?.firstOrNull()
+                val unitPrice = original?.unitPrice ?: line.price
+                val unitCost = original?.unitCost ?: 0.0
+                profit -= line.qty * (unitPrice - unitCost)
+            }
+        }
+        profit
+    }
 
     fun observeDailyRevenue(from: Long, to: Long): Flow<List<DayRevenueRow>> =
         invoiceDao.observeDailyRevenue(from, to)
@@ -329,8 +368,11 @@ class SalesRepository(
             }
             require(lines.isNotEmpty()) { "اختر منتجًا واحدًا على الأقل للإرجاع" }
 
-            val total = Math.round(lines.sumOf { it.lineTotal })
-            require(total > 0) { "مبلغ المرتجع صفر" }
+            // DB v9 (dev.7 audit): the refund total is the EXACT
+            // Σ qty × snapshot unitPrice — no per-event whole-pound rounding
+            // (0.5-unit returns used to over-refund on every event).
+            val total = lines.sumOf { it.lineTotal }
+            require(total > 0.0) { "مبلغ المرتجع صفر" }
             val now = System.currentTimeMillis()
 
             // The split, against the customer's shared-model balance BEFORE
@@ -340,7 +382,7 @@ class SalesRepository(
             val customerId = invoice.customerId
             val cashRefunded: Double = if (customerId != null) {
                 val ledgerBefore = loadCustomerLedger(customerId)
-                val split = computeReturnSplit(ledgerBefore.balance, total.toDouble())
+                val split = computeReturnSplit(ledgerBefore.balance, total)
                 if (settleExcessAsCash) {
                     // Owner's rule, made executable: cash handed back may
                     // never exceed the net cash the shop actually holds from
@@ -360,7 +402,7 @@ class SalesRepository(
             } else {
                 // Walk-in sale: no account exists to hold a credit — the whole
                 // refund is physically handed back at the till.
-                total.toDouble()
+                total
             }
 
             // (a) the returns row, with invoice-line snapshots
@@ -420,7 +462,7 @@ class SalesRepository(
                     PaymentEntity(
                         customerId = customerId,
                         invoiceId = invoiceId,
-                        amount = total.toDouble(),
+                        amount = total,
                         createdAt = now,
                         note = "مرتجع — فاتورة #${invoice.serial}"
                     )
@@ -518,6 +560,18 @@ class SalesRepository(
             )
             itemDao.insertAll(
                 lines.map { line ->
+                    // DB v9 cost snapshot: the resolved purchase price AT
+                    // SALE TIME (the variant's own when set, else the
+                    // product's) — profit is computed from this forever,
+                    // never from whatever the product costs later.
+                    val product = productDao.getById(line.productId)
+                    val variant = line.variantId?.let { variantDao.getById(it) }
+                    val unitCost = when {
+                        variant != null && product != null ->
+                            variant.effectivePurchasePrice(product.purchasePrice)
+                        product != null -> product.purchasePrice
+                        else -> variant?.purchasePrice ?: 0.0
+                    }
                     InvoiceItemEntity(
                         invoiceId = invoiceId,
                         productId = line.productId,
@@ -526,6 +580,7 @@ class SalesRepository(
                         quantity = line.quantity,
                         unitPrice = line.unitPrice,
                         lineTotal = line.lineTotal,
+                        unitCost = unitCost,
                         variantId = line.variantId,
                         variantName = line.variantName
                     )

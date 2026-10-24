@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,7 +45,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
+import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
@@ -131,7 +135,7 @@ fun AuthScreen(container: AppContainer) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(primaryGradient())
     ) {
         Column(
             modifier = Modifier
@@ -140,25 +144,45 @@ fun AuthScreen(container: AppContainer) {
                 .padding(horizontal = Spacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(Spacing.xl))
-            // Brand mark — the same luxury bag glyph as the launcher icon, store identity first
-            BrandMark(
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(Spacing.md))
+            Spacer(Modifier.height(56.dp))
+            // Brand block (v3 blueprint): the logo disc on the full-bleed
+            // brand gradient — the shop's own logo once a profile exists,
+            // the app brand mark before that.
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                val logoPath = current?.logoPath.orEmpty()
+                if (current?.hasProfile == true && logoPath.isNotBlank()) {
+                    LogoImage(
+                        path = logoPath,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else {
+                    BrandMark(
+                        modifier = Modifier.size(46.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
             Text(
                 "متجري POS",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.displayMedium,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold
             )
             Text(
                 "محاسبة ومخزون متجرك — بلا إنترنت",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color.White.copy(alpha = 0.85f)
             )
-            Spacer(Modifier.height(Spacing.lg))
+            Spacer(Modifier.height(28.dp))
 
             PremiumCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -281,7 +305,7 @@ fun AuthScreen(container: AppContainer) {
             Text(
                 "طُوِّر بواسطة لؤي خالد",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color.White.copy(alpha = 0.75f)
             )
             Spacer(Modifier.height(Spacing.lg))
         }

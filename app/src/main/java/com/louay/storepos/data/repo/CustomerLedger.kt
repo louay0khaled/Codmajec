@@ -85,18 +85,21 @@ data class CustomerLedger(
 /**
  * Builds the ledger for ONE customer from their own rows (any order).
  *
- * Per-invoice remaining (display-only truth):
- *   remaining(invoice) = invoice.total − invoice.paid (at sale)
- *                        − returns against this invoice
- *                        − FIFO-allocated later payments
- * where «later payments» = the customer's cash that was not already
- * attributed at sale time (pool = cashPaid − Σ invoices.paid — in practice
- * the unlinked «تسديد دفعة» rows plus any overpayment), allocated to the
- * OLDEST open invoice first. Because allocation is pure arithmetic on the
- * pool total, a stored customer credit is absorbed by future invoices
- * automatically: a new invoice simply becomes the next open invoice the
- * remaining pool flows into. There is deliberately NO separate
- * apply-credit flow anywhere in the app.
+ * Per-invoice remaining (display-only truth) — the NET model (dev.7 audit):
+ *   netTotal(invoice) = invoice.total − Σ returns against this invoice
+ *   pool              = cashPaid − cashRefunded   (ALL the customer's cash,
+ *                        sale-time payments included — they are payment rows)
+ *   allocate FIFO by invoice date: alloc_i = min(pool, netTotal_i),
+ *   remaining_i = netTotal_i − alloc_i.
+ * A return kept as credit shrinks its own invoice's netTotal while the cash
+ * that paid for it stays in the pool, so the excess flows FIFO into LATER
+ * invoices automatically — the credit is absorbed by the next invoice with
+ * no separate apply-credit flow anywhere in the app. (The pre-dev.7 model
+ * subtracted sale-time invoice.paid from the pool BEFORE allocating, which
+ * stranded exactly that excess: the customer header said 20 owed while the
+ * invoice card still said 50.) The identity Σ remaining == max(0, balance)
+ * holds by construction: Σ netTotal − min(pool, Σ netTotal) ==
+ * max(0, (purchases − returns) − (cashPaid − cashRefunded)).
  */
 fun buildCustomerLedger(
     invoices: List<InvoiceEntity>,
@@ -104,22 +107,20 @@ fun buildCustomerLedger(
     returns: List<ReturnEntity>
 ): CustomerLedger {
     val totalPurchases = invoices.sumOf { it.total }
-    val totalReturns = returns.sumOf { it.total.toDouble() }
+    val totalReturns = returns.sumOf { it.total }
     val cashRefunded = returns.sumOf { it.cashRefunded }
     val cashPaid = payments.filterNot { it.isReturnCredit() }.sumOf { it.amount }
 
-    // FIFO allocation of unattributed cash, oldest invoice first.
+    // FIFO allocation of the customer's net cash over NET invoice totals,
+    // oldest invoice first.
     val returnsByInvoice = returns.groupBy { it.invoiceId }
-        .mapValues { entry -> entry.value.sumOf { it.total.toDouble() } }
-    var pool = maxOf(0.0, cashPaid - invoices.sumOf { it.paid })
+        .mapValues { entry -> entry.value.sumOf { it.total } }
+    var pool = cashPaid - cashRefunded
     val remaining = LinkedHashMap<Long, Double>()
     for (invoice in invoices.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
-        val open = maxOf(
-            0.0,
-            invoice.total - invoice.paid - (returnsByInvoice[invoice.id] ?: 0.0)
-        )
-        val allocated = minOf(pool, open)
-        remaining[invoice.id] = open - allocated
+        val netTotal = maxOf(0.0, invoice.total - (returnsByInvoice[invoice.id] ?: 0.0))
+        val allocated = minOf(maxOf(pool, 0.0), netTotal)
+        remaining[invoice.id] = netTotal - allocated
         pool -= allocated
     }
 
@@ -158,7 +159,7 @@ fun computeInvoiceRemainingMap(
             result.putAll(ledger.invoiceRemaining)
         }
     val returnsByInvoice = returns.groupBy { it.invoiceId }
-        .mapValues { entry -> entry.value.sumOf { it.total.toDouble() } }
+        .mapValues { entry -> entry.value.sumOf { it.total } }
     invoices.filter { it.customerId == null }.forEach { invoice ->
         result[invoice.id] = maxOf(
             0.0,

@@ -199,6 +199,14 @@ data class InvoiceItemEntity(
     val quantity: Double,
     val unitPrice: Double,
     val lineTotal: Double,
+    /**
+     * Cost snapshot (DB v9): the resolved purchase price (variant's own when
+     * set, else the product's) AT SALE TIME, written by checkout. Profit is
+     * computed from this snapshot, never from the product's current purchase
+     * price, so later price edits never rewrite history. Pre-v9 rows are
+     * backfilled by the migration from the then-current prices (best effort).
+     */
+    @ColumnInfo(defaultValue = "0") val unitCost: Double = 0.0,
     /** Variant snapshot (v1.6): which variant was sold, under its name at sale time. */
     val variantId: Long? = null,
     val variantName: String? = null
@@ -312,14 +320,16 @@ data class SettingEntity(
  * One refund event against an existing invoice (v1.5, DB v2 — table #9).
  * [itemsJson] is an org.json array of {productId, name, qty, price} snapshots taken
  * from the invoice lines, so a return stays readable even if the product is later
- * edited or deleted. [total] is whole Syrian pounds (rounded at write time).
+ * edited or deleted. [total] is the EXACT Σ qty × snapshot unitPrice — a REAL
+ * since DB v9 (it was a whole-pound-rounded INTEGER before, which over-refunded
+ * fractional-quantity returns on every event).
  */
 @Entity(tableName = "returns")
 data class ReturnEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val invoiceId: Long,
     val customerId: Long? = null,
-    val total: Long,
+    val total: Double,
     val itemsJson: String,
     val createdAt: Long = System.currentTimeMillis(),
     /**
@@ -403,9 +413,12 @@ data class PurchaseWithItems(
 
 /**
  * All money figures for one period [from, to) in a single row.
- * [estimatedProfit] is revenue minus item cost, where cost uses each product's
- * CURRENT purchase price (invoice_items keeps no cost snapshot), so the UI
- * labels it «ربح تقديري» — an estimate, not booked profit.
+ * [estimatedProfit] is revenue minus item cost at the DB v9 cost SNAPSHOT
+ * (invoice_items.unitCost, frozen at sale time), minus the margin of the
+ * period's returns valued at their ORIGINAL invoice lines' snapshots — the
+ * returns half is computed in SalesRepository (return items live in JSON),
+ * which always replaces the DAO's items-only term with the full formula.
+ * Still labeled «ربح تقديري»: pre-v9 rows carry a best-effort backfilled cost.
  */
 data class PeriodFigures(
     val revenue: Double,

@@ -29,7 +29,9 @@ object ThermalInvoiceRenderer {
         storePhone: String,
         widthDots: Int,
         remainingOverride: Double? = null,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        paidOverride: Double? = null,
+        returnsTotal: Double = 0.0
     ): Bitmap {
         val invoice = data.invoice
         // v1.8.1 outputs audit: «المتبقي» prints the truthful shared-ledger
@@ -37,6 +39,10 @@ object ThermalInvoiceRenderer {
         // snapshot. Null = no live figure (a just-issued invoice, where the
         // snapshot IS the truth). Layout is untouched: same rows, same order.
         val displayRemaining = remainingOverride ?: invoice.remaining
+        // dev.7 audit: «المدفوع» is the same DERIVED figure as everywhere
+        // else (total − returns − live remaining), and a returns row prints
+        // when the invoice has any, so the receipt foots visibly.
+        val displayPaid = paidOverride ?: invoice.paid
         val s = widthDots / 384f
         val pad = (12 * s).toInt()
         val contentW = widthDots - 2 * pad
@@ -63,7 +69,9 @@ object ThermalInvoiceRenderer {
         val logoAllowance = if (logo != null) 200f else 0f
         // v1.2-dev.3: a USD invoice's currency block (3 rows + divider).
         val usdAllowance = if (invoice.isUsd) 130f else 0f
-        val estHeight = ((760f + logoAllowance + usdAllowance + data.items.size * 118f) * s)
+        // dev.7: the returns row, when the invoice has returns.
+        val returnsAllowance = if (returnsTotal > 0.0) 34f else 0f
+        val estHeight = ((760f + logoAllowance + usdAllowance + returnsAllowance + data.items.size * 118f) * s)
             .toInt().coerceIn(400, 16000)
         val bitmap = Bitmap.createBitmap(widthDots, estHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -176,7 +184,10 @@ object ThermalInvoiceRenderer {
         // ---- Totals + tafqeet ----
         divider()
         row("المجموع", Numbers.money(invoice.total) + " ل.س", bodyPaint)
-        row("المدفوع", Numbers.money(invoice.paid) + " ل.س", bodyPaint)
+        if (returnsTotal > 0.0) {
+            row("مرتجعات", Numbers.money(returnsTotal) + " ل.س", bodyPaint)
+        }
+        row("المدفوع", Numbers.money(displayPaid) + " ل.س", bodyPaint)
         row("المتبقي", Numbers.money(displayRemaining) + " ل.س", bodyPaint)
         gap(4f)
         row("الإجمالي المستحق", Numbers.money(invoice.total) + " ل.س", totalPaint)

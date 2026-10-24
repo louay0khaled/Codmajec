@@ -37,13 +37,15 @@ object ThermalPrinter {
         storeName: String,
         storePhone: String,
         remainingOverride: Double? = null,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        paidOverride: Double? = null,
+        returnsTotal: Double = 0.0
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             send(settings) { out ->
                 val bitmap = ThermalInvoiceRenderer.render(
                     data, storeName, storePhone, settings.widthDots, remainingOverride,
-                    logo = logo
+                    logo = logo, paidOverride = paidOverride, returnsTotal = returnsTotal
                 )
                 out.write(rasterBytes(bitmap))
                 bitmap.recycle()

@@ -2,9 +2,10 @@ package com.louay.storepos.ui.inventory
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.FileDownload
@@ -40,18 +42,20 @@ import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,11 +88,10 @@ import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.ProductImage
-import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.entranceRise
+import com.louay.storepos.ui.components.primaryGradient
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,13 +135,19 @@ class InventoryViewModel(
     val allProducts: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Header stats strip inputs (dev.5): Σ over ALL products, unfiltered. */
-    fun inventoryCostValue(): Double = allProducts.value.sumOf { it.quantity * it.purchasePrice }
-    fun inventorySaleValue(): Double = allProducts.value.sumOf {
-        it.quantity * com.louay.storepos.util.Currency.effectiveSellPrice(
-            it.sellPrice, it.usdSellPrice, sellRate.value
-        )
-    }
+    /** Stock pools of the ONE shared valuation (dev.7) — see StockValuation. */
+    val stockPools: StateFlow<List<com.louay.storepos.data.repo.StockPool>> =
+        storeRepository.observeStockPools()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Header stats strip inputs (dev.5): Σ over ALL products, unfiltered —
+     * summed over the shared valuation's pools (dev.7), so variant pools
+     * price at the VARIANT's prices and the header matches the Dashboard
+     * and the Excel summary exactly.
+     */
+    fun inventoryCostValue(): Double = stockPools.value.sumOf { it.costValue }
+    fun inventorySaleValue(): Double = stockPools.value.sumOf { it.saleValue(sellRate.value) }
     fun lowStockCount(): Int = allProducts.value.count { it.quantity < 5.0 }
 
     val categories = storeRepository.observeCategories()
@@ -226,145 +236,126 @@ fun InventoryScreen(
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            // dev.5 — the inventory page IS the purchases home (owner's
-            // model): a stats strip, then the DOMINANT purchase-invoice
-            // CTA. A purchase invoice is how products AND stock enter.
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "المنتجات",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Numbers.int(allProducts.size),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "قيمة التكلفة",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Numbers.money(viewModel.inventoryCostValue()),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "قيمة البيع",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Numbers.money(viewModel.inventorySaleValue()),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "منخفض",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Numbers.int(viewModel.lowStockCount()),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (viewModel.lowStockCount() > 0) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            PremiumCard(
-                onClick = {
-                    container.soundManager.play(SoundEvent.CLICK)
-                    onCreatePurchase()
-                },
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+            // v3 — the inventory page IS the purchases home (owner's model):
+            // a large in-content title, 4 stat tiles, the gradient purchase
+            // banner, then search + filter pills. All figures below come
+            // from the same ViewModel state as before (shared StockValuation).
+            Text(
+                "المخزون",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 14.dp)
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.tertiary
-                                )
-                            )
-                        )
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                InvStatTile(
+                    label = "المنتجات",
+                    value = Numbers.int(allProducts.size),
+                    modifier = Modifier.weight(1f)
+                )
+                InvStatTile(
+                    label = "قيمة التكلفة",
+                    value = Numbers.money(viewModel.inventoryCostValue()),
+                    modifier = Modifier.weight(1f)
+                )
+                InvStatTile(
+                    label = "قيمة البيع",
+                    value = Numbers.money(viewModel.inventorySaleValue()),
+                    valueColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
+                )
+                InvStatTile(
+                    label = "منخفض",
+                    value = Numbers.int(viewModel.lowStockCount()),
+                    valueColor = if (viewModel.lowStockCount() > 0) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            // The purchase CTA: a wide gradient banner — the purchase
+            // invoice is how products AND stock enter the shop.
+            val ctaInteraction = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(primaryGradient())
+                    .clickable(
+                        interactionSource = ctaInteraction,
+                        indication = null,
+                        onClick = {
+                            container.soundManager.play(SoundEvent.CLICK)
+                            onCreatePurchase()
+                        }
+                    )
+                    .animatedPress(ctaInteraction, pressedScale = 0.98f)
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Filled.ShoppingBag,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(30.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
                     )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "فاتورة شراء — إضافة بضاعة",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Text(
-                            "منها تُعرَّف المنتجات الجديدة وتدخل الكميات للمخزون",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                        )
-                    }
                 }
+                Text(
+                    "فاتورة شراء",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(24.dp)
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
+            Spacer(Modifier.height(12.dp))
+            InvSearchField(
                 value = query,
                 onValueChange = { viewModel.query.value = it },
-                placeholder = { Text("ابحث باسم المنتج أو الباركود…") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
+                placeholder = "ابحث باسم المنتج أو الباركود…",
+                trailing = {
                     AnimatedIconButton(onClick = { showScanner = true }) {
                         Icon(Icons.Filled.QrCodeScanner, contentDescription = "مسح باركود")
                     }
                 },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                InvChip(
+                    label = "كل الوحدات",
                     selected = unitFilter == null,
-                    onClick = { viewModel.unitFilter.value = null },
-                    label = { Text("كل الوحدات") }
+                    onClick = { viewModel.unitFilter.value = null }
                 )
                 Units.ALL.forEach { unit ->
-                    FilterChip(
+                    InvChip(
+                        label = unit,
                         selected = unitFilter == unit,
-                        onClick = { viewModel.unitFilter.value = if (unitFilter == unit) null else unit },
-                        label = { Text(unit) }
+                        onClick = { viewModel.unitFilter.value = if (unitFilter == unit) null else unit }
                     )
                 }
             }
+            Spacer(Modifier.height(8.dp))
             // Category chips + management entry (v1.6) — visible even with no
             // categories yet, since the entry point is how the owner creates them.
             Row(
@@ -376,21 +367,21 @@ fun InventoryScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     item(key = "inv_cat_all") {
-                        FilterChip(
+                        InvChip(
+                            label = "كل الفئات",
                             selected = categoryFilter == null,
-                            onClick = { viewModel.categoryFilter.value = null },
-                            label = { Text("كل الفئات") }
+                            onClick = { viewModel.categoryFilter.value = null }
                         )
                     }
                     items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
                         val category = categories[index]
-                        FilterChip(
+                        InvChip(
+                            label = category.name,
                             selected = categoryFilter == category.id,
                             onClick = {
                                 viewModel.categoryFilter.value =
                                     if (categoryFilter == category.id) null else category.id
-                            },
-                            label = { Text(category.name) }
+                            }
                         )
                     }
                 }
@@ -400,14 +391,15 @@ fun InventoryScreen(
                     Text("إدارة الفئات")
                 }
             }
+            Spacer(Modifier.height(8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                InvChip(
+                    label = "كمية منخفضة (<5)",
                     selected = lowOnly,
-                    onClick = { viewModel.lowStockOnly.value = !lowOnly },
-                    label = { Text("كمية منخفضة (<5)") }
+                    onClick = { viewModel.lowStockOnly.value = !lowOnly }
                 )
                 Spacer(Modifier.weight(1f))
                 if (exporting) {
@@ -467,18 +459,16 @@ fun InventoryScreen(
             allProducts.isEmpty() -> EmptyState(
                 icon = Icons.Filled.Inventory,
                 title = "المخزون فارغ",
-                hint = "لم تضف أي منتج بعد. ابدأ بإضافة أول منتج إلى متجرك.",
                 modifier = Modifier.weight(1f)
             )
             products.isEmpty() -> EmptyState(
                 icon = Icons.Filled.SearchOff,
                 title = "لا نتائج مطابقة",
-                hint = "جرّب تغيير كلمة البحث أو إزالة عوامل التصفية.",
                 modifier = Modifier.weight(1f)
             )
             gridMode -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 88.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
@@ -497,7 +487,7 @@ fun InventoryScreen(
                 }
             }
             else -> LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -523,7 +513,7 @@ fun InventoryScreen(
                 onClick = onAddProduct,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(20.dp)
             )
         }
     }
@@ -545,7 +535,7 @@ fun InventoryScreen(
                 interactionSource = fabInteraction,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
+                    .padding(20.dp)
                     .animatedPress(fabInteraction, pressedScale = 0.94f)
             )
         }
@@ -568,20 +558,20 @@ private fun ProductGridCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    // dev.5 recomposition: image band on top, then name + category chip,
-    // a stock PILL, and a triple-price block (sell dominant / cost small /
-    // new-lira+USD secondary) — visibly different from dev.4's text rows.
-    PremiumCard(modifier = modifier, onClick = onClick) {
+    // v3 re-skin of the v2 tile geometry: tonal card, the 3:4 photo band,
+    // name + stock pill + category, then the price lines FLAT (no inner
+    // tinted box): effective sell dominant, cost + secondary under it.
+    InvTonalCard(modifier = modifier, onClick = onClick) {
         Column {
             ProductImage(
                 path = product.imagePath,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(3f / 4f)
-                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
                     product.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -603,48 +593,38 @@ private fun ProductGridCard(
                         )
                     }
                 }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    // dev.6: the dominant sell figure is the EFFECTIVE price
-                    // (peg-resolved at the current rate); a pegged product's
-                    // secondary line names its USD base.
-                    val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
-                        product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
+                // dev.6: the dominant sell figure is the EFFECTIVE price
+                // (peg-resolved at the current rate); a pegged product's
+                // secondary line names its USD base.
+                val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
+                    product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
+                )
+                Text(
+                    "بيع ${Numbers.money(effectiveSell)} ل.س",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    "شراء ${Numbers.money(product.purchasePrice)} ل.س",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val secondary = if (product.usdSellPrice != null && rateQuote != null) {
+                    com.louay.storepos.util.Currency.pegSecondaryLine(
+                        effectiveSell, product.usdSellPrice!!
                     )
+                } else {
+                    com.louay.storepos.util.Currency.secondaryLine(
+                        effectiveSell, rateQuote?.sellOld
+                    )
+                }
+                secondary?.let {
                     Text(
-                        "بيع ${Numbers.money(effectiveSell)} ل.س",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
-                    Text(
-                        "شراء ${Numbers.money(product.purchasePrice)} ل.س",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    val secondary = if (product.usdSellPrice != null && rateQuote != null) {
-                        com.louay.storepos.util.Currency.pegSecondaryLine(
-                            effectiveSell, product.usdSellPrice!!
-                        )
-                    } else {
-                        com.louay.storepos.util.Currency.secondaryLine(
-                            effectiveSell, rateQuote?.sellOld
-                        )
-                    }
-                    secondary?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                    }
                 }
             }
         }
@@ -659,19 +639,19 @@ private fun ProductListRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    // dev.5 recomposition: square thumb, name + category chip, stock pill,
-    // and the triple-price block on the trailing side.
-    PremiumCard(modifier = modifier, onClick = onClick) {
+    // v3 list row (blueprint): 64dp rounded photo, name title, StockPill,
+    // and the price block on the trailing side.
+    InvTonalCard(modifier = modifier, onClick = onClick) {
         Row(
-            Modifier.padding(12.dp),
+            Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             ProductImage(
                 path = product.imagePath,
                 modifier = Modifier
                     .size(64.dp)
-                    .clip(RoundedCornerShape(14.dp)),
+                    .clip(RoundedCornerShape(16.dp)),
                 placeholderIcon = Icons.Filled.Image
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -700,8 +680,7 @@ private fun ProductListRow(
                 Text(
                     Numbers.money(effectiveSell) + " ل.س",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    fontWeight = FontWeight.ExtraBold
                 )
                 Text(
                     "شراء ${Numbers.money(product.purchasePrice)}",
@@ -727,5 +706,142 @@ private fun ProductListRow(
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v3 screen-local primitives: tonal cards, stat tiles, the search pill and
+// filter pills — composed from MaterialTheme roles + the press spring.
+// ---------------------------------------------------------------------------
+
+/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary, press spring. */
+@Composable
+private fun InvTonalCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    )
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val border = BorderStroke(
+        1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    )
+    val shape = RoundedCornerShape(24.dp)
+    if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
+        Card(
+            modifier = modifier.animatedPress(interaction, pressedScale = 0.97f),
+            shape = shape, colors = colors, elevation = elevation,
+            border = border, onClick = onClick, interactionSource = interaction
+        ) { content() }
+    } else {
+        Card(
+            modifier = modifier, shape = shape, colors = colors,
+            elevation = elevation, border = border
+        ) { content() }
+    }
+}
+
+/** One of the 4 header stat tiles: label over an ExtraBold value. */
+@Composable
+private fun InvStatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = valueColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** SearchPill: 52dp, surfaceContainerHigh, full pill, optional trailing slot. */
+@Composable
+private fun InvSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = trailing,
+        singleLine = true,
+        shape = RoundedCornerShape(50),
+        modifier = modifier.height(52.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    )
+}
+
+/** One filter pill: selected = primary fill, otherwise tonal. */
+@Composable
+private fun InvChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animatedPress(interaction, pressedScale = 0.94f)
+            .padding(horizontal = 15.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
     }
 }

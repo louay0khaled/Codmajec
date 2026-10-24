@@ -3,11 +3,8 @@ package com.louay.storepos.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -15,28 +12,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.louay.storepos.data.session.AppTheme
 
 /**
- * Design system v5 (app v1.9): EIGHT visual identities inspired by famous
- * internet brands — the owner deleted the v1.8 two-theme lineup wholesale
- * («أزيل كل الثيمات واصنع ثيمات لأشهر الهويات البصرية على الإنترنت يختارها
- * صاحب المحل عند أول مرة»). Each identity is ONE data record ([BrandIdentity]:
- * a light palette + a dark palette + an optional signature gradient) feeding
- * ONE scheme builder ([schemeFor]) — no hand-written schemes. The light/dark
- * mode (ThemeMode) stays orthogonal: day = the identity's light palette,
- * night = its dark palette.
- *
- * The COMPOSITION is shared by all identities and no longer branches per
- * theme: frosted glass chrome over an identity-tinted backdrop (Haze),
- * white/floating cards at 20dp with a whisper of elevation, full-pill
- * primary buttons, the Apple-scale type ramp, and the 450ms color crossfade
- * on identity/mode switches. Identities change COLORS, never layout.
+ * Design system v3 — «فخامة هادئة» (Quiet Luxury, spec 2026-10-24): the
+ * EIGHT brand identities stay exactly as they were (ONE data record each —
+ * [BrandIdentity]: a light palette + a dark palette + an optional
+ * signature gradient — feeding ONE scheme builder, [schemeFor]; the
+ * light/dark mode stays orthogonal). What v3 changes is everything the
+ * identities FEED: composition now consumes the full Material color-role
+ * set — the tonal surface tiers (surfaceContainerLow…Highest), inverse
+ * roles for the deliberately dark elements (floating bars, balance
+ * heroes, the drawer brand block) — plus the Tajawal type system
+ * (Type.kt) and the v3 shape scale (Shape.kt). Identities still change
+ * COLORS, never layout; the 450ms color crossfade on identity/mode
+ * switches is kept.
  */
 val PrimaryTeal = Color(0xFF0B7A5C)
 val PrimaryTealDeep = Color(0xFF065C44)
@@ -256,74 +246,8 @@ val BrandIdentities: Map<AppTheme, BrandIdentity> = mapOf(
     )
 )
 
-// ---------------------------------------------------------------- Typography
-
-/**
- * The shared type ramp (the v1.8 flagship scale): display + titles one step
- * up, body at 17sp with ~1.47 line height, slightly negative tracking on the
- * big sizes — from the apple.com design study, now universal.
- */
-private val BigTypography = Typography(
-    headlineLarge = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Bold,
-        fontSize = 34.sp, lineHeight = 42.sp, letterSpacing = (-0.3).sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = (-0.2).sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp
-    ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp, lineHeight = 29.sp, letterSpacing = 0.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp, lineHeight = 23.sp, letterSpacing = 0.sp
-    ),
-    titleSmall = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
-        fontSize = 17.sp, lineHeight = 25.sp, letterSpacing = 0.sp
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
-        fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.sp
-    ),
-    bodySmall = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Normal,
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp
-    ),
-    labelLarge = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, lineHeight = 19.sp, letterSpacing = 0.sp
-    ),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium,
-        fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp
-    )
-)
-
-// ---------------------------------------------------------------- Shapes
-
-/** Shared shapes: cards 20dp, sheets 28dp (the flagship's geometry). */
-private val CleanShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
-)
+// Typography lives in Type.kt (Tajawal, the v3 Expressive scale) and the
+// shape scale in Shape.kt — both shared by every identity.
 
 // ---------------------------------------------------------------- Locals
 
@@ -346,6 +270,40 @@ private fun schemeFor(theme: AppTheme, dark: Boolean): ColorScheme {
     val onPrimaryContainer = mixColors(c.primary, c.onSurface, if (dark) 0.22f else 0.55f)
     val error = if (dark) Color(0xFFFF6961) else Color(0xFFC62828)
     val onError = if (dark) Color(0xFF330A08) else Color.White
+    val errorContainer = mixColors(error, c.surface, if (dark) 0.68f else 0.88f)
+    val onErrorContainer = mixColors(error, c.onSurface, if (dark) 0.25f else 0.45f)
+    // v3 tonal tiers: a five-step ladder derived ONLY from the identity's
+    // own background/surface/surfaceVariant, so every identity gets the
+    // spec's surface → containerLow → container → containerHigh layering
+    // without a single hand-tuned color. Light identities sit their world
+    // on a tinted background with white at the top of the ladder; dark
+    // identities climb from the background toward the panel color.
+    val containerLowest: Color
+    val containerLow: Color
+    val container: Color
+    val containerHigh: Color
+    val containerHighest: Color
+    if (dark) {
+        containerLowest = mixColors(c.background, c.surface, 0.30f)
+        containerLow = mixColors(c.background, c.surface, 0.55f)
+        container = c.surface
+        containerHigh = mixColors(c.surface, c.surfaceVariant, 0.5f)
+        containerHighest = mixColors(c.surfaceVariant, c.onSurface, 0.06f)
+    } else {
+        containerLowest = c.surface
+        containerLow = mixColors(c.background, c.surface, 0.45f)
+        container = mixColors(c.surfaceVariant, c.surface, 0.5f)
+        containerHigh = c.surfaceVariant
+        containerHighest = mixColors(c.surfaceVariant, c.onSurface, 0.05f)
+    }
+    val surfaceDim = mixColors(c.background, c.onSurface, if (dark) 0.04f else 0.05f)
+    val surfaceBright = if (dark) mixColors(c.surface, Color.White, 0.08f) else c.surface
+    // Inverse roles power the deliberately dark elements (floating bars,
+    // balance heroes, the drawer brand block): the identity's own ink and
+    // paper, swapped.
+    val inverseSurface = c.onSurface
+    val inverseOnSurface = c.surface
+    val inversePrimary = mixColors(c.primary, c.surface, if (dark) 0.25f else 0.15f)
     return if (dark) {
         darkColorScheme(
             primary = c.primary,
@@ -356,16 +314,34 @@ private fun schemeFor(theme: AppTheme, dark: Boolean): ColorScheme {
             onSecondary = c.background,
             secondaryContainer = c.surfaceVariant,
             onSecondaryContainer = c.onSurface,
+            tertiary = c.secondary,
+            onTertiary = c.background,
+            tertiaryContainer = c.surfaceVariant,
+            onTertiaryContainer = c.onSurface,
             background = c.background,
             onBackground = c.onSurface,
             surface = c.surface,
             onSurface = c.onSurface,
             surfaceVariant = c.surfaceVariant,
             onSurfaceVariant = c.onSurfaceVariant,
+            surfaceDim = surfaceDim,
+            surfaceBright = surfaceBright,
+            surfaceContainerLowest = containerLowest,
+            surfaceContainerLow = containerLow,
+            surfaceContainer = container,
+            surfaceContainerHigh = containerHigh,
+            surfaceContainerHighest = containerHighest,
+            inverseSurface = inverseSurface,
+            inverseOnSurface = inverseOnSurface,
+            inversePrimary = inversePrimary,
+            surfaceTint = c.primary,
             outline = c.outline,
             outlineVariant = c.surfaceVariant,
+            scrim = Color.Black,
             error = error,
-            onError = onError
+            onError = onError,
+            errorContainer = errorContainer,
+            onErrorContainer = onErrorContainer
         )
     } else {
         lightColorScheme(
@@ -377,16 +353,34 @@ private fun schemeFor(theme: AppTheme, dark: Boolean): ColorScheme {
             onSecondary = Color.White,
             secondaryContainer = c.surfaceVariant,
             onSecondaryContainer = c.onSurface,
+            tertiary = c.secondary,
+            onTertiary = Color.White,
+            tertiaryContainer = c.surfaceVariant,
+            onTertiaryContainer = c.onSurface,
             background = c.background,
             onBackground = c.onSurface,
             surface = c.surface,
             onSurface = c.onSurface,
             surfaceVariant = c.surfaceVariant,
             onSurfaceVariant = c.onSurfaceVariant,
+            surfaceDim = surfaceDim,
+            surfaceBright = surfaceBright,
+            surfaceContainerLowest = containerLowest,
+            surfaceContainerLow = containerLow,
+            surfaceContainer = container,
+            surfaceContainerHigh = containerHigh,
+            surfaceContainerHighest = containerHighest,
+            inverseSurface = inverseSurface,
+            inverseOnSurface = inverseOnSurface,
+            inversePrimary = inversePrimary,
+            surfaceTint = c.primary,
             outline = c.outline,
             outlineVariant = mixColors(c.outline, c.surface, 0.4f),
+            scrim = Color.Black,
             error = error,
-            onError = onError
+            onError = onError,
+            errorContainer = errorContainer,
+            onErrorContainer = onErrorContainer
         )
     }
 }
@@ -421,8 +415,8 @@ fun StorePosTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = BigTypography,
-            shapes = CleanShapes,
+            typography = StorePosTypography,
+            shapes = StorePosShapes,
             content = content
         )
     }

@@ -11,10 +11,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +27,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -32,10 +38,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,10 +64,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.data.local.CustomerEntity
@@ -73,12 +89,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Design card: surface color, 1dp hairline outline, 20dp radius and a
- * whisper of elevation (1dp — flat, flagship-style). One treatment for ALL
- * eight identities since v1.9; identities change colors, not geometry.
- * Cards deliberately stay opaque — only bars, sheets, the drawer and hero
- * headers sample the backdrop blur (per-card blur nodes would tax scrolling
- * for no visible gain).
+ * Design card, v3 skin («فخامة هادئة»): the identity's own surface at a
+ * 24dp radius, NO shadow — depth is tonal — with the spec's boundary
+ * treatment (1dp outlineVariant at 40% alpha) so the card still reads
+ * where its tone meets the background's. One treatment for ALL eight
+ * identities; identities change colors, not geometry. Name and signature
+ * are frozen — eighteen files call this.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,9 +104,12 @@ fun PremiumCard(
     content: @Composable () -> Unit
 ) {
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    val elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    val shape = RoundedCornerShape(20.dp)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val border = BorderStroke(
+        1.dp,
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    )
+    val shape = RoundedCornerShape(24.dp)
     if (onClick != null) {
         // v1.10: clickable cards everywhere get the shared bouncy press
         // scale (Motion.kt) — one adoption point, app-wide coverage.
@@ -121,6 +140,12 @@ object Spacing {
     val md = 16.dp
     val lg = 24.dp
     val xl = 32.dp
+
+    /** v3: the standard screen edge inset (20dp). */
+    val screen = 20.dp
+
+    /** v3: the standard gap between sections (24dp — same step as [lg]). */
+    val section = 24.dp
 }
 
 /**
@@ -139,11 +164,12 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Paid/remaining status chips for invoice-style rows (v1.2-dev.4): the
- * sales list's language, shared — a neutral «المدفوع» chip, a red debt
- * chip while money is outstanding, a settled chip when it is not. Used by
- * the sales and purchases lists alike so both sides of the shop speak the
- * same visual dialect.
+ * Paid/remaining status chips for invoice-style rows: the sales list's
+ * language, shared — a neutral «المدفوع» chip, a red debt chip while
+ * money is outstanding, a settled chip when it is not. Used by the sales
+ * and purchases lists alike so both sides of the shop speak the same
+ * visual dialect. v3 skin: the spec's soft-tint discipline — a semantic
+ * color washed to a quiet tint, never a saturated fill.
  */
 @Composable
 fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
@@ -154,15 +180,15 @@ fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
     }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.10f))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = color,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false
         )
@@ -224,10 +250,10 @@ fun rememberAppVersionName(fallback: String = "1.3"): String {
 }
 
 /**
- * Full-width solid primary button (52dp height), always a full pill since
- * v1.9 (the flagship treatment is universal across identities). Press
- * feedback is color-only (Material's tonal shift) — no scale or shadow
- * jumps, per the design study.
+ * The primary action button, v3 skin: 52dp FULL PILL in `primary` — the
+ * one dominant action per screen wears this. Same name/signature as
+ * always (thirteen call sites); [PrimaryButton] is its contract twin for
+ * new code. Press feedback rides the shared v3 press spring.
  */
 @Composable
 fun GradientButton(
@@ -237,14 +263,13 @@ fun GradientButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
-    // v1.10: the primary button gets the shared bouncy press scale too.
     val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
         interactionSource = interaction,
-        shape = RoundedCornerShape(50),
+        shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -261,7 +286,11 @@ fun GradientButton(
     }
 }
 
-/** Rounded text field on the v2 system; numeric variants filter input before it reaches state. */
+/**
+ * Text field, v3 skin: a quiet TONAL fill (surfaceContainerHigh) at 16dp
+ * with no border heaviness — the outline appears only as the error
+ * color. Numeric variants filter input before it reaches state.
+ */
 @Composable
 fun PremiumTextField(
     value: String,
@@ -280,7 +309,7 @@ fun PremiumTextField(
         onValueChange = onValueChange,
         label = { Text(label) },
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         singleLine = singleLine,
         isError = isError,
         supportingText = supportingText?.let { msg -> { Text(msg) } },
@@ -288,13 +317,19 @@ fun PremiumTextField(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedBorderColor = Color.Transparent,
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+            errorBorderColor = MaterialTheme.colorScheme.error
         )
     )
 }
 
-/** Dashboard stat card: small colored icon chip + big value + caption. */
+/** Dashboard stat card, v3 skin: soft-tint icon chip + display-role value + caption. */
 @Composable
 fun StatCard(
     title: String,
@@ -308,8 +343,8 @@ fun StatCard(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(chipColor.copy(alpha = 0.13f)),
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(chipColor.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = chipColor, modifier = Modifier.size(22.dp))
@@ -317,9 +352,10 @@ fun StatCard(
             Spacer(Modifier.height(12.dp))
             Text(
                 value,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 title,
@@ -348,16 +384,16 @@ fun StatusBadge(quantity: Double, threshold: Double = 5.0) {
     }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
         Text(
             label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -376,9 +412,9 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // maxLines = 1 + softWrap = false is a hard guarantee, not a hope: the
@@ -386,7 +422,7 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
         // (v1.8 — the squeezed-chip defect in the owner's 1.7.2 screenshot).
         Text(
             "${Numbers.qty(quantity)} $unit",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -395,7 +431,11 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
     }
 }
 
-/** Polished empty state: soft icon disc, title and hint — never a blank screen. */
+/**
+ * Empty state, v3 skin: a quiet TONAL disc (surfaceContainerLow — no
+ * saturated container), the title, and an optional one-line hint (the
+ * purge rule keeps hints rare and short). Never a blank screen.
+ */
 @Composable
 fun EmptyState(
     icon: ImageVector,
@@ -414,12 +454,12 @@ fun EmptyState(
             modifier = Modifier
                 .size(88.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(MaterialTheme.colorScheme.surfaceContainerLow),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp)
+                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp)
             )
         }
         Spacer(Modifier.height(20.dp))
@@ -428,7 +468,7 @@ fun EmptyState(
             Spacer(Modifier.height(6.dp))
             Text(
                 hint,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -503,7 +543,7 @@ fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modi
     }
 }
 
-/** Soft pulsing placeholder used while lists load. */
+/** Soft pulsing placeholder used while lists load (v3: tonal tier, tile radius). */
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "shimmer")
@@ -515,8 +555,8 @@ fun ShimmerBox(modifier: Modifier = Modifier) {
     )
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = alpha))
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = alpha))
     )
 }
 
@@ -540,6 +580,7 @@ fun CustomerFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
         title = { Text(if (initial == null) "إضافة زبون" else "تعديل زبون") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -594,4 +635,454 @@ fun CustomerFormDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
+}
+
+// ================================================================
+// Design v3 contract components («فخامة هادئة», spec 2026-10-24).
+// New screens and rebuilt screens compose from THESE; the re-skinned
+// classics above remain for the call sites that already speak them.
+// ================================================================
+
+/**
+ * In-content screen header (v3): the LARGE headline title living in the
+ * content (never cramped in a top bar), an optional values-only subtitle
+ * (a date, a count — never prose), and trailing actions.
+ */
+@Composable
+fun LargeTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.ExtraBold
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        actions()
+    }
+}
+
+/** Search field, v3: a 52dp full pill on the high tonal tier, borderless. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchPill(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "بحث"
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        placeholder = { Text(placeholder) },
+        leadingIcon = {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent
+        )
+    )
+}
+
+/**
+ * Expressive segmented control (v3): connected pills on a tonal track;
+ * the selected segment fills with the primary container. One row, equal
+ * weights, spring press on every segment.
+ */
+@Composable
+fun SegmentedGroup(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else Color.Transparent
+                    )
+                    .animatedPress(interaction, pressedScale = 0.96f)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null
+                    ) { onSelect(index) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+/** The v3 primary action: a 52dp full pill in `primary`, spring-pressed. */
+@Composable
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .height(52.dp)
+            .animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** The v3 secondary action: a 44dp tonal pill (surfaceContainerHigh). */
+@Composable
+fun TonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .height(44.dp)
+            .animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * The floating bottom action bar (v3): an INVERSE-surface pill floating
+ * over the content — the cart bar, sticky save bars. Content reads in
+ * inverseOnSurface; actions inside it (a PrimaryButton segment, chips)
+ * keep their own colors.
+ */
+@Composable
+fun FloatingBar(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
+}
+
+/**
+ * Money figure (v3): the amount in a display/title role (Tajawal
+ * ExtraBold/Bold comes from the role) with the «ل.س» suffix sized down
+ * beside it — figures dominate, currency whispers.
+ */
+@Composable
+fun MoneyText(
+    value: Double,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.titleLarge,
+    color: Color = Color.Unspecified,
+    suffix: String = "ل.س"
+) {
+    val text = buildAnnotatedString {
+        append(Numbers.money(value))
+        if (suffix.isNotBlank()) {
+            append(" ")
+            withStyle(
+                SpanStyle(
+                    fontSize = style.fontSize * 0.55f,
+                    fontWeight = FontWeight.Medium
+                )
+            ) { append(suffix) }
+        }
+    }
+    Text(
+        text,
+        modifier = modifier,
+        style = style,
+        color = color,
+        maxLines = 1,
+        softWrap = false
+    )
+}
+
+/**
+ * Tonal content card (v3): 24dp on surfaceContainerLow, no shadow, no
+ * border — the quiet workhorse under [StatTile] and form sections.
+ */
+@Composable
+fun TonalCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    )
+    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val shape = RoundedCornerShape(24.dp)
+    if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
+        Card(
+            modifier = modifier.animatedPress(interaction, pressedScale = 0.98f),
+            shape = shape, colors = colors, elevation = elevation,
+            onClick = onClick, interactionSource = interaction
+        ) { content() }
+    } else {
+        Card(
+            modifier = modifier, shape = shape, colors = colors, elevation = elevation
+        ) { content() }
+    }
+}
+
+/** Compact stat (v3): optional tint chip, display-role value, caption label. */
+@Composable
+fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    icon: ImageVector? = null
+) {
+    TonalCard(modifier = modifier) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            if (icon != null && tint != null) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            Text(
+                value,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Shared soft-tint pill — the one anatomy under every v3 semantic chip. */
+@Composable
+private fun SoftTintChip(text: String, color: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/** Invoice-kind badge (v3): purchases read amber, sales read green — soft tints only. */
+@Composable
+fun KindBadge(text: String, purchase: Boolean, modifier: Modifier = Modifier) {
+    SoftTintChip(text, if (purchase) AccentAmber else AccentGreen, modifier)
+}
+
+/** Balance chip (v3): [MoneyChip]'s language in the v3 soft-tint anatomy. */
+@Composable
+fun BalanceChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    debt: Boolean = false,
+    settled: Boolean = false
+) {
+    val color = when {
+        debt -> AccentRed
+        settled -> AccentGreen
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    SoftTintChip(text, color, modifier)
+}
+
+/** Stock-state pill (v3): status word + quantity, tinted by [stockStatusOf]. */
+@Composable
+fun StockPill(quantity: Double, modifier: Modifier = Modifier, threshold: Double = 5.0) {
+    val (label, color) = when (stockStatusOf(quantity, threshold)) {
+        StockStatus.AVAILABLE -> "متوفر" to AccentGreen
+        StockStatus.LOW -> "منخفض" to AccentAmber
+        StockStatus.OUT -> "نافد" to AccentRed
+    }
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "$label • ${Numbers.qty(quantity)}",
+            style = MaterialTheme.typography.labelLarge,
+            color = color,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * The shared bottom-sheet wrapper (v3): 28dp top corners and a drag
+ * handle, on the identity surface. Sheets put their PrimaryButton at the
+ * bottom of [content].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState = rememberModalBottomSheetState(),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+        content = content
+    )
+}
+
+/** Minimal empty state (v3): tonal disc + ONE line. Nothing else. */
+@Composable
+fun MinimalEmpty(icon: ImageVector, line: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            line,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
 }

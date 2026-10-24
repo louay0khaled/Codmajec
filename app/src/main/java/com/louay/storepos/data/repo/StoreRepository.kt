@@ -10,6 +10,7 @@ import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ProductWithStock
 import com.louay.storepos.util.DataChangeBus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /** Products, stock and customers — the catalog side of the store. */
 class StoreRepository(
@@ -25,6 +26,9 @@ class StoreRepository(
     private val customerDao = db.customerDao()
     private val categoryDao = db.categoryDao()
     private val variantDao = db.variantDao()
+    private val invoiceDao = db.invoiceDao()
+    private val paymentDao = db.paymentDao()
+    private val returnDao = db.returnDao()
 
     // ---- Products + inventory ----
 
@@ -36,6 +40,17 @@ class StoreRepository(
 
     /** Stock value at sell prices (v1.8) — shown next to the cost value on the dashboard. */
     fun observeInventorySaleValue(): Flow<Double> = inventoryDao.observeInventorySaleValue()
+
+    /**
+     * Every stock pool under the ONE shared valuation (see StockValuation):
+     * the Inventory header, the Dashboard and the Excel summary all sum
+     * these pools, so their stock figures can never diverge again.
+     */
+    fun observeStockPools(): Flow<List<StockPool>> = combine(
+        productDao.observeAll(),
+        variantDao.observeAll(),
+        inventoryDao.observeAll()
+    ) { products, variants, rows -> stockPools(products, variants, rows) }
 
     suspend fun getProduct(id: Long): ProductEntity? = productDao.getById(id)
 
@@ -193,8 +208,27 @@ class StoreRepository(
         changed()
     }
 
+    /**
+     * Deletes a customer ONLY when they have no history and no money open
+     * (dev.7 audit): a customer with invoices — or a non-zero shared-ledger
+     * balance (e.g. a lone settlement payment) — is refused, because the
+     * aggregates derive their balance from their invoices/returns/payments
+     * and deleting the row would erase a real debt from every total while
+     * the invoices kept pointing at a ghost.
+     */
     suspend fun deleteCustomer(customer: CustomerEntity) {
-        customerDao.delete(customer)
+        db.withTransaction {
+            val invoices = invoiceDao.getByCustomer(customer.id)
+            val balance = buildCustomerLedger(
+                invoices,
+                paymentDao.getByCustomer(customer.id),
+                returnDao.getByCustomer(customer.id)
+            ).balance
+            if (invoices.isNotEmpty() || kotlin.math.abs(balance) > 0.001) {
+                throw IllegalStateException("لا يمكن حذف زبون له فواتير أو رصيد")
+            }
+            customerDao.delete(customer)
+        }
         changed()
     }
 }

@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PurchaseInvoiceEntity::class,
         PurchaseItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -246,6 +246,51 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v8 → v9 (app v1.2-dev.7 calculations audit): two exactness fixes.
+         * (1) `invoice_items` gains `unitCost` — the cost snapshot profit is
+         * computed from (the variant's purchase price when set, else the
+         * product's), backfilled best-effort from CURRENT prices for
+         * existing rows; checkout writes it exactly from v9 on.
+         * (2) `returns.total` changes INTEGER → REAL: a refund is the exact
+         * Σ qty × snapshot unit price, and whole-pound rounding at write
+         * time over-refunded fractional-quantity returns (0.5-unit events).
+         * SQLite cannot retype a column in place, so `returns` is rebuilt
+         * with the exact fresh-install v9 shape (same column order as the
+         * entity) and its rows copied across with the total cast to REAL.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE invoice_items ADD COLUMN `unitCost` REAL NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "UPDATE invoice_items SET unitCost = COALESCE(" +
+                        "(SELECT COALESCE(v.purchasePrice, p.purchasePrice) FROM products p " +
+                        "LEFT JOIN product_variants v ON v.id = invoice_items.variantId " +
+                        "WHERE p.id = invoice_items.productId), 0)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `returns_new` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`invoiceId` INTEGER NOT NULL, " +
+                        "`customerId` INTEGER, " +
+                        "`total` REAL NOT NULL, " +
+                        "`itemsJson` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`cashRefunded` REAL NOT NULL DEFAULT 0)"
+                )
+                db.execSQL(
+                    "INSERT INTO `returns_new` " +
+                        "(`id`, `invoiceId`, `customerId`, `total`, `itemsJson`, `createdAt`, `cashRefunded`) " +
+                        "SELECT `id`, `invoiceId`, `customerId`, CAST(`total` AS REAL), " +
+                        "`itemsJson`, `createdAt`, `cashRefunded` FROM `returns`"
+                )
+                db.execSQL("DROP TABLE IF EXISTS `returns`")
+                db.execSQL("ALTER TABLE `returns_new` RENAME TO `returns`")
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
@@ -253,7 +298,7 @@ abstract class AppDatabase : RoomDatabase() {
                 "storepos.db"
             ).addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
+                MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
             )
                 .build().also { instance = it }
         }

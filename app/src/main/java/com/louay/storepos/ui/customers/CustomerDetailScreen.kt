@@ -4,14 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,7 +62,7 @@ import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.theme.PrimaryTeal
+import com.louay.storepos.ui.theme.AccentAmber
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.CancellationException
@@ -154,6 +158,12 @@ class CustomerDetailViewModel(
     }
 }
 
+/**
+ * Customer detail — design v3: inverse-surface hero balance card, ledger
+ * stat tiles, one dominant payment action, and invoice/payment history
+ * as timeline rows (tonal icon dot + entry). All figures come from the
+ * shared ledger state, unchanged from dev.6.
+ */
 @Composable
 fun CustomerDetailScreen(
     container: AppContainer,
@@ -177,7 +187,11 @@ fun CustomerDetailScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
-            Text("ملف الزبون", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "ملف الزبون",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         val customer = state.customer
@@ -201,65 +215,96 @@ fun CustomerDetailScreen(
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.md),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             item {
-                // Identity header: solid primary band (gradients live only in drawer + POS checkout)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(PrimaryTeal)
+                // Inverse hero: identity + the ONE balance figure, display type.
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface
                 ) {
                     Column(Modifier.padding(20.dp)) {
-                        Text(
-                            customer.name,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Phone, contentDescription = null, tint = Color.White.copy(alpha = 0.9f))
-                            Text(
-                                " " + customer.phone,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = Color.White.copy(alpha = 0.9f)
-                            )
+                            val initials = remember(customer.name) {
+                                customer.name.trim().split(Regex("\\s+"))
+                                    .filter { it.isNotBlank() }.take(2)
+                                    .joinToString("") { it.first().toString() }
+                                    .ifBlank { "؟" }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        MaterialTheme.colorScheme.onInverseSurface.copy(alpha = 0.14f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    initials,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.inverseOnSurface
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Column {
+                                Text(
+                                    customer.name,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (customer.phone.isNotBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Filled.Phone, contentDescription = null,
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                                        )
+                                        Text(
+                                            " " + customer.phone,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(18.dp))
                         val headerLedger = state.ledger
                         if (headerLedger != null && headerLedger.balance < -0.001) {
-                            // Customer credit (v1.8.1): the shop owes HIM money.
-                            // Its own label, an amber amount and an explanation —
-                            // a negative balance is a real state and is never
-                            // silently clamped to «0.00» again.
+                            // Customer credit (v1.8.1): the shop owes HIM money —
+                            // its own label and an amber display amount; a
+                            // negative balance is never clamped to «0.00».
                             Text(
                                 "رصيد دائن لصالح الزبون",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.85f)
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                             )
                             Text(
                                 Numbers.money(headerLedger.creditAmount) + " ل.س",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = Color(0xFFFFD54F),
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.displaySmall,
+                                color = AccentAmber,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         } else {
                             Text(
                                 "الرصيد المستحق (الدين)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.85f)
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                             )
                             Text(
                                 Numbers.money(state.debtAmount) + " ل.س",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.displaySmall,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                         if (headerLedger != null) {
-                            Spacer(Modifier.height(Spacing.sm))
+                            Spacer(Modifier.height(10.dp))
                             when {
                                 headerLedger.balance < -0.001 ->
                                     MoneyChip("رصيد دائن لصالح الزبون", settled = true)
@@ -273,9 +318,9 @@ fun CustomerDetailScreen(
                 }
             }
             item {
-                // Ledger cards (v1.8.1): purchases / returns / CASH paid are
+                // Ledger tiles (v1.8.1): purchases / returns / CASH paid are
                 // three separate figures — a return is never folded into
-                // «paid» again. «المردود نقدًا» appears only when cash was
+                // «paid». «المردود نقدًا» appears only when cash was
                 // actually handed back for some return.
                 val ledger = state.ledger
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -339,24 +384,34 @@ fun CustomerDetailScreen(
             } else {
                 items(state.invoices, key = { "inv_${it.id}" }, contentType = { "customer_invoice" }) { invoice ->
                     PremiumCard(onClick = { onOpenInvoice(invoice.id) }) {
-                        Column(Modifier.padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(
+                            Modifier.padding(Spacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TimelineDot(Icons.Filled.ReceiptLong)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        Numbers.formatDate(invoice.createdAt),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 Text(
-                                    Numbers.formatDate(invoice.createdAt),
+                                    // v1.8.1: المتبقي is the truthful figure from
+                                    // the shared ledger (after this invoice's
+                                    // returns and FIFO-allocated later payments),
+                                    // not the sale-time snapshot on the invoice.
+                                    "المجموع ${Numbers.money(invoice.total)} • المدفوع ${Numbers.money(invoice.paid)} • المتبقي ${Numbers.money(state.ledger?.remainingFor(invoice.id) ?: invoice.remaining)} ل.س",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Text(
-                                // v1.8.1: المتبقي is the truthful figure from
-                                // the shared ledger (after this invoice's
-                                // returns and FIFO-allocated later payments),
-                                // not the sale-time snapshot on the invoice.
-                                "المجموع ${Numbers.money(invoice.total)} • المدفوع ${Numbers.money(invoice.paid)} • المتبقي ${Numbers.money(state.ledger?.remainingFor(invoice.id) ?: invoice.remaining)} ل.س",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }
@@ -369,10 +424,11 @@ fun CustomerDetailScreen(
                     PremiumCard {
                         Row(
                             Modifier.padding(Spacing.md).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column {
+                            TimelineDot(Icons.Filled.Payments, supplier = true)
+                            Column(Modifier.weight(1f)) {
                                 Text(payment.note.ifBlank { "دفعة" }, style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     Numbers.formatDateTime(payment.createdAt),
@@ -383,7 +439,7 @@ fun CustomerDetailScreen(
                             Text(
                                 Numbers.money(payment.amount) + " ل.س",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -439,17 +495,45 @@ fun CustomerDetailScreen(
     }
 }
 
-/** One labelled figure of the customer's ledger cards (v1.8.1). */
+/** Timeline entry dot: a tonal circle carrying the entry kind's icon. */
+@Composable
+private fun TimelineDot(icon: ImageVector, supplier: Boolean = false) {
+    val container = if (supplier) MaterialTheme.colorScheme.secondaryContainer
+    else MaterialTheme.colorScheme.primaryContainer
+    val content = if (supplier) MaterialTheme.colorScheme.onSecondaryContainer
+    else MaterialTheme.colorScheme.onPrimaryContainer
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(container),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(21.dp))
+    }
+}
+
+/** One labelled figure of the customer's ledger tiles (tonal, v3). */
 @Composable
 private fun LedgerStatCard(label: String, value: String, modifier: Modifier = Modifier) {
-    PremiumCard(modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
         Column(Modifier.padding(Spacing.md)) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
         }
     }
 }

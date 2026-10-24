@@ -71,22 +71,20 @@ class ExportRepository(
     /** Sheet builder for المخزون (stock levels and values at purchase price). */
     private suspend fun inventorySheets(): List<XlsxSheet> {
         val products = db.productDao().getAllOnce()
-        val stockById = db.inventoryDao().getAllOnce().associate { it.productId to it.quantity }
+        val inventoryRows = db.inventoryDao().getAllOnce()
+        val allVariants = db.variantDao().getAllOnce()
         val categoryName = db.categoryDao().getAllOnce().associate { it.id to it.name }
-        val variantsByProduct = db.variantDao().getAllOnce().groupBy { it.productId }
+        val variantsByProduct = allVariants.groupBy { it.productId }
+        // ONE shared valuation (dev.7): per-product stock + cost value are
+        // sums over the product's pools — the same definition the Inventory
+        // header and the Dashboard use.
+        val poolsByProduct = stockPools(products, allVariants, inventoryRows)
+            .groupBy { it.product.id }
         val rows = products.map { product ->
             val variants = variantsByProduct[product.id].orEmpty()
-            // Effective stock + value follow the v1.6 pool semantics: a variant
-            // product counts its variants (each at its own purchase price when set).
-            val qty: Double
-            val value: Double
-            if (variants.isNotEmpty()) {
-                qty = variants.sumOf { it.quantity }
-                value = variants.sumOf { v -> v.quantity * v.effectivePurchasePrice(product.purchasePrice) }
-            } else {
-                qty = stockById[product.id] ?: 0.0
-                value = qty * product.purchasePrice
-            }
+            val pools = poolsByProduct[product.id].orEmpty()
+            val qty = pools.sumOf { it.quantity }
+            val value = pools.sumOf { it.costValue }
             val variantsSummary = if (variants.isEmpty()) "—"
             else variants.joinToString(" • ") { v -> "${v.name}: ${Numbers.qty(v.quantity)}" }
             listOf(
@@ -127,11 +125,9 @@ class ExportRepository(
         val customers = db.customerDao().getAllOnce()
         val invoices = db.invoiceDao().getAllOnce()
         val payments = db.paymentDao().getAllOnce()
-        val debts = db.debtDao().getAllOnce()
         val returns = db.returnDao().getAllOnce()
 
         val customerName = customers.associate { it.id to it.name }
-        val invoiceSerial = invoices.associate { it.id to it.serial }
         // v1.8.1: balances come from the ONE shared ledger model
         // (buildCustomerLedger) — returns are their own column (never folded
         // into «paid»), cash paid excludes the lump مرتجع credit rows, cash
@@ -189,18 +185,23 @@ class ExportRepository(
             },
             columnWidths = listOf(24.0, 30.0, 16.0, 34.0)
         )
+        // dev.7 audit: «الديون» exports the CURRENT shared-ledger balances
+        // (only customers who still owe, at the live amount) — the frozen
+        // sale-time DebtEntity.amount rows overstated debts that returns or
+        // later payments had already settled.
         val debtsSheet = XlsxSheet(
             name = "الديون",
-            headers = listOf("التاريخ", "الزبون", "الفاتورة", "مبلغ الدين"),
-            rows = debts.map { debt ->
-                listOf(
-                    XlsxCell.Text(Numbers.formatDateTime(debt.createdAt)),
-                    XlsxCell.Text(customerName[debt.customerId] ?: "—"),
-                    XlsxCell.Text(invoiceSerial[debt.invoiceId] ?: "—"),
-                    XlsxCell.Num(debt.amount, XlsxNumFormat.MONEY)
-                )
+            headers = listOf("الزبون", "الرصيد المستحق الحالي"),
+            rows = customers.mapNotNull { customer ->
+                val balance = ledgerByCustomer.getValue(customer.id).balance
+                if (balance > 0.01) {
+                    listOf(
+                        XlsxCell.Text(customer.name),
+                        XlsxCell.Num(balance, XlsxNumFormat.MONEY)
+                    )
+                } else null
             },
-            columnWidths = listOf(24.0, 30.0, 18.0, 16.0)
+            columnWidths = listOf(30.0, 22.0)
         )
         return listOf(balanceSheet, paymentsSheet, debtsSheet)
     }
@@ -221,23 +222,34 @@ class ExportRepository(
         // and FIFO-allocated later payments), not the sale-time snapshot.
         val remainingByInvoice = computeInvoiceRemainingMap(invoices, payments, returns)
 
+        // dev.7 audit: «المدفوع» is the DERIVED display-paid (total −
+        // returns − live remaining), the same figure the invoice screen,
+        // PDF and thermal receipt print — the stored invoice.paid is frozen
+        // at sale time and stopped footing after any later payment/return.
+        // «المرتجعات» sits between them so the row visibly foots.
+        val returnsByInvoice = returns.groupBy { it.invoiceId }
+            .mapValues { entry -> entry.value.sumOf { it.total } }
         val salesSheet = XlsxSheet(
             name = "المبيعات",
             // v1.2-dev.3: three currency columns appended additively — the
             // pre-dev.3 columns keep their order and meaning; a SYP invoice
             // shows its own total as the currency total and «—» for the rate.
             headers = listOf(
-                "الرقم", "التاريخ", "الزبون", "الإجمالي", "المدفوع", "المتبقي", "طريقة الدفع",
+                "الرقم", "التاريخ", "الزبون", "الإجمالي", "المرتجعات", "المدفوع", "المتبقي", "طريقة الدفع",
                 "عملة الفاتورة", "الإجمالي بعملة الفاتورة", "سعر الصرف الملتقط (مبيع)"
             ),
             rows = invoices.map { invoice ->
+                val liveRemaining = remainingByInvoice[invoice.id] ?: invoice.remaining
+                val invoiceReturns = returnsByInvoice[invoice.id] ?: 0.0
+                val paidDisplay = invoice.total - invoiceReturns - liveRemaining
                 listOf(
                     XlsxCell.Text(invoice.serial),
                     XlsxCell.Text(Numbers.formatDateTime(invoice.createdAt)),
                     XlsxCell.Text(invoice.customerName),
                     XlsxCell.Num(invoice.total, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(invoice.paid, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(remainingByInvoice[invoice.id] ?: invoice.remaining, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(invoiceReturns, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(paidDisplay, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(liveRemaining, XlsxNumFormat.MONEY),
                     XlsxCell.Text(PaymentModes.label(invoice.paymentMode)),
                     XlsxCell.Text(invoice.currency),
                     XlsxCell.Num(invoice.totalCurrency ?: invoice.total, XlsxNumFormat.MONEY),
@@ -248,7 +260,7 @@ class ExportRepository(
                     }
                 )
             },
-            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 16.0, 14.0, 20.0, 22.0)
+            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 15.0, 16.0, 14.0, 20.0, 22.0)
         )
         val itemsSheet = XlsxSheet(
             name = "بنود المبيعات",
@@ -282,7 +294,7 @@ class ExportRepository(
                     XlsxCell.Text(Numbers.formatDateTime(ret.createdAt)),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.serial ?: "—"),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.customerName ?: "—"),
-                    XlsxCell.Num(ret.total.toDouble(), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(ret.total, XlsxNumFormat.MONEY),
                     XlsxCell.Num(ret.cashRefunded, XlsxNumFormat.MONEY),
                     XlsxCell.Text(summary)
                 )
@@ -373,17 +385,12 @@ class ExportRepository(
         val payments = db.paymentDao().getAllOnce()
         val returnsTotal = db.returnDao().sumAllOnce()
 
-        val stockById = inventory.associate { it.productId to it.quantity }
-        val variantsByProduct = db.variantDao().getAllOnce().groupBy { it.productId }
-        // Same pool semantics as the inventory sheet: variants value themselves.
-        val stockValue = products.sumOf { product ->
-            val variants = variantsByProduct[product.id].orEmpty()
-            if (variants.isNotEmpty()) {
-                variants.sumOf { v -> v.quantity * v.effectivePurchasePrice(product.purchasePrice) }
-            } else {
-                (stockById[product.id] ?: 0.0) * product.purchasePrice
-            }
-        }
+        // ONE shared valuation (dev.7): the same pools the Inventory header
+        // and the Dashboard sum — variants value themselves, at their own
+        // purchase prices when set.
+        val stockValue = stockPools(
+            products, db.variantDao().getAllOnce(), inventory
+        ).sumOf { it.costValue }
         // v1.8.1 shared model (buildCustomerLedger): outstanding debts are
         // the POSITIVE side of the per-customer balances, customer credits
         // the negative side, and «paid» is cash only — the lump مرتجع credit
@@ -403,7 +410,11 @@ class ExportRepository(
         }
         val outstanding = ledgers.sumOf { it.debtAmount }
         val customerCredits = ledgers.sumOf { it.creditAmount }
-        val cashCollected = ledgers.sumOf { it.cashPaid }
+        // dev.7 audit: «المدفوع نقدًا» must include WALK-IN cash — ledgers
+        // only cover registered customers, and a walk-in's paid lives solely
+        // in invoices.paid (checkout writes no payment row for them).
+        val cashCollected = ledgers.sumOf { it.cashPaid } +
+            invoices.filter { it.customerId == null }.sumOf { it.paid }
 
         fun row(label: String, value: XlsxCell) = listOf(XlsxCell.Text(label), value)
         val summaryRows = mutableListOf(
@@ -413,10 +424,10 @@ class ExportRepository(
             row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
             row("إجمالي الفواتير", XlsxCell.Num(invoices.size.toDouble())),
             row("إجمالي المبيعات (ل.س)", XlsxCell.Num(invoices.sumOf { it.total }, XlsxNumFormat.MONEY)),
-            row("إجمالي المرتجعات (ل.س)", XlsxCell.Num(returnsTotal.toDouble(), XlsxNumFormat.MONEY)),
+            row("إجمالي المرتجعات (ل.س)", XlsxCell.Num(returnsTotal, XlsxNumFormat.MONEY)),
             row(
                 "صافي المبيعات (ل.س)",
-                XlsxCell.Num(invoices.sumOf { it.total } - returnsTotal.toDouble(), XlsxNumFormat.MONEY)
+                XlsxCell.Num(invoices.sumOf { it.total } - returnsTotal, XlsxNumFormat.MONEY)
             ),
             row("إجمالي المدفوع نقدًا (ل.س)", XlsxCell.Num(cashCollected, XlsxNumFormat.MONEY)),
             row("الديون المستحقة الحالية (ل.س)", XlsxCell.Num(outstanding, XlsxNumFormat.MONEY))

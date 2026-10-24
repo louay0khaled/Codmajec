@@ -167,7 +167,9 @@ object InvoiceRenderer {
         pageHeight: Float,
         margin: Float,
         remainingOverride: Double? = null,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        paidOverride: Double? = null,
+        returnsTotal: Double = 0.0
     ) {
         val slices = layout(data.items.size, pageHeight, margin, totalsHeight(data))
         val slice = slices.getOrElse(pageIndex) { slices.last() }
@@ -177,6 +179,12 @@ object InvoiceRenderer {
         // never the invoice's stale sale-time snapshot. Null = the caller has
         // no live figure (a just-issued invoice, where snapshot == truth).
         val displayRemaining = remainingOverride ?: invoice.remaining
+        // dev.7 audit: «المدفوع» is likewise the DERIVED display figure
+        // (total − returns − live remaining) the screen shows — the stored
+        // invoice.paid is frozen at sale time and stopped footing after any
+        // later payment or return. Null override = just-issued invoice,
+        // where the stored paid IS the truth.
+        val displayPaid = paidOverride ?: invoice.paid
 
         val right = pageWidth - margin
         val left = margin
@@ -360,7 +368,11 @@ object InvoiceRenderer {
             val boxTop = tableBottom + 14f
             // v1.2-dev.3: USD invoices grow the rows area by exactly the
             // pagination reserve (USD_TOTALS_EXTRA_H) for two currency rows.
-            val rowsH = if (invoice.isUsd) 78f + USD_TOTALS_EXTRA_H else 78f
+            // dev.7: an invoice with returns grows one more row («مرتجعات»)
+            // so total − returns − paid = remaining visibly foots; the
+            // pagination reserve (TOTALS_H) already absorbs it.
+            val returnsShift = if (returnsTotal > 0.0) 24f else 0f
+            val rowsH = (if (invoice.isUsd) 78f + USD_TOTALS_EXTRA_H else 78f) + returnsShift
             val stripH = 36f
             val boxH = rowsH + stripH
             val boxRect = RectF(boxLeft, boxTop, boxRight, boxTop + boxH)
@@ -379,12 +391,15 @@ object InvoiceRenderer {
                 canvas.drawText(value, boxLeft + 12f, baseline, valuePaint)
             }
             totalRow("المجموع الكلي", Numbers.money(invoice.total), boxTop + 26f, totalValue)
-            totalRow("المدفوع", Numbers.money(invoice.paid), boxTop + 50f, totalValue)
+            if (returnsTotal > 0.0) {
+                totalRow("مرتجعات", Numbers.money(returnsTotal), boxTop + 50f, totalValue)
+            }
+            totalRow("المدفوع", Numbers.money(displayPaid), boxTop + 50f + returnsShift, totalValue)
             val remainingPaint = Paint(totalValue).apply {
                 color = if (displayRemaining > 0) DEBT_RED else INK
                 typeface = Typeface.DEFAULT_BOLD
             }
-            totalRow("المتبقي", Numbers.money(displayRemaining), boxTop + 74f, remainingPaint)
+            totalRow("المتبقي", Numbers.money(displayRemaining), boxTop + 74f + returnsShift, remainingPaint)
             if (invoice.isUsd) {
                 // Currency block (v1.2-dev.3): the frozen USD total and the
                 // rate captured at issue — the SYP equivalent is the
@@ -393,13 +408,13 @@ object InvoiceRenderer {
                 val usdTotal = invoice.totalCurrency
                     ?: Currency.sypToUsd(invoice.total, invoice.rateSellOld)
                 if (usdTotal != null) {
-                    totalRow("الإجمالي بالدولار", Currency.moneyUsd(usdTotal), boxTop + 98f, totalValue)
+                    totalRow("الإجمالي بالدولار", Currency.moneyUsd(usdTotal), boxTop + 98f + returnsShift, totalValue)
                 }
                 if (invoice.rateSellOld != null) {
                     totalRow(
                         "سعر الصرف (مبيع)",
                         Numbers.money(invoice.rateSellOld) + " ل.س/$",
-                        boxTop + 122f, totalValue
+                        boxTop + 122f + returnsShift, totalValue
                     )
                 }
             }
@@ -471,7 +486,9 @@ class InvoicePdfGenerator(private val context: Context) {
         storeName: String,
         storePhone: String,
         remainingOverride: Double? = null,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        paidOverride: Double? = null,
+        returnsTotal: Double = 0.0
     ): File {
         val dir = File(context.filesDir, "invoices").apply { mkdirs() }
         val file = File(dir, "${data.invoice.serial}.pdf")
@@ -494,7 +511,9 @@ class InvoicePdfGenerator(private val context: Context) {
                 pageHeight = pageHeight.toFloat(),
                 margin = margin,
                 remainingOverride = remainingOverride,
-                logo = logo
+                logo = logo,
+                paidOverride = paidOverride,
+                returnsTotal = returnsTotal
             )
             doc.finishPage(page)
         }
@@ -514,13 +533,18 @@ class InvoicePdfGenerator(private val context: Context) {
         storeName: String,
         storePhone: String,
         remainingOverride: Double? = null,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        paidOverride: Double? = null,
+        returnsTotal: Double = 0.0
     ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val jobName = data.invoice.serial
         manager.print(
             jobName,
-            InvoicePrintAdapter(data, storeName, storePhone, jobName, remainingOverride, logo),
+            InvoicePrintAdapter(
+                data, storeName, storePhone, jobName, remainingOverride, logo,
+                paidOverride, returnsTotal
+            ),
             null
         )
     }
@@ -539,7 +563,9 @@ class InvoicePdfGenerator(private val context: Context) {
         fun whatsAppSummaryUri(
             data: InvoiceWithItems,
             storeName: String,
-            remainingOverride: Double? = null
+            remainingOverride: Double? = null,
+            paidOverride: Double? = null,
+            returnsTotal: Double = 0.0
         ): Uri? {
             val digits = normalizeWhatsAppNumber(data.invoice.customerPhone) ?: return null
             val sb = StringBuilder()
@@ -552,7 +578,13 @@ class InvoicePdfGenerator(private val context: Context) {
             }
             sb.append("--------------------------").append('\n')
             sb.append("المجموع: ").append(Numbers.money(data.invoice.total)).append(" ل.س").append('\n')
-            sb.append("المدفوع: ").append(Numbers.money(data.invoice.paid)).append(" ل.س").append('\n')
+            // dev.7 audit: same derived figures as every other output —
+            // returns line when any, and المدفوع is the live display-paid,
+            // not the sale-time snapshot.
+            if (returnsTotal > 0.0) {
+                sb.append("المرتجعات: ").append(Numbers.money(returnsTotal)).append(" ل.س").append('\n')
+            }
+            sb.append("المدفوع: ").append(Numbers.money(paidOverride ?: data.invoice.paid)).append(" ل.س").append('\n')
             // v1.8.1 outputs audit: the summary sent to the customer carries
             // the same truthful remaining as the screen and the PDF.
             sb.append("المتبقي: ").append(Numbers.money(remainingOverride ?: data.invoice.remaining)).append(" ل.س")
@@ -584,7 +616,9 @@ class InvoicePrintAdapter(
     private val storePhone: String,
     private val jobName: String,
     private val remainingOverride: Double? = null,
-    private val logo: Bitmap? = null
+    private val logo: Bitmap? = null,
+    private val paidOverride: Double? = null,
+    private val returnsTotal: Double = 0.0
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -662,7 +696,9 @@ class InvoicePrintAdapter(
                     pageHeight = contentRect.height().toFloat(),
                     margin = CONTENT_MARGIN,
                     remainingOverride = remainingOverride,
-                    logo = logo
+                    logo = logo,
+                    paidOverride = paidOverride,
+                    returnsTotal = returnsTotal
                 )
                 canvas.restore()
                 doc.finishPage(page)

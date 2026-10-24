@@ -1,21 +1,25 @@
 package com.louay.storepos.ui.calculator
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,12 +30,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.louay.storepos.ui.components.PremiumCard
+import androidx.compose.ui.unit.sp
+import com.louay.storepos.ui.components.LocalSoundEffects
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.TonalButton
+import com.louay.storepos.ui.components.animatedPress
+import com.louay.storepos.util.SoundEvent
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -150,65 +159,66 @@ fun CalculatorScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            .padding(horizontal = Spacing.screen, vertical = Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        PremiumCard(Modifier.fillMaxWidth()) {
-            Column(
-                Modifier.padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                if (calc.history.isNotEmpty()) {
-                    LazyColumn(
-                        Modifier.heightIn(max = 74.dp),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
-                        itemsIndexed(calc.history.take(3), key = { index, entry -> "$index:$entry" }) { _, entry ->
-                            Text(
-                                entry,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+        // Display zone (v3 blueprint): no card — history and the pending
+        // expression whisper above a huge ExtraBold figure, end-aligned.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.Bottom
+        ) {
+            if (calc.history.isNotEmpty()) {
+                LazyColumn(
+                    Modifier.heightIn(max = 74.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    itemsIndexed(calc.history.take(3), key = { index, entry -> "$index:$entry" }) { _, entry ->
+                        Text(
+                            entry,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
-                if (calc.expression.isNotEmpty()) {
-                    Text(
-                        calc.expression,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            }
+            if (calc.expression.isNotEmpty()) {
                 Text(
-                    calc.display,
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
+                    calc.expression,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End,
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (calc.memory != 0.0) {
-                    Text(
-                        "الذاكرة: ${calc.fmt(calc.memory)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            }
+            Text(
+                calc.display,
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp),
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 1
+            )
+            if (calc.memory != 0.0) {
+                Text(
+                    "الذاكرة: ${calc.fmt(calc.memory)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
-        // Memory row
+        // Memory row: tonal pills.
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
-            MemoryButton("MC", Modifier.weight(1f)) { calc.memoryClear() }
-            MemoryButton("MR", Modifier.weight(1f)) { calc.memoryRecall() }
-            MemoryButton("M-", Modifier.weight(1f)) { calc.memoryMinus() }
-            MemoryButton("M+", Modifier.weight(1f)) { calc.memoryPlus() }
+            TonalButton("MC", { calc.memoryClear() }, Modifier.weight(1f))
+            TonalButton("MR", { calc.memoryRecall() }, Modifier.weight(1f))
+            TonalButton("M-", { calc.memoryMinus() }, Modifier.weight(1f))
+            TonalButton("M+", { calc.memoryPlus() }, Modifier.weight(1f))
         }
 
         val keys: List<List<KeyDef>> = listOf(
@@ -246,7 +256,7 @@ fun CalculatorScreen() {
         keys.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { key ->
-                    CalcButton(key, Modifier.weight(1f))
+                    CalcKey(key, Modifier.weight(1f))
                 }
             }
         }
@@ -264,56 +274,51 @@ private sealed interface KeyDef {
     data class Icon(val icon: ImageVector, override val kind: KeyKind, override val action: () -> Unit) : KeyDef
 }
 
+/**
+ * One keypad key (v3 blueprint): a tonal CIRCLE — digits on the high
+ * tonal tier, operators in the primary-container tint, equals in full
+ * primary, clear in the error container. Spring press + the shared CLICK
+ * sound, exactly like the app's other buttons.
+ */
 @Composable
-private fun CalcButton(def: KeyDef, modifier: Modifier = Modifier) {
+private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
     val colors = when (def.kind) {
-        KeyKind.DIGIT -> ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        )
-        KeyKind.OPERATOR -> ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-        KeyKind.EQUALS -> ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
-        )
-        KeyKind.DANGER -> ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
-            contentColor = MaterialTheme.colorScheme.error
-        )
+        KeyKind.DIGIT -> MaterialTheme.colorScheme.surfaceContainerHigh to
+            MaterialTheme.colorScheme.onSurface
+        KeyKind.OPERATOR -> MaterialTheme.colorScheme.primaryContainer to
+            MaterialTheme.colorScheme.onPrimaryContainer
+        KeyKind.EQUALS -> MaterialTheme.colorScheme.primary to
+            MaterialTheme.colorScheme.onPrimary
+        KeyKind.DANGER -> MaterialTheme.colorScheme.errorContainer to
+            MaterialTheme.colorScheme.onErrorContainer
     }
-    Button(
-        onClick = def.action,
-        modifier = modifier.height(60.dp),
-        shape = RoundedCornerShape(Spacing.md),
-        colors = colors,
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val sounds = LocalSoundEffects.current
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(CircleShape)
+            .background(colors.first)
+            .animatedPress(interaction, pressedScale = 0.92f)
+            .clickable(interactionSource = interaction, indication = null) {
+                sounds(SoundEvent.CLICK)
+                def.action()
+            },
+        contentAlignment = Alignment.Center
     ) {
         when (def) {
             is KeyDef.Text -> Text(
                 def.label,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                color = colors.second
             )
-            is KeyDef.Icon -> Icon(def.icon, contentDescription = null)
+            is KeyDef.Icon -> Icon(
+                def.icon,
+                contentDescription = null,
+                tint = colors.second,
+                modifier = Modifier.size(26.dp)
+            )
         }
-    }
-}
-
-@Composable
-private fun MemoryButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.height(44.dp),
-        shape = RoundedCornerShape(Spacing.md),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }

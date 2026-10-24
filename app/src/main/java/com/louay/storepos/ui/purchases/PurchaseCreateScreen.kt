@@ -1,10 +1,14 @@
 package com.louay.storepos.ui.purchases
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,21 +31,22 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,11 +77,8 @@ import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.NewProductSpec
 import com.louay.storepos.data.repo.PurchaseLine
 import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
@@ -176,7 +182,11 @@ fun PurchaseCreateScreen(
     /** Entry-currency text for a product's current SYP purchase price (prefill). */
     fun costPrefill(sypPrice: Double): String =
         if (inUsd && buyRate != null && buyRate > 0.0) {
-            Numbers.editable(Currency.roundUsd(sypPrice / buyRate))
+            // 4-decimal precision (dev.7 audit): cent precision (roundUsd)
+            // lost up to ~70 SYP per unit when the prefill was re-accepted
+            // (100,000 @ buy 14,150 = $7.0671…, not $7.07); at 4 decimals
+            // the round-trip changes the stored cost by less than 1 SYP.
+            Numbers.editableUsd(sypPrice / buyRate)
         } else {
             Numbers.editable(sypPrice)
         }
@@ -274,46 +284,46 @@ fun PurchaseCreateScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
-            Text("فاتورة شراء جديدة", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "فاتورة شراء جديدة",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // ---------- Currency toggle (exists only with a saved quote) ----------
             if (rateQuote != null) {
                 val currencies = listOf(Currencies.SYP to "ل.س", Currencies.USD to "$ دولار")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    currencies.forEachIndexed { index, (code, label) ->
-                        SegmentedButton(
-                            selected = entryCurrency == code,
-                            onClick = {
-                                if (entryCurrency != code) {
-                                    entryCurrency = code
-                                    // Never convert typed figures silently:
-                                    // costs + paid restart in the new currency.
-                                    for (i in lines.indices) {
-                                        lines[i] = lines[i].copy(costText = "")
-                                    }
-                                    paidText = ""
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index, count = currencies.size
-                            )
-                        ) { Text(label) }
-                    }
-                }
+                BuySegmentedPills(
+                    labels = currencies.map { it.second },
+                    selectedIndex = currencies.indexOfFirst { it.first == entryCurrency }.coerceAtLeast(0),
+                    onSelect = { index ->
+                        val code = currencies[index].first
+                        if (entryCurrency != code) {
+                            entryCurrency = code
+                            // Never convert typed figures silently:
+                            // costs + paid restart in the new currency.
+                            for (i in lines.indices) {
+                                lines[i] = lines[i].copy(costText = "")
+                            }
+                            paidText = ""
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 if (inUsd) {
                     Text(
                         "سعر الصرف (شراء): ${Numbers.money(buyRate ?: 0.0)} ل.س/$",
@@ -324,15 +334,15 @@ fun PurchaseCreateScreen(
             }
 
             // ---------- Supplier ----------
-            SectionHeader("المورّد")
+            BuySection("المورّد") {
             val supplier = selectedSupplier
             if (supplier != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -351,14 +361,11 @@ fun PurchaseCreateScreen(
                     }
                 }
             } else {
-                OutlinedTextField(
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                BuySearchField(
                     value = supplierQuery,
                     onValueChange = { supplierQuery = it },
-                    placeholder = { Text("ابحث عن مورّد مسجل…") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    placeholder = "ابحث عن مورّد مسجل…"
                 )
                 if (supplierResults.isNotEmpty()) {
                     Column {
@@ -366,12 +373,12 @@ fun PurchaseCreateScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         selectedSupplier = result
                                         supplierQuery = ""
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
@@ -391,54 +398,54 @@ fun PurchaseCreateScreen(
                     }
                 }
                 Text(
-                    "أو مورّد جديد:",
-                    style = MaterialTheme.typography.bodyMedium,
+                    "مورّد جديد",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                PremiumTextField(
+                BuyField(
                     value = newSupplierName,
                     onValueChange = { newSupplierName = it },
                     label = "اسم المورّد الجديد"
                 )
-                PremiumTextField(
+                BuyField(
                     value = newSupplierPhone,
                     onValueChange = { newSupplierPhone = Numbers.sanitizePhone(it) },
                     label = "هاتف المورّد الجديد",
                     keyboardType = KeyboardType.Phone
                 )
+                }
+            }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
             // ---------- Product picker ----------
-            SectionHeader("أصناف الشراء")
+            BuySection("أصناف الشراء") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
+                BuySearchField(
                     value = productQuery,
                     onValueChange = { productQuery = it },
-                    placeholder = { Text("ابحث عن منتج للإضافة…") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    placeholder = "ابحث عن منتج للإضافة…",
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = { showScanner = true }) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = "مسح باركود")
-                }
+                BuyScanButton(onClick = { showScanner = true })
             }
             // dev.5 (owner's model): the purchase invoice is where products
             // are BORN — a product the shop has never carried is defined
             // right here and stocked in by this same invoice.
-            TextButton(onClick = { showNewProductDialog = true }) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(4.dp))
+            BuyTonalButton(
+                onClick = { showNewProductDialog = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.size(6.dp))
                 Text(
                     "منتج جديد",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
             }
             if (productResults.isNotEmpty()) {
@@ -483,10 +490,10 @@ fun PurchaseCreateScreen(
                 )
             } else {
                 lines.forEachIndexed { index, line ->
-                    PremiumCard(Modifier.fillMaxWidth()) {
+                    BuyLineCard(Modifier.fillMaxWidth()) {
                         Column(
-                            Modifier.padding(Spacing.md),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -514,8 +521,8 @@ fun PurchaseCreateScreen(
                                     )
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                PremiumTextField(
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                BuyField(
                                     value = line.qtyText,
                                     onValueChange = { value ->
                                         lines[index] = line.copy(
@@ -527,7 +534,7 @@ fun PurchaseCreateScreen(
                                     keyboardType = KeyboardType.Decimal,
                                     modifier = Modifier.weight(1f)
                                 )
-                                PremiumTextField(
+                                BuyField(
                                     value = line.costText,
                                     onValueChange = { value ->
                                         lines[index] = line.copy(
@@ -553,47 +560,25 @@ fun PurchaseCreateScreen(
                     }
                 }
             }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            }
+            }
 
             // ---------- Payment ----------
-            SectionHeader("الدفع")
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("إجمالي الشراء", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    if (inUsd) Currency.moneyUsd(total) else Numbers.money(total) + " ل.س",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (inUsd) {
-                Text(
-                    "المعادل بالليرة: ${Numbers.money(total * (buyRate ?: 0.0))} ل.س",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            BuySection("الدفع") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val modes = listOf(
                 PaymentModes.FULL to "كامل",
                 PaymentModes.PARTIAL to "جزئي",
                 PaymentModes.CREDIT to "آجل"
             )
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                modes.forEachIndexed { index, (mode, label) ->
-                    SegmentedButton(
-                        selected = paymentMode == mode,
-                        onClick = { paymentMode = mode; error = null },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size)
-                    ) { Text(label) }
-                }
-            }
+            BuySegmentedPills(
+                labels = modes.map { it.second },
+                selectedIndex = modes.indexOfFirst { it.first == paymentMode }.coerceAtLeast(0),
+                onSelect = { index -> paymentMode = modes[index].first; error = null },
+                modifier = Modifier.fillMaxWidth()
+            )
             if (paymentMode == PaymentModes.PARTIAL) {
-                PremiumTextField(
+                BuyField(
                     value = paidText,
                     onValueChange = { paidText = Numbers.sanitizeDecimal(it); error = null },
                     label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (ل.س)",
@@ -615,82 +600,111 @@ fun PurchaseCreateScreen(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            }
+            }
+        }
 
+        // Sticky action zone: the live total + the one confirm action.
+        Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
-            GradientButton(
-                text = "تأكيد الشراء وترحيل المخزون",
-                icon = Icons.Filled.LocalShipping,
-                enabled = !busy && lines.isNotEmpty(),
-                onClick = {
-                    // Validation happens in the ENTRY currency; the single
-                    // conversion to canonical SYP happens here (paid) and
-                    // in the repository (line costs), per the dev.3 contract.
-                    val paidEntry = when (paymentMode) {
-                        PaymentModes.FULL -> total
-                        PaymentModes.PARTIAL -> Numbers.parseDecimal(paidText)
-                        else -> 0.0
+            BuyFloatingBar {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "إجمالي الشراء",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                    )
+                    Text(
+                        if (inUsd) Currency.moneyUsd(total) else Numbers.money(total) + " ل.س",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.inverseOnSurface
+                    )
+                    if (inUsd) {
+                        Text(
+                            "المعادل بالليرة: ${Numbers.money(total * (buyRate ?: 0.0))} ل.س",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                        )
                     }
-                    val hasSupplierIdentity = selectedSupplier != null || newSupplierName.isNotBlank()
-                    error = when {
-                        lines.isEmpty() -> "أضف صنفًا واحدًا على الأقل"
-                        lines.any { it.quantity <= 0.0 } -> "كمية كل صنف يجب أن تكون أكبر من صفر"
-                        lines.any { it.costText.isBlank() } -> "أدخل سعر شراء كل صنف"
-                        paymentMode == PaymentModes.PARTIAL &&
-                            (paidEntry <= 0.0 || paidEntry >= total) ->
-                            "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
-                        paymentMode != PaymentModes.FULL && !hasSupplierIdentity ->
-                            "المبلغ المتبقي يحتاج مورّدًا — اختر مورّدًا أو اكتب اسمه"
-                        else -> null
-                    }
-                    if (error == null) {
-                        busy = true
-                        val paidSyp = when (paymentMode) {
-                            PaymentModes.FULL -> 0.0 // repository forces FULL = total itself
-                            PaymentModes.PARTIAL ->
-                                if (inUsd) Currency.usdToSyp(paidEntry, buyRate ?: 1.0) else paidEntry
+                }
+                BuyPrimaryButton(
+                    text = "تأكيد الشراء وترحيل المخزون",
+                    icon = Icons.Filled.LocalShipping,
+                    enabled = !busy && lines.isNotEmpty(),
+                    onClick = {
+                        // Validation happens in the ENTRY currency; the single
+                        // conversion to canonical SYP happens here (paid) and
+                        // in the repository (line costs), per the dev.3 contract.
+                        val paidEntry = when (paymentMode) {
+                            PaymentModes.FULL -> total
+                            PaymentModes.PARTIAL -> Numbers.parseDecimal(paidText)
                             else -> 0.0
                         }
-                        scope.launch {
-                            runCatching {
-                                container.purchaseRepository.createPurchase(
-                                    supplierId = selectedSupplier?.id,
-                                    supplierName = selectedSupplier?.name ?: newSupplierName,
-                                    supplierPhone = selectedSupplier?.phone ?: newSupplierPhone,
-                                    lines = lines.map { line ->
-                                        PurchaseLine(
-                                            productId = line.productId,
-                                            productName = line.productName,
-                                            unit = line.unit,
-                                            unitCost = line.unitCost,
-                                            quantity = line.quantity,
-                                            variantId = line.variantId,
-                                            variantName = line.variantName,
-                                            newProduct = line.newProduct
-                                        )
-                                    },
-                                    paid = paidSyp,
-                                    paymentMode = paymentMode,
-                                    currency = if (inUsd) Currencies.USD else Currencies.SYP,
-                                    rateBuyOld = if (inUsd) buyRate else null,
-                                    rateSellOld = if (inUsd) rateQuote?.sellOld else null
-                                )
-                            }.onSuccess { purchaseId ->
-                                busy = false
-                                sounds.play(SoundEvent.SALE_COMPLETE)
-                                onCreated(purchaseId)
-                            }.onFailure { e ->
-                                busy = false
-                                sounds.play(SoundEvent.ERROR)
-                                error = "فشل تسجيل الشراء: ${e.message}"
+                        val hasSupplierIdentity = selectedSupplier != null || newSupplierName.isNotBlank()
+                        error = when {
+                            lines.isEmpty() -> "أضف صنفًا واحدًا على الأقل"
+                            lines.any { it.quantity <= 0.0 } -> "كمية كل صنف يجب أن تكون أكبر من صفر"
+                            lines.any { it.costText.isBlank() } -> "أدخل سعر شراء كل صنف"
+                            paymentMode == PaymentModes.PARTIAL &&
+                                (paidEntry <= 0.0 || paidEntry >= total) ->
+                                "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
+                            paymentMode != PaymentModes.FULL && !hasSupplierIdentity ->
+                                "المبلغ المتبقي يحتاج مورّدًا — اختر مورّدًا أو اكتب اسمه"
+                            else -> null
+                        }
+                        if (error == null) {
+                            busy = true
+                            val paidSyp = when (paymentMode) {
+                                PaymentModes.FULL -> 0.0 // repository forces FULL = total itself
+                                PaymentModes.PARTIAL ->
+                                    if (inUsd) Currency.usdToSyp(paidEntry, buyRate ?: 1.0) else paidEntry
+                                else -> 0.0
+                            }
+                            scope.launch {
+                                runCatching {
+                                    container.purchaseRepository.createPurchase(
+                                        supplierId = selectedSupplier?.id,
+                                        supplierName = selectedSupplier?.name ?: newSupplierName,
+                                        supplierPhone = selectedSupplier?.phone ?: newSupplierPhone,
+                                        lines = lines.map { line ->
+                                            PurchaseLine(
+                                                productId = line.productId,
+                                                productName = line.productName,
+                                                unit = line.unit,
+                                                unitCost = line.unitCost,
+                                                quantity = line.quantity,
+                                                variantId = line.variantId,
+                                                variantName = line.variantName,
+                                                newProduct = line.newProduct
+                                            )
+                                        },
+                                        paid = paidSyp,
+                                        paymentMode = paymentMode,
+                                        currency = if (inUsd) Currencies.USD else Currencies.SYP,
+                                        rateBuyOld = if (inUsd) buyRate else null,
+                                        rateSellOld = if (inUsd) rateQuote?.sellOld else null
+                                    )
+                                }.onSuccess { purchaseId ->
+                                    busy = false
+                                    sounds.play(SoundEvent.SALE_COMPLETE)
+                                    onCreated(purchaseId)
+                                }.onFailure { e ->
+                                    busy = false
+                                    sounds.play(SoundEvent.ERROR)
+                                    error = "فشل تسجيل الشراء: ${e.message}"
+                                }
                             }
                         }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(Spacing.lg))
+                    },
+                    modifier = Modifier.weight(1.4f)
+                )
+            }
         }
     }
 
@@ -781,27 +795,24 @@ private fun NewProductDialog(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                PremiumTextField(
+                BuyField(
                     value = name,
                     onValueChange = { name = it; error = null },
                     label = "اسم المنتج"
                 )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    Units.ALL.forEachIndexed { index, option ->
-                        SegmentedButton(
-                            selected = unit == option,
-                            onClick = { unit = option },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = Units.ALL.size)
-                        ) { Text(option) }
-                    }
-                }
-                PremiumTextField(
+                BuySegmentedPills(
+                    labels = Units.ALL,
+                    selectedIndex = Units.ALL.indexOf(unit).coerceAtLeast(0),
+                    onSelect = { index -> unit = Units.ALL[index] },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                BuyField(
                     value = sellText,
                     onValueChange = { sellText = Numbers.sanitizeDecimal(it); error = null },
                     label = "سعر البيع (ل.س)",
                     keyboardType = KeyboardType.Decimal
                 )
-                PremiumTextField(
+                BuyField(
                     value = barcode,
                     onValueChange = { barcode = it; error = null },
                     label = "الباركود (اختياري)"
@@ -812,15 +823,14 @@ private fun NewProductDialog(
                         onExpandedChange = { categoryMenuOpen = it },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        OutlinedTextField(
+                        BuyField(
                             value = categories.firstOrNull { it.id == categoryId }?.name ?: "بدون فئة",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("الفئة (اختياري)") },
+                            label = "الفئة (اختياري)",
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuOpen)
                             },
-                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                 .fillMaxWidth()
@@ -873,4 +883,277 @@ private fun NewProductDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
+}
+
+// ---------------------------------------------------------------------------
+// v3 screen-local primitives: grouped tonal sections, pill search, tonal
+// inputs, segmented pills and the sticky floating action bar.
+// ---------------------------------------------------------------------------
+
+/** Small section caption in the v3 ramp (labels only, no descriptions). */
+@Composable
+private fun BuySectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+/** Tonal card: surfaceContainerLow, 24dp radius, hairline boundary. */
+@Composable
+private fun BuyTonalCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) { content() }
+}
+
+/** Nested line card inside a section (slightly lifted tone). */
+@Composable
+private fun BuyLineCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) { content() }
+}
+
+/** A titled form group: caption + tonal card with 18dp inner padding. */
+@Composable
+private fun BuySection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BuySectionTitle(title)
+        BuyTonalCard(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier.padding(18.dp),
+                content = content
+            )
+        }
+    }
+}
+
+/** Tonal filled input: surfaceContainerHigh fill, 16dp radius, no outline. */
+@Composable
+private fun BuyField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    readOnly: Boolean = false,
+    trailingIcon: @Composable (() -> Unit)? = null
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        readOnly = readOnly,
+        trailingIcon = trailingIcon,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        shape = RoundedCornerShape(16.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            errorContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    )
+}
+
+/** Pill search field (52dp, tonal fill, transparent indicators). */
+@Composable
+private fun BuySearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        singleLine = true,
+        modifier = modifier.height(52.dp),
+        shape = RoundedCornerShape(50),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent
+        )
+    )
+}
+
+/** 52dp tonal square button carrying the barcode-scan action. */
+@Composable
+private fun BuyScanButton(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animatedPress(interaction, pressedScale = 0.94f),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Filled.QrCodeScanner,
+            contentDescription = "مسح باركود",
+            tint = MaterialTheme.colorScheme.primary
+        )
+    }
+}
+
+/** Segmented pills: tonal track, the selected pill fills with primary. */
+@Composable
+private fun BuySegmentedPills(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else Color.Transparent
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = { onSelect(index) }
+                    )
+                    .animatedPress(interaction, pressedScale = 0.95f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** The one dominant action: 52dp primary pill with the shared press spring. */
+@Composable
+private fun BuyPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(52.dp).animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.padding(horizontal = 4.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Tonal pill button for secondary form actions. */
+@Composable
+private fun BuyTonalButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(46.dp).animatedPress(interaction, pressedScale = 0.96f),
+        interactionSource = interaction,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        content = { content() }
+    )
+}
+
+/** Floating dark action bar (inverse surface) for the sticky action zone. */
+@Composable
+private fun BuyFloatingBar(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            content = { content() }
+        )
+    }
 }

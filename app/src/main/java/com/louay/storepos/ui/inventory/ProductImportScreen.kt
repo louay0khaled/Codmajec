@@ -4,7 +4,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -23,10 +27,12 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Update
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +43,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,11 +71,67 @@ private sealed interface ImportPhase {
 private const val XLSX_MIME =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
+/** Secondary tonal pill button (v3) — the quiet sibling of the primary button. */
+@Composable
+private fun V3TonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(52.dp),
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun V3StatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 /**
  * استيراد المنتجات من إكسل (v1.11): pick a file → parse + plan against the
  * live catalog → per-row preview (إنشاء/تحديث/تخطٍّ مع السبب) → confirm →
- * ONE transaction. The stock of existing products is never touched unless
- * the owner explicitly enables the replacement toggle (default OFF).
+ * ONE transaction. Design v3 skin: large title, tonal stat tiles for the
+ * plan counts, verdict-icon rows, confirm in a floating inverse bar. The
+ * stock of existing products is never touched unless the owner explicitly
+ * enables the replacement toggle (default OFF).
  */
 @Composable
 fun ProductImportScreen(
@@ -109,20 +173,22 @@ fun ProductImportScreen(
             AnimatedIconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
-            Text(
-                "استيراد المنتجات من إكسل",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
+            Spacer(Modifier.weight(1f))
         }
+        Text(
+            "استيراد المنتجات من إكسل",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
+        Spacer(Modifier.height(12.dp))
 
         when (val current = phase) {
             ImportPhase.Idle -> {
                 Column(
                     Modifier.fillMaxSize().padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Spacer(Modifier.height(4.dp))
                     GradientButton(
                         text = "اختيار ملف إكسل",
                         icon = Icons.Filled.FileUpload,
@@ -131,7 +197,10 @@ fun ProductImportScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(
+                    V3TonalButton(
+                        text = if (templateBusy) "جارٍ إنشاء القالب…" else "تنزيل قالب الاستيراد",
+                        icon = Icons.Filled.FileDownload,
+                        enabled = !templateBusy,
                         onClick = {
                             templateBusy = true
                             scope.launch {
@@ -160,17 +229,8 @@ fun ProductImportScreen(
                                 templateBusy = false
                             }
                         },
-                        enabled = !templateBusy,
-                        modifier = Modifier.fillMaxWidth().height(52.dp)
-                    ) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        Text(
-                            if (templateBusy) "جارٍ إنشاء القالب…" else "تنزيل قالب الاستيراد",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
 
@@ -194,67 +254,83 @@ fun ProductImportScreen(
                 Column(Modifier.fillMaxSize()) {
                     Column(
                         Modifier.padding(horizontal = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            "معاينة الاستيراد: ${Numbers.int(preview.createCount)} جديد، " +
-                                "${Numbers.int(preview.updateCount)} تحديث، " +
-                                "${Numbers.int(preview.skipCount)} يُتخطّى",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            V3StatTile("جديد", Numbers.int(preview.createCount), Modifier.weight(1f))
+                            V3StatTile("تحديث", Numbers.int(preview.updateCount), Modifier.weight(1f))
+                            V3StatTile("يُتخطّى", Numbers.int(preview.skipCount), Modifier.weight(1f))
+                        }
+                        PremiumCard(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     "استبدال كميات الموجود",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = replaceStock,
+                                    onCheckedChange = { replaceStock = it }
                                 )
                             }
-                            Switch(
-                                checked = replaceStock,
-                                onCheckedChange = { replaceStock = it }
-                            )
                         }
                     }
                     LazyColumn(
-                        Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(preview.rows, key = { it.parsed.rowNumber }) { row ->
                             ImportPreviewRowCard(row)
                         }
                     }
-                    Column(
-                        Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.inverseSurface
                     ) {
-                        GradientButton(
-                            text = "تأكيد الاستيراد (${Numbers.int(preview.applicableCount)} صف)",
-                            onClick = {
-                                phase = ImportPhase.Applying
-                                scope.launch {
-                                    runCatching {
-                                        container.productImporter.apply(preview, replaceStock)
-                                    }
-                                        .onSuccess { phase = ImportPhase.Done(it) }
-                                        .onFailure { e ->
-                                            phase = ImportPhase.Failed(
-                                                e.message ?: "فشل تنفيذ الاستيراد"
-                                            )
+                        Row(
+                            Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { phase = ImportPhase.Idle },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
+                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(
+                                    defaultElevation = 0.dp, pressedElevation = 0.dp
+                                ),
+                                modifier = Modifier.height(52.dp)
+                            ) { Text("إلغاء", fontWeight = FontWeight.Bold) }
+                            GradientButton(
+                                text = "تأكيد الاستيراد (${Numbers.int(preview.applicableCount)} صف)",
+                                enabled = preview.applicableCount > 0,
+                                onClick = {
+                                    phase = ImportPhase.Applying
+                                    scope.launch {
+                                        runCatching {
+                                            container.productImporter.apply(preview, replaceStock)
                                         }
-                                }
-                            },
-                            enabled = preview.applicableCount > 0,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedButton(
-                            onClick = { phase = ImportPhase.Idle },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) { Text("إلغاء") }
+                                            .onSuccess { phase = ImportPhase.Done(it) }
+                                            .onFailure { e ->
+                                                phase = ImportPhase.Failed(
+                                                    e.message ?: "فشل تنفيذ الاستيراد"
+                                                )
+                                            }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -265,14 +341,22 @@ fun ProductImportScreen(
                     Modifier.fillMaxSize().padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.CheckCircle, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(44.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
                     Text(
                         "اكتمل الاستيراد",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -301,14 +385,22 @@ fun ProductImportScreen(
                     Modifier.fillMaxSize().padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.ErrorOutline, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(44.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.errorContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.ErrorOutline, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
                     Text(
                         "تعذّر الاستيراد",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(current.message, style = MaterialTheme.typography.bodyLarge)
@@ -322,38 +414,51 @@ fun ProductImportScreen(
                         onClick = { phase = ImportPhase.Idle },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(
+                    V3TonalButton(
+                        text = "رجوع",
                         onClick = onBack,
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text("رجوع") }
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
     }
 }
 
-/** One preview row: verdict icon + product name + the reason/note line. */
+/** One preview row: verdict icon in a tonal circle + name + the reason/note line. */
 @Composable
 private fun ImportPreviewRowCard(row: com.louay.storepos.data.repo.ImportPreviewRow) {
     val parsed = row.parsed
-    val (icon, tint, verdict) = when (row.action) {
-        ImportAction.CREATE -> Triple(
-            Icons.Filled.FileUpload, MaterialTheme.colorScheme.primary, "إنشاء جديد"
-        )
-        ImportAction.UPDATE -> Triple(
-            Icons.Filled.Update, MaterialTheme.colorScheme.primary, "تحديث"
-        )
-        ImportAction.SKIP -> Triple(
-            Icons.Filled.SkipNext, MaterialTheme.colorScheme.error, "تخطٍّ"
-        )
+    val (icon, verdict) = when (row.action) {
+        ImportAction.CREATE -> Icons.Filled.FileUpload to "إنشاء جديد"
+        ImportAction.UPDATE -> Icons.Filled.Update to "تحديث"
+        ImportAction.SKIP -> Icons.Filled.SkipNext to "تخطٍّ"
+    }
+    val iconContainer = if (row.action == ImportAction.SKIP) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val iconContent = if (row.action == ImportAction.SKIP) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
     }
     PremiumCard(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.size(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(iconContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = iconContent, modifier = Modifier.size(20.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     parsed.name ?: "صف ${Numbers.int(parsed.rowNumber)}",

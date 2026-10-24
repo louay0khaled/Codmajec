@@ -2,7 +2,10 @@ package com.louay.storepos.ui.invoice
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,8 +30,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +42,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -109,7 +117,7 @@ class InvoiceViewModel(
                 salesRepository.observeReturnsByInvoice(invoiceId).collect { rets ->
                     remaining.value = maxOf(
                         0.0,
-                        invoice.total - invoice.paid - rets.sumOf { it.total.toDouble() }
+                        invoice.total - invoice.paid - rets.sumOf { it.total }
                     )
                 }
             }
@@ -124,10 +132,65 @@ class InvoiceViewModel(
         // WhatsApp actions read the state at tap time, so they are always
         // current even if this early cached file predates the computation).
         // v1.9: [logo] is the owner's shop logo for the header band.
-        pdfGenerator.generate(invoice, storeName.value, storePhone.value, remaining.value, logo)
+        // dev.7: the PDF also carries the DERIVED display-paid + returns
+        // total (total − returns − live remaining), so the shared file foots
+        // exactly like the screen instead of the frozen sale-time paid.
+        val returnsTotal = returns.value.sumOf { it.total }
+        val liveRemaining = remaining.value ?: invoice.invoice.remaining
+        val paidDisplay = invoice.invoice.total - returnsTotal - liveRemaining
+        pdfGenerator.generate(
+            invoice, storeName.value, storePhone.value, remaining.value, logo,
+            paidOverride = paidDisplay, returnsTotal = returnsTotal
+        )
     }
 }
 
+/** One action of the detail action row: tonal circle icon + short label. */
+@Composable
+private fun V3ActionButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon, contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Sale invoice detail — design v3: ONE receipt card (surface, 24dp) on a
+ * tonal page background: serial + status chip, party, lines, derived
+ * totals with a display-type grand total, USD snapshot block when the
+ * invoice was USD-issued; returns in their own card; actions as a row of
+ * tonal icon buttons. Every figure and output flow is unchanged from
+ * dev.6/dev.7 (derived display-paid + returns row included).
+ */
 @Composable
 fun InvoiceScreen(
     container: AppContainer,
@@ -168,13 +231,21 @@ fun InvoiceScreen(
     }
     // Keyed on the logo too: a logo decoded a beat after the invoice must
     // still land in the pre-generated share PDF.
-    LaunchedEffect(data, logoBitmap) {
+    // Keyed on the live remaining as well (dev.7 audit): the pre-generated
+    // share PDF used to be built once with the sale-time snapshot and never
+    // rebuilt when the ledger figure arrived a beat later, so Share printed
+    // different numbers from Print/thermal/WhatsApp.
+    LaunchedEffect(data, logoBitmap, liveRemaining) {
         if (data != null) {
             pdfFile = runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
         Row(
             Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
@@ -182,7 +253,11 @@ fun InvoiceScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
-            Text("تفاصيل الفاتورة", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "تفاصيل الفاتورة",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         val invoiceData = data
@@ -202,40 +277,65 @@ fun InvoiceScreen(
         // here so the header status chip and the totals card read the
         // same figure; the expression itself is unchanged.
         val displayRemaining = liveRemaining ?: invoice.remaining
+        // dev.7 audit: ONE derived display-paid for every output of this
+        // screen (totals card, PDF, print, thermal, WhatsApp):
+        // paid = total − returns − live remaining. The stored invoice.paid
+        // is frozen at sale time and stopped footing after later payments.
+        val returnsTotalAll = returns.sumOf { it.total }
+        val displayPaid = invoice.total - returnsTotalAll - displayRemaining
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(Spacing.md),
+                .padding(horizontal = 20.dp, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            // (a) Header card: serial / date / counterparty / status.
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(invoice.serial, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            // ===== Receipt card: header + lines + totals in ONE card =====
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            invoice.serial,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        if (displayRemaining > 0.0) {
+                            MoneyChip("المتبقي: ${Numbers.money(displayRemaining)} ل.س", debt = true)
+                        } else {
+                            MoneyChip("مدفوعة", settled = true)
+                        }
+                    }
+                    Text(
+                        invoice.customerName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         Text(
                             Numbers.formatDateTime(invoice.createdAt),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (invoice.customerPhone.isNotBlank()) {
+                            Text(
+                                invoice.customerPhone,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    Text("الزبون: ${invoice.customerName}", style = MaterialTheme.typography.bodyLarge)
-                    if (invoice.customerPhone.isNotBlank()) {
-                        Text("الهاتف: ${invoice.customerPhone}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    MoneyChip(
-                        Numbers.money(displayRemaining) + " ل.س",
-                        debt = displayRemaining > 0,
-                        settled = displayRemaining <= 0
-                    )
-                }
-            }
-
-            // (b) Line-items card.
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    SectionHeader("الأصناف")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     invoiceData.items.forEach { item ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -243,37 +343,31 @@ fun InvoiceScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(Numbers.money(item.lineTotal) + " ل.س", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                Numbers.money(item.lineTotal) + " ل.س",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
-                }
-            }
-
-            // (c) Totals card.
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    SectionHeader("المجاميع")
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("المجموع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            Numbers.money(invoice.total) + " ل.س",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    if (returnsTotalAll > 0.0) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("مرتجعات", style = MaterialTheme.typography.bodyMedium)
+                            MoneyChip(Numbers.money(returnsTotalAll) + " ل.س")
+                        }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
-                        MoneyChip(Numbers.money(invoice.paid) + " ل.س")
+                        MoneyChip(Numbers.money(displayPaid) + " ل.س")
                     }
                     Row(
                         Modifier.fillMaxWidth(),
@@ -293,7 +387,6 @@ fun InvoiceScreen(
                     // derive from the invoice's own snapshot — later rates
                     // never rewrite this invoice. SYP invoices: nothing added.
                     if (invoice.isUsd) {
-                        Spacer(Modifier.height(6.dp))
                         val capturedRate = invoice.rateSellOld
                         val usdTotal = invoice.totalCurrency
                             ?: com.louay.storepos.util.Currency.sypToUsd(invoice.total, capturedRate)
@@ -308,7 +401,7 @@ fun InvoiceScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("المدفوع بالدولار", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                com.louay.storepos.util.Currency.sypToUsd(invoice.paid, capturedRate)
+                                com.louay.storepos.util.Currency.sypToUsd(displayPaid, capturedRate)
                                     ?.let { com.louay.storepos.util.Currency.moneyUsd(it) } ?: "—",
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -322,6 +415,24 @@ fun InvoiceScreen(
                                 )
                             }
                         }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "المجموع",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            Numbers.money(invoice.total) + " ل.س",
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -340,7 +451,7 @@ fun InvoiceScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    Numbers.money(ret.total.toDouble()) + " ل.س",
+                                    Numbers.money(ret.total) + " ل.س",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error
@@ -358,7 +469,7 @@ fun InvoiceScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("صافي المجموع بعد المرتجعات", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                             Text(
-                                Numbers.money(invoice.total - returnsTotal.toDouble()) + " ل.س",
+                                Numbers.money(invoice.total - returnsTotal) + " ل.س",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -379,94 +490,88 @@ fun InvoiceScreen(
                 }
             }
 
-            // (d) Actions: refund / print / share PDF / WhatsApp summary
-            PremiumCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    SectionHeader("إجراءات", Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs))
-                    TextButton(
-                        onClick = { onRefund(invoiceId) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Undo, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text("إرجاع منتجات")
+            // ===== Action row: return / print / thermal / PDF / WhatsApp =====
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                V3ActionButton(
+                    icon = Icons.Filled.Undo,
+                    label = "إرجاع",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onRefund(invoiceId) }
+                )
+                V3ActionButton(
+                    icon = Icons.Filled.Print,
+                    label = "طباعة",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        // Print renders live at the printer's own paper size (no A4 copy),
+                        // with the screen's truthful remaining (v1.8.1 parity).
+                        container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
+                        container.pdfGenerator.print(
+                            context, invoiceData, liveStoreName, liveStorePhone, liveRemaining,
+                            logo = logoBitmap,
+                            paidOverride = displayPaid, returnsTotal = returnsTotalAll
+                        )
                     }
-                    TextButton(
-                        onClick = {
-                            // Print renders live at the printer's own paper size (no A4 copy),
-                            // with the screen's truthful remaining (v1.8.1 parity).
-                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
-                            container.pdfGenerator.print(
-                                context, invoiceData, liveStoreName, liveStorePhone, liveRemaining,
-                                logo = logoBitmap
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Print, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text("طباعة الفاتورة")
-                    }
-                    // Thermal (ESC/POS) print — v1.6, alongside the PDF path above.
-                    TextButton(
-                        onClick = {
-                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
-                            scope.launch {
-                                val settings = container.settingsRepository.thermalPrinter.first()
-                                ThermalPrinter.printInvoice(
-                                    context, settings, invoiceData, liveStoreName, liveStorePhone,
-                                    liveRemaining, logo = logoBitmap
-                                ).onSuccess {
-                                    Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
-                                }.onFailure { e ->
-                                    Toast.makeText(context, e.message ?: "فشلت الطباعة الحرارية", Toast.LENGTH_LONG).show()
-                                }
+                )
+                V3ActionButton(
+                    icon = Icons.Filled.Receipt,
+                    label = "حرارية",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
+                        scope.launch {
+                            val settings = container.settingsRepository.thermalPrinter.first()
+                            ThermalPrinter.printInvoice(
+                                context, settings, invoiceData, liveStoreName, liveStorePhone,
+                                liveRemaining, logo = logoBitmap,
+                                paidOverride = displayPaid, returnsTotal = returnsTotalAll
+                            ).onSuccess {
+                                Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
+                            }.onFailure { e ->
+                                Toast.makeText(context, e.message ?: "فشلت الطباعة الحرارية", Toast.LENGTH_LONG).show()
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Receipt, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text("طباعة حرارية")
+                        }
                     }
-                    TextButton(
-                        onClick = {
-                            scope.launch {
-                                val file = pdfFile ?: runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
-                                if (file != null) {
-                                    val intent = container.pdfGenerator.shareIntent(file)
-                                    context.startActivity(Intent.createChooser(intent, "مشاركة الفاتورة"))
-                                } else {
-                                    Toast.makeText(context, "تعذر إنشاء ملف PDF", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Share, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text("مشاركة الفاتورة PDF")
-                    }
-                    val waUri = InvoicePdfGenerator.whatsAppSummaryUri(invoiceData, liveStoreName, liveRemaining)
-                    TextButton(
-                        onClick = {
-                            if (waUri != null) {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, waUri))
-                                }.onFailure {
-                                    Toast.makeText(context, "تعذر فتح واتساب", Toast.LENGTH_SHORT).show()
-                                }
+                )
+                V3ActionButton(
+                    icon = Icons.Filled.Share,
+                    label = "PDF",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        scope.launch {
+                            val file = pdfFile ?: runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
+                            if (file != null) {
+                                val intent = container.pdfGenerator.shareIntent(file)
+                                context.startActivity(Intent.createChooser(intent, "مشاركة الفاتورة"))
                             } else {
-                                Toast.makeText(context, "لا يوجد رقم هاتف صحيح لهذا الزبون", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "تعذر إنشاء ملف PDF", Toast.LENGTH_SHORT).show()
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Filled.Chat, contentDescription = null)
-                        Spacer(Modifier.padding(horizontal = 6.dp))
-                        Text("إرسال ملخص عبر واتساب")
+                        }
                     }
-                }
+                )
+                val waUri = InvoicePdfGenerator.whatsAppSummaryUri(
+                    invoiceData, liveStoreName, liveRemaining,
+                    paidOverride = displayPaid, returnsTotal = returnsTotalAll
+                )
+                V3ActionButton(
+                    icon = Icons.Filled.Chat,
+                    label = "واتساب",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (waUri != null) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, waUri))
+                            }.onFailure {
+                                Toast.makeText(context, "تعذر فتح واتساب", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "لا يوجد رقم هاتف صحيح لهذا الزبون", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
             }
             Spacer(Modifier.height(Spacing.md))
         }

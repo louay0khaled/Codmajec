@@ -56,7 +56,10 @@ class BackupRepository(
     private val db: AppDatabase
 ) {
 
-    suspend fun buildBackupJson(): String {
+    suspend fun buildBackupJson(): String = db.withTransaction {
+        // dev.7 audit: every table read below runs inside ONE Room
+        // transaction, so the export is a consistent snapshot — a sale
+        // landing mid-export can no longer tear an invoice from its items.
         val root = JSONObject()
         root.put("app", "StorePOS")
         root.put("version", 4)
@@ -159,6 +162,9 @@ class BackupRepository(
                     put("productName", item.productName); put("unit", item.unit)
                     put("quantity", item.quantity); put("unitPrice", item.unitPrice)
                     put("lineTotal", item.lineTotal)
+                    // DB v9 (dev.7): the cost snapshot travels too —
+                    // additive key; backups without it restore unitCost 0.
+                    put("unitCost", item.unitCost)
                     put("variantId", item.variantId ?: JSONObject.NULL)
                     put("variantName", item.variantName ?: JSONObject.NULL)
                 })
@@ -262,7 +268,7 @@ class BackupRepository(
 
         // v4: no top-level "images" map anymore — photos travel inline per
         // product (see `imageData` above), so the bytes exist exactly once.
-        return root.toString(2)
+        root.toString(2)
     }
 
     /** Writes the backup JSON into Downloads/StorePOS and returns a user-facing location label. */
@@ -476,6 +482,8 @@ class BackupRepository(
                         quantity = o.getDouble("quantity"),
                         unitPrice = o.getDouble("unitPrice"),
                         lineTotal = o.getDouble("lineTotal"),
+                        // Backups from app < v9 have no cost snapshot — restore as 0.
+                        unitCost = o.optDouble("unitCost", 0.0),
                         // Backups from app ≤1.5.1 have no variant keys — restore as none.
                         variantId = if (o.has("variantId") && !o.isNull("variantId")) {
                             o.getLong("variantId")
@@ -579,7 +587,9 @@ class BackupRepository(
                         id = o.getLong("id"),
                         invoiceId = o.getLong("invoiceId"),
                         customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
-                        total = o.getLong("total"),
+                        // DB v9: totals are REAL now; getDouble reads the
+                        // whole-pound integers of older backups unchanged.
+                        total = o.getDouble("total"),
                         itemsJson = o.getString("itemsJson"),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                         // Backups written before v1.8.1 have no such key: the

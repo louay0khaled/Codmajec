@@ -1,8 +1,10 @@
 package com.louay.storepos.ui.invoice
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,6 +57,7 @@ import com.louay.storepos.data.repo.returnedQuantities
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
+import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -95,10 +102,42 @@ class ReturnViewModel(
     }
 }
 
+/** Stepper button on a tonal circle (v3). */
+@Composable
+private fun StepperButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(
+                if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh
+                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) {
+            Icon(
+                icon, contentDescription = description,
+                tint = if (enabled) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
 /**
- * Refund flow for one invoice: per line, sold / already-returned / still-returnable,
- * steppers bounded by the remainder, live refund total. Confirming runs the atomic
+ * Refund flow for one invoice — design v3 skin over the unchanged flow:
+ * per line, sold / already-returned / still-returnable, steppers bounded
+ * by the remainder, live refund total. The summary lives in a floating
+ * inverse bar with the confirm action. Confirming runs the atomic
  * repository transaction (returns row + stock back + ledger credit note).
+ * The refund total stays the audit-fixed EXACT Σ qty × snapshot unitPrice.
  */
 @Composable
 fun ReturnScreen(
@@ -125,13 +164,17 @@ fun ReturnScreen(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
-            Text("إرجاع منتجات", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "إرجاع منتجات",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         val invoiceData = data
@@ -164,15 +207,17 @@ fun ReturnScreen(
                     )
                 }
         }
-        val refundRaw = lines.sumOf { line -> (selections[line.key] ?: 0.0) * line.unitPrice }
-        // Matches the repository's stored total (whole pounds) so screen and ledger agree.
-        val refundTotal = Math.round(refundRaw)
+        // DB v9 (dev.7 audit): the refund is the EXACT Σ qty × snapshot
+        // unitPrice — the same figure the repository stores; the old
+        // whole-pound rounding made the preview and the ledger disagree
+        // with the stored total on fractional returns.
+        val refundTotal = lines.sumOf { line -> (selections[line.key] ?: 0.0) * line.unitPrice }
 
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(horizontal = 20.dp, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -192,8 +237,8 @@ fun ReturnScreen(
                     val step = if (line.unit == Units.KILO) 0.5 else 1.0
                     PremiumCard(Modifier.fillMaxWidth()) {
                         Column(
-                            Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Modifier.padding(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -223,33 +268,34 @@ fun ReturnScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    StepperButton(
+                                        icon = Icons.Filled.Remove,
+                                        description = "إنقاص",
+                                        enabled = selected > 0.0,
                                         onClick = {
                                             val next = (selected - step).coerceAtLeast(0.0)
                                             selections = selections + (line.key to next)
-                                        },
-                                        enabled = selected > 0.0,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
-                                    }
+                                        }
+                                    )
                                     com.louay.storepos.ui.components.TappableQuantityText(
                                         quantity = selected,
                                         unit = line.unit,
                                         onClick = { qtyEditLine = line },
-                                        style = MaterialTheme.typography.titleMedium
+                                        style = MaterialTheme.typography.titleLarge
                                     )
-                                    IconButton(
+                                    StepperButton(
+                                        icon = Icons.Filled.Add,
+                                        description = "زيادة",
+                                        enabled = selected < line.remaining - 0.0001,
                                         onClick = {
                                             val next = (selected + step).coerceAtMost(line.remaining)
                                             selections = selections + (line.key to next)
-                                        },
-                                        enabled = selected < line.remaining - 0.0001,
-                                        modifier = Modifier.size(40.dp)
-                                    ) {
-                                        Icon(Icons.Filled.Add, contentDescription = "زيادة")
-                                    }
+                                        }
+                                    )
                                 }
                                 Text(
                                     "مرتجع: ${Numbers.money(selected * line.unitPrice)} ل.س",
@@ -263,20 +309,6 @@ fun ReturnScreen(
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("إجمالي المرتجع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    Numbers.money(refundTotal.toDouble()) + " ل.س",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
             // Where the refund goes, shown BEFORE confirming (v1.8.1): the
             // split is computed against the customer's shared-model balance —
             // A extinguishes debt still owed, B is the excess over that debt.
@@ -285,31 +317,38 @@ fun ReturnScreen(
             if (refundTotal > 0) {
                 if (invoice.customerId != null) {
                     val split = remember(refundTotal, customerBalance) {
-                        computeReturnSplit(customerBalance ?: 0.0, refundTotal.toDouble())
+                        computeReturnSplit(customerBalance ?: 0.0, refundTotal)
                     }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("يُطفئ من الدين", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            Numbers.money(split.debtExtinguished) + " ل.س",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("فائض للزبون فوق الدين", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            Numbers.money(split.cashBack) + " ل.س",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold
-                        )
+                    PremiumCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.padding(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("يُطفئ من الدين", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    Numbers.money(split.debtExtinguished) + " ل.س",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("فائض للزبون فوق الدين", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    Numbers.money(split.cashBack) + " ل.س",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                     if (split.cashBack > 0.001) {
                         // Owner's amendment: when a return leaves an excess
@@ -319,102 +358,104 @@ fun ReturnScreen(
                         // cashRefunded: B for cash now, 0 for kept credit.
                         PremiumCard(Modifier.fillMaxWidth()) {
                             Column(
-                                Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                Modifier.padding(Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     "كيف تفضّل تسوية هذا الفائض؟",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { excessAsCash = true }
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = excessAsCash,
-                                        onClick = { excessAsCash = true }
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "ردّ نقدي للزبون الآن",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { excessAsCash = false }
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(
-                                        selected = !excessAsCash,
-                                        onClick = { excessAsCash = false }
-                                    )
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            "إبقاؤها رصيدًا دائنًا للزبون",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
+                                SettlementOptionRow(
+                                    selected = excessAsCash,
+                                    label = "ردّ نقدي للزبون الآن",
+                                    onClick = { excessAsCash = true }
+                                )
+                                SettlementOptionRow(
+                                    selected = !excessAsCash,
+                                    label = "إبقاؤها رصيدًا دائنًا للزبون",
+                                    onClick = { excessAsCash = false }
+                                )
                             }
                         }
                     }
                 } else {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("يُعاد نقدًا للزبون", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            Numbers.money(refundTotal.toDouble()) + " ل.س",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold
-                        )
+                    PremiumCard(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.padding(Spacing.md).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("يُعاد نقدًا للزبون", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                Numbers.money(refundTotal) + " ل.س",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
-            GradientButton(
-                text = "تأكيد الإرجاع",
-                icon = Icons.Filled.Undo,
-                enabled = !busy && refundTotal > 0,
-                onClick = {
-                    busy = true
-                    viewModel.confirm(selections, excessAsCash) { result ->
-                        busy = false
-                        result
-                            .onSuccess {
-                                // v1.10: a return moves money/credit — the payment sound.
-                                container.soundManager.play(
-                                    com.louay.storepos.util.SoundEvent.PAYMENT
-                                )
-                                Toast.makeText(context, "تم تسجيل المرتجع", Toast.LENGTH_SHORT).show()
-                                onDone()
-                            }
-                            .onFailure { e ->
-                                container.soundManager.play(
-                                    com.louay.storepos.util.SoundEvent.ERROR
-                                )
-                                Toast.makeText(
-                                    context,
-                                    "فشل الإرجاع: ${e.message}",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        // Floating inverse bar: live exact total + the one confirm action.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.inverseSurface
+        ) {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "إجمالي المرتجع",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                    )
+                    Text(
+                        Numbers.money(refundTotal) + " ل.س",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.inverseOnSurface
+                    )
+                }
+                GradientButton(
+                    text = "تأكيد الإرجاع",
+                    icon = Icons.Filled.Undo,
+                    enabled = !busy && refundTotal > 0,
+                    onClick = {
+                        busy = true
+                        viewModel.confirm(selections, excessAsCash) { result ->
+                            busy = false
+                            result
+                                .onSuccess {
+                                    // v1.10: a return moves money/credit — the payment sound.
+                                    container.soundManager.play(
+                                        com.louay.storepos.util.SoundEvent.PAYMENT
+                                    )
+                                    Toast.makeText(context, "تم تسجيل المرتجع", Toast.LENGTH_SHORT).show()
+                                    onDone()
+                                }
+                                .onFailure { e ->
+                                    container.soundManager.play(
+                                        com.louay.storepos.util.SoundEvent.ERROR
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        "فشل الإرجاع: ${e.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                        }
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(16.dp))
+                )
+            }
         }
     }
 
@@ -434,6 +475,33 @@ fun ReturnScreen(
         )
     }
 }
+
+/** One selectable settlement row (selected = primary-container fill). */
+@Composable
+private fun SettlementOptionRow(selected: Boolean, label: String, onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(selected = selected, onClick = onClick)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
 
 /**
  * One invoice line's refund position: what was sold vs what can still come

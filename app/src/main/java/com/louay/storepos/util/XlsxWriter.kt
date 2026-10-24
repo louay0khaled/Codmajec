@@ -61,7 +61,8 @@ object XlsxWriter {
     private const val STYLE_DEFAULT = 0
     private const val STYLE_HEADER = 1
     private const val STYLE_NUMBER = 2 // #,##0
-    private const val STYLE_QTY = 3    // #,##0.##
+    private const val STYLE_QTY = 3    // #,##0.###
+    private const val STYLE_MONEY = 4  // #,##0.00
 
     fun write(file: File, sheets: List<XlsxSheet>) {
         require(sheets.isNotEmpty()) { "لا توجد أوراق للتصدير" }
@@ -278,9 +279,10 @@ object XlsxWriter {
     private fun styles(): String =
         """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
             """<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""" +
-            """<numFmts count="2">""" +
+            """<numFmts count="3">""" +
             """<numFmt numFmtId="164" formatCode="#,##0"/>""" +
-            """<numFmt numFmtId="165" formatCode="#,##0.##"/>""" +
+            """<numFmt numFmtId="165" formatCode="#,##0.###"/>""" +
+            """<numFmt numFmtId="166" formatCode="#,##0.00"/>""" +
             """</numFmts>""" +
             """<fonts count="2">""" +
             """<font><sz val="11"/><name val="Calibri"/></font>""" +
@@ -293,11 +295,12 @@ object XlsxWriter {
             """</fills>""" +
             """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
             """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
-            """<cellXfs count="4">""" +
+            """<cellXfs count="5">""" +
             """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
             """<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>""" +
             """<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """</cellXfs>""" +
             """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
             """</styleSheet>"""
@@ -370,7 +373,10 @@ object XlsxWriter {
     private fun numberCell(ref: String, cell: XlsxCell.Num): String {
         val style = when (cell.format) {
             XlsxNumFormat.QTY -> STYLE_QTY
-            XlsxNumFormat.PLAIN, XlsxNumFormat.MONEY -> STYLE_NUMBER
+            // MONEY shows its cents (dev.7 audit): the old #,##0 hid them,
+            // so a $5.34 conversion printed as 5.
+            XlsxNumFormat.MONEY -> STYLE_MONEY
+            XlsxNumFormat.PLAIN -> STYLE_NUMBER
         }
         return """<c r="$ref" s="$style"><v>${formatNumber(cell.value)}</v></c>"""
     }

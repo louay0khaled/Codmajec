@@ -1,7 +1,6 @@
 package com.louay.storepos.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
@@ -48,10 +47,10 @@ fun Modifier.animatedPress(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (animationsOn && pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        // v3 press spring (design spec): a physical, barely-bouncy settle —
+        // dampingRatio 0.8 inside the spec's 0.75–0.85 band, stiffness 550
+        // inside its 400–600 band.
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 550f),
         label = "pressScale"
     )
     return if (animationsOn) {
@@ -107,8 +106,9 @@ fun rememberPulseScale(trigger: Any?): Float {
         }
         if (!animationsOn) return@LaunchedEffect
         scale.snapTo(1f)
-        scale.animateTo(1.28f, spring(dampingRatio = 0.4f, stiffness = 500f))
-        scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 380f))
+        scale.animateTo(1.28f, spring(dampingRatio = 0.45f, stiffness = 550f))
+        // Settle rides the soft layout spring (below the press band).
+        scale.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 320f))
     }
     return scale.value
 }

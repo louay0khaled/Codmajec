@@ -103,8 +103,22 @@ class PurchaseRepository(
         changed()
     }
 
+    /**
+     * Deletes a supplier ONLY when they have no purchase history and no
+     * outstanding balance (dev.7 audit) — the mirror of the customer guard:
+     * supplier balances are Σ remaining over their purchase invoices, so a
+     * supplier with invoices IS a balance, and deleting the row would erase
+     * a real payable from every aggregate.
+     */
     suspend fun deleteSupplier(supplier: SupplierEntity) {
-        supplierDao.delete(supplier)
+        db.withTransaction {
+            val purchases = purchaseDao.getBySupplier(supplier.id)
+            val balance = purchases.sumOf { it.remaining }
+            if (purchases.isNotEmpty() || kotlin.math.abs(balance) > 0.001) {
+                throw IllegalStateException("لا يمكن حذف مورّد له فواتير أو رصيد")
+            }
+            supplierDao.delete(supplier)
+        }
         changed()
     }
 

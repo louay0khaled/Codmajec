@@ -1,7 +1,9 @@
 package com.louay.storepos.ui.inventory
 
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -22,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -83,9 +88,11 @@ class CategoriesViewModel(
 }
 
 /**
- * Owner-defined categories (v1.6): create / rename / delete. Deleting detaches
- * its products (they fall back to «بدون فئة») — the confirm dialog says so with
- * the exact attached count, and no product is ever removed from here.
+ * Owner-defined categories (v1.6): create / rename / delete. Design v3
+ * skin: large in-content title, tonal icon-square rows, and the add
+ * action in a floating inverse bar. Deleting detaches its products (they
+ * fall back to «بدون فئة») — the confirm dialog says so with the exact
+ * attached count, and no product is ever removed from here.
  */
 @Composable
 fun CategoriesScreen(
@@ -111,8 +118,19 @@ fun CategoriesScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
             }
-            Text("إدارة الفئات", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.weight(1f))
+        }
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Text(
+                "إدارة الفئات",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "${Numbers.int(categories.size)} فئة",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         if (categories.isEmpty()) {
@@ -123,7 +141,7 @@ fun CategoriesScreen(
             )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
@@ -132,8 +150,22 @@ fun CategoriesScreen(
                     PremiumCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.Category, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     category.name,
@@ -162,14 +194,23 @@ fun CategoriesScreen(
             }
         }
 
-        GradientButton(
-            text = "إضافة فئة جديدة",
-            icon = Icons.Filled.Add,
-            onClick = { showAdd = true },
+        // Floating inverse bar with the one add action.
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-        )
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.inverseSurface
+        ) {
+            Box(Modifier.padding(10.dp)) {
+                GradientButton(
+                    text = "إضافة فئة جديدة",
+                    icon = Icons.Filled.Add,
+                    onClick = { showAdd = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 
     if (showAdd || editing != null) {

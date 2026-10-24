@@ -311,6 +311,12 @@ class ExchangeRateFetcher {
         // Sanity: the OLD scale is the NEW scale ×100 on this site; reject
         // a parse that crossed the two scales rather than poison the cache.
         if (buyOld <= buyNew || sellOld <= sellNew) return null
+        // Scale coherence (dev.7 audit): old must BE new ×100 within ±3% —
+        // the <= check above alone lets a DOM misread pair a new-scale buy
+        // with an unrelated large number and poison peg pricing.
+        fun scaleCoherent(newScale: Double, oldScale: Double): Boolean =
+            kotlin.math.abs(oldScale - newScale * 100.0) <= newScale * 100.0 * 0.03
+        if (!scaleCoherent(buyNew, buyOld) || !scaleCoherent(sellNew, sellOld)) return null
         return RateQuote(
             buyOld = buyOld,
             sellOld = sellOld,
