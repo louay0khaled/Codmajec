@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
  * functional lines: status, the identity the code binds to, the code field,
  * and one action. Verification is offline via [LicenseManager].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivationSheet(
     manager: LicenseManager,
@@ -149,6 +151,11 @@ fun ActivationContent(
                 }
             },
             modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            "لطلب كود التفعيل — واتساب: 0992705838",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
     }
