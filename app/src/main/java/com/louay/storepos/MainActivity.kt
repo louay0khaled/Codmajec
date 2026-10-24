@@ -60,10 +60,10 @@ class MainActivity : ComponentActivity() {
             // The user's theme choice (فاتح / داكن / حسب النظام) decides the color scheme.
             val themeMode by container.settingsRepository.themeMode
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            // The visual identity (آبل / واتساب / تيليجرام / …) — orthogonal to
-            // the light/dark mode above and persisted alongside it.
+            // The visual identity (Warm Artisan — the product's single
+            // identity) — orthogonal to the light/dark mode above.
             val appTheme by container.settingsRepository.appTheme
-                .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
+                .collectAsStateWithLifecycle(initialValue = AppTheme.WARM_ARTISAN)
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 ThemeMode.LIGHT -> false

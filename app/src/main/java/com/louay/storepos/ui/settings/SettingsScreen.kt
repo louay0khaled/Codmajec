@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Print
@@ -83,7 +82,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
-import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.data.session.ThermalPrinterSettings
@@ -98,8 +96,6 @@ import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.rememberAppVersionName
-import com.louay.storepos.ui.theme.ThemeOptionCard
-import com.louay.storepos.ui.theme.displayName
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
@@ -254,8 +250,6 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
     val themeMode by container.settingsRepository.themeMode
         .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-    val appTheme by container.settingsRepository.appTheme
-        .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
     val securityEnabled by container.settingsRepository.securityEnabled
         .collectAsStateWithLifecycle(initialValue = false)
     val biometricEnabled by container.settingsRepository.biometricEnabled
@@ -296,7 +290,6 @@ fun SettingsScreen(container: AppContainer) {
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
     var exportingAll by remember { mutableStateOf(false) }
-    var themesExpanded by remember { mutableStateOf(false) }
 
     var storeName by remember { mutableStateOf("") }
     var ownerPhone by remember { mutableStateOf("") }
@@ -607,40 +600,6 @@ fun SettingsScreen(container: AppContainer) {
 
             // ================= ٢) المظهر =================
             V3SettingsSection("المظهر") {
-                // الهوية البصرية الحالية + تغييرها (قائمة الثيمات مطوية
-                // افتراضيًا — هدوء الصفحة أولًا، والتفاصيل عند الطلب).
-                V3SettingsRow(icon = Icons.Filled.Palette, label = "الهوية البصرية") {
-                    Text(
-                        appTheme.displayName(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton(onClick = { themesExpanded = !themesExpanded }) {
-                        Text(if (themesExpanded) "إغلاق" else "تغيير")
-                    }
-                }
-                if (themesExpanded) {
-                    Column(
-                        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AppTheme.entries.forEach { theme ->
-                            ThemeOptionCard(
-                                theme = theme,
-                                selected = appTheme == theme,
-                                onSelect = {
-                                    scope.launch { container.settingsRepository.setAppTheme(theme) }
-                                    themesExpanded = false
-                                },
-                                compact = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                V3SettingsDivider()
-
                 // وضع العرض (فاتح / داكن / حسب النظام).
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),

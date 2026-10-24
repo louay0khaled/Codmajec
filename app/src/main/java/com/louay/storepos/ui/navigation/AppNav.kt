@@ -72,7 +72,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.louay.storepos.AppContainer
-import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
 import com.louay.storepos.ui.components.AnimatedIconButton
@@ -99,7 +98,6 @@ import com.louay.storepos.ui.purchases.PurchaseDetailScreen
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.theme.GlassBackdrop
 import com.louay.storepos.ui.theme.LocalHazeState
-import com.louay.storepos.ui.theme.ThemePickerScreen
 import com.louay.storepos.util.CrashTrap
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
@@ -153,9 +151,8 @@ private val SECTION_GROUPS = listOf(
 )
 
 /**
- * Session gate: loading → fake auth → one-time identity picker (v1.7) → main app.
- * Session and identity choice both live in DataStore, so the picker survives
- * process death and shows exactly once per install.
+ * Session gate: loading → fake auth → main app. The session lives in
+ * DataStore, so the gate survives process death.
  *
  * Security gate (v1.9; semantics v1.9.2): with the Settings master switch
  * ON (and a PIN set), entry demands authentication whenever this process
@@ -173,10 +170,6 @@ private val SECTION_GROUPS = listOf(
 fun AppRoot(container: AppContainer) {
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
-    val appTheme by container.settingsRepository.appTheme
-        .collectAsStateWithLifecycle(initialValue = AppTheme.APPLE)
-    val themeChosen by container.settingsRepository.themeChosen
-        .collectAsStateWithLifecycle(initialValue = false)
     val onboardingSeen by container.settingsRepository.onboardingSeen
         .collectAsStateWithLifecycle(initialValue = false)
     val securityEnabled by container.settingsRepository.securityEnabled
@@ -210,7 +203,7 @@ fun AppRoot(container: AppContainer) {
                 // Cinematic onboarding (commercial v1.1.1): a genuine fresh
                 // install — no profile yet and the intro never seen — meets
                 // the presentation FIRST; finishing or skipping it lands on
-                // the profile setup below, then the theme picker, then POS.
+                // the profile setup below, then POS.
                 // The gate needs «no profile», so returning/upgrading users
                 // (who always have one) can never reach it, and the lock
                 // branches are untouched (onboarding precedes any PIN by
@@ -222,18 +215,6 @@ fun AppRoot(container: AppContainer) {
                         }
                     )
                 needsSetup || lockedByFlag || lockedBySecurity -> AuthScreen(container)
-                // One-time picker: AFTER login (no store data is shown in it —
-                // only identity previews), exactly once; «لاحقًا» keeps the
-                // default (آبل) and never nags again.
-                !themeChosen -> ThemePickerScreen(
-                    currentTheme = appTheme,
-                    onPick = { picked ->
-                        scope.launch { container.settingsRepository.setAppTheme(picked) }
-                    },
-                    onSkip = {
-                        scope.launch { container.settingsRepository.markThemeChosen() }
-                    }
-                )
                 else -> MainShell(container)
             }
         }
@@ -258,8 +239,7 @@ private fun MainShell(container: AppContainer) {
 
     // v3 shell: solid TONAL chrome — the scaffold and top bar sit on the
     // identity background and the drawer is a tonal sheet with an inverse
-    // brand block. (The AppRoot backdrop survives for the theme picker,
-    // which has no scaffold of its own.)
+    // brand block.
 
     // Feed the crash trap: the current route pattern is the single most useful
     // clue in a report (e.g. it names the screen that was open when things died).

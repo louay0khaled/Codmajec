@@ -21,22 +21,15 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
 /**
  * Visual identity. Orthogonal to [ThemeMode]: the mode decides light/day vs
- * dark/night, the identity decides the palette. The composition (glass
- * chrome, pill buttons, card geometry) is shared by all identities — only
- * the colors change (v1.9, owner: «أزيل كل الثيمات واصنع ثيمات لأشهر
- * الهويات البصرية على الإنترنت»).
+ * dark/night, the identity decides the palette.
  *
- * v1.9 lineup — eight identities inspired by famous internet brands, each a
- * data-driven palette record in ui/theme (palette → ONE scheme builder):
- * APPLE (the default), WHATSAPP, TELEGRAM, SPOTIFY, NETFLIX, INSTAGRAM
- * (the gradient identity), X_TWITTER, YOUTUBE.
- *
- * Every earlier stored name (APPLE_GLASS / TEAL_CLASSIC from v1.8, and
- * GLASS_PRO / APPLE_CLEAN / DARK_CHARCOAL from v1.7) no longer exists; the
- * [appTheme] reader maps ANY legacy or unknown value to APPLE, the new
- * default, so an upgraded install can never crash on a retired string.
+ * The product ships exactly ONE identity now — WARM_ARTISAN («دافئ حرفي»,
+ * design v4). The eight v1.9 brand identities (APPLE, WHATSAPP, TELEGRAM,
+ * SPOTIFY, NETFLIX, INSTAGRAM, X_TWITTER, YOUTUBE) were deleted by owner
+ * order; the [appTheme] reader maps ANY stored legacy name to WARM_ARTISAN,
+ * so an upgraded install can never crash on a retired string.
  */
-enum class AppTheme { WARM_ARTISAN, APPLE, WHATSAPP, TELEGRAM, SPOTIFY, NETFLIX, INSTAGRAM, X_TWITTER, YOUTUBE }
+enum class AppTheme { WARM_ARTISAN }
 
 /**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
@@ -129,26 +122,17 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
-     * Chosen visual identity. Design v4 (2026-10-24): WARM_ARTISAN is the
-     * flagship default — a genuinely fresh install (nothing stored yet)
-     * lands on it. A STORED identity always wins (the owner's pick is
-     * never overridden). v1.9 migration: EVERY retired stored value
-     * (v1.8's APPLE_GLASS / TEAL_CLASSIC, v1.7's GLASS_PRO / APPLE_CLEAN /
-     * DARK_CHARCOAL) and any unrecognized string resolves to APPLE — an
-     * upgraded install lands safely, never a crash.
+     * Chosen visual identity. The product ships a single identity —
+     * WARM_ARTISAN — so every stored value (and the absence of one)
+     * resolves to it. The stored name is still read: installs upgraded
+     * from the v1.9 brand-identity lineup carry one of those retired
+     * names, and they land on WARM_ARTISAN safely, never a crash.
      */
     val appTheme: Flow<AppTheme> = context.settingsDataStore.data.map { prefs ->
         when (prefs[Keys.APP_THEME]) {
-            null -> AppTheme.WARM_ARTISAN
             "WARM_ARTISAN" -> AppTheme.WARM_ARTISAN
-            "WHATSAPP" -> AppTheme.WHATSAPP
-            "TELEGRAM" -> AppTheme.TELEGRAM
-            "SPOTIFY" -> AppTheme.SPOTIFY
-            "NETFLIX" -> AppTheme.NETFLIX
-            "INSTAGRAM" -> AppTheme.INSTAGRAM
-            "X_TWITTER" -> AppTheme.X_TWITTER
-            "YOUTUBE" -> AppTheme.YOUTUBE
-            else -> AppTheme.APPLE
+            // Retired v1.9 identities, older legacy names, null, unknown.
+            else -> AppTheme.WARM_ARTISAN
         }
     }
 
