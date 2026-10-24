@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -156,7 +156,7 @@ fun CalculatorScreen() {
             Column(Modifier.padding(20.dp)) {
                 if (calc.history.isNotEmpty()) {
                     LazyColumn(Modifier.heightIn(max = 74.dp)) {
-                        items(calc.history.take(3)) { entry ->
+                        itemsIndexed(calc.history.take(3), key = { index, entry -> "$index:$entry" }) { _, entry ->
                             Text(
                                 entry,
                                 style = MaterialTheme.typography.bodyMedium,
