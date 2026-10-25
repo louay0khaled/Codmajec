@@ -625,48 +625,28 @@ fun PurchaseCreateScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            // v1.3-dev.4 danger case (owner's restock
-                            // scenario): this line's unit cost — in SYP,
-                            // after the entry-currency conversion the
-                            // repository will apply — reaches the pool's
-                            // CURRENT effective sell price. Confirming
-                            // as-is would leave the product selling at or
-                            // below cost (the product page's «buy exceeds
-                            // sell» warning), so the sell price is edited
-                            // HERE, on the line, in the same motion. The
-                            // current sell price is resolved live (the
-                            // products/variants flows + the sell rate),
-                            // exactly like every other surface. Normal
-                            // lines never see this field.
+                            // Sell price on the line (owner, clarified
+                            // 2026-10-25 on dev.5: «يظهر لي فقط تعديل سعر
+                            // الشراء… وهذا عيب»): restocking an existing
+                            // product ALWAYS shows its sell price next to
+                            // the purchase price — seeded with the current
+                            // one — so both sides of the margin are edited
+                            // in the same motion, not only when the new
+                            // cost reaches the sell price (the dev.4
+                            // danger-only rule he rejected). Confirm
+                            // applies an edited value exactly as before
+                            // (see the sellUpdates collection at confirm).
                             val lineSellEntry = line.sellEntry
                             if (line.newProduct == null && lineSellEntry != null) {
-                                val liveProduct = products.firstOrNull { it.id == line.productId }
-                                val liveVariant = line.variantId?.let { variantId ->
-                                    variants.firstOrNull { it.id == variantId }
-                                }
-                                val currentSellSyp = if (liveProduct != null) {
-                                    Currency.effectiveSellPrice(
-                                        liveProduct, liveVariant, rateQuote?.sellOld
-                                    )
-                                } else {
-                                    line.sellSeed?.effectiveSyp ?: 0.0
-                                }
-                                val lineCostSyp = if (inUsd) {
-                                    line.unitCost * (buyRate ?: 0.0)
-                                } else {
-                                    Currency.fromDisplay(line.unitCost, displayUnit)
-                                }
-                                if (currentSellSyp > 0.0 && lineCostSyp >= currentSellSyp) {
-                                    UnifiedPriceField(
-                                        state = lineSellEntry,
-                                        label = "سعر البيع",
-                                        usdEnabled = usdEnabled,
-                                        rateQuote = rateQuote,
-                                        isSell = true,
-                                        displayUnit = displayUnit,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
+                                UnifiedPriceField(
+                                    state = lineSellEntry,
+                                    label = "سعر البيع",
+                                    usdEnabled = usdEnabled,
+                                    rateQuote = rateQuote,
+                                    isSell = true,
+                                    displayUnit = displayUnit,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                             Text(
                                 "مجموع الصنف: " + (

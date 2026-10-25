@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** One tracked cloud copy living in the owner's bot chat. */
 data class CloudCopy(
@@ -53,20 +54,43 @@ class CloudBackupManager(
             settingsRepository.cloudChatId.first() != 0L &&
             settingsRepository.cloudKeyB64.first().isNotBlank()
 
+    @Volatile
+    private var dirty = false
+
+    private var pendingJob: kotlinx.coroutines.Job? = null
+
     /**
      * Called (chained) from the DataChangeBus listener on every store
-     * mutation: schedules ONE debounced upload. A no-op — and zero
-     * network — unless the feature is enabled and fully linked.
+     * mutation. Two upload paths, one mutex (see [performUpload]):
+     *  — IN-PROCESS debounce, mirroring AutoBackupManager's proven
+     *    pattern: while the app lives, the upload runs here ~15s after
+     *    the last change. (dev.5 relied on WorkManager alone, which
+     *    aggressive OEM battery managers defer indefinitely once the
+     *    app is swiped away — the owner: «لا يقوم بعمل نسخة احتياطية
+     *    عند كل عملية».)
+     *  — WorkManager as the process-death safety net.
+     * A no-op — and zero network — unless enabled and fully linked.
      */
     fun markDirty() {
         val activeScope = scope ?: return
         activeScope.launch {
-            if (isReady()) enqueueUpload(immediate = false)
+            if (!isReady()) return@launch
+            dirty = true
+            pendingJob?.cancel()
+            pendingJob = activeScope.launch {
+                kotlinx.coroutines.delay(IN_PROCESS_DEBOUNCE_MS)
+                if (dirty) {
+                    dirty = false
+                    runCatching { performUpload() }
+                }
+            }
+            enqueueUpload(immediate = false)
         }
     }
 
     /** The Settings «انسخ الآن» action: upload as soon as the network allows. */
     fun backupNow() {
+        scope?.launch { runCatching { performUpload() } }
         enqueueUpload(immediate = true)
     }
 
@@ -92,7 +116,9 @@ class CloudBackupManager(
      * apply its retry policy; the human-readable error is recorded in
      * the preferences for the Settings status line either way.
      */
-    suspend fun performUpload() {
+    suspend fun performUpload() = uploadMutex.withLock { performUploadLocked() }
+
+    private suspend fun performUploadLocked() {
         val token = settingsRepository.cloudBotToken.first()
         val chatId = settingsRepository.cloudChatId.first()
         val keyB64 = settingsRepository.cloudKeyB64.first()
@@ -204,6 +230,10 @@ class CloudBackupManager(
         const val UNIQUE_WORK_NAME = "storepos_cloud_backup_upload"
         const val MAX_COPIES = 3
         private const val DEBOUNCE_SECONDS = 45L
+        private const val IN_PROCESS_DEBOUNCE_MS = 15_000L
+
+        /** Serializes uploads across manager instances (app + worker). */
+        private val uploadMutex = kotlinx.coroutines.sync.Mutex()
 
         /** Copies encoding: `messageId|fileId|atMs|sizeBytes` entries joined by `;`. */
         fun parseCopies(encoded: String): List<CloudCopy> {

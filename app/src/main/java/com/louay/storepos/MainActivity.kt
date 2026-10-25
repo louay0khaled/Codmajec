@@ -101,6 +101,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshRateIfStale()
+        // Cloud backup catch-up (v1.3-dev.6): every return to the app
+        // re-arms the cloud debounce, so a change whose background
+        // upload was deferred (OEM battery managers, process death)
+        // still reaches Telegram shortly after the next open. The
+        // manager itself no-ops unless the feature is linked and on.
+        (application as? StorePosApp)?.container?.cloudBackupManager?.markDirty()
     }
 
     private fun refreshRateIfStale() {

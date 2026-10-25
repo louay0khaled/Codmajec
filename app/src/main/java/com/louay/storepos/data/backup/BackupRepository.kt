@@ -300,6 +300,22 @@ class BackupRepository(
             put("lowStockThreshold", settingsRepository.lowStockThreshold.first())
         })
 
+        // v1.3-dev.6: the subscription state travels too (owner: «عند
+        // تحديث التطبيق لماذا يختفي اشتراكه ويعود لتجربة الأيام الـ3»).
+        // Paid days live in app-private prefs that an uninstall or a
+        // phone switch wipes — the owner's own backup must be able to
+        // give them back. Only the entitlement fields travel; the
+        // elapsed-realtime anchor is device-lived time and stays local.
+        val license = settingsRepository.licensePrefs.first()
+        root.put("license", JSONObject().apply {
+            put("firstRunDay", license.firstRunDay)
+            put("lastSeenDay", license.lastSeenDay)
+            put("paidUntilDay", license.paidUntilDay)
+            put("redeemedMonths", license.redeemedMonths)
+            put("name", license.name)
+            put("phone", license.phone)
+        })
+
         // v1.9: the owner's logo travels with the backup (Base64 PNG, the
         // same NO_WRAP convention as product photos) so changing phones
         // never loses the shop's brand. No logo set → no key at all.
@@ -739,6 +755,34 @@ class BackupRepository(
             if (prefs.has("lowStockThreshold")) {
                 settingsRepository.setLowStockThreshold(prefs.getDouble("lowStockThreshold"))
             }
+        }
+        // Subscription merge (v1.3-dev.6): restoring can only ever ADD
+        // entitlement, never regress it — the paid window takes the
+        // later of local/backup, redeemed months union, the trial's
+        // first day takes the earlier (a restore cannot mint fresh
+        // trial days), and the device-lived elapsed anchor, the attempt
+        // throttle and the identity record's local values stay local.
+        root.optJSONObject("license")?.let { lic ->
+            val local = settingsRepository.licensePrefs.first()
+            val backupFirstRun = lic.optLong("firstRunDay", 0L)
+            val backupMonths = lic.optString("redeemedMonths", "")
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val localMonths = local.redeemedMonths
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            settingsRepository.saveLicensePrefs(
+                local.copy(
+                    firstRunDay = when {
+                        local.firstRunDay == 0L -> backupFirstRun
+                        backupFirstRun > 0L -> minOf(local.firstRunDay, backupFirstRun)
+                        else -> local.firstRunDay
+                    },
+                    lastSeenDay = maxOf(local.lastSeenDay, lic.optLong("lastSeenDay", 0L)),
+                    paidUntilDay = maxOf(local.paidUntilDay, lic.optLong("paidUntilDay", -1L)),
+                    redeemedMonths = (localMonths + backupMonths).distinct().joinToString(","),
+                    name = lic.optString("name", "").ifBlank { local.name },
+                    phone = lic.optString("phone", "").ifBlank { local.phone }
+                )
+            )
         }
 
         // v1.9: the owner's logo restores with the backup (full-restore
