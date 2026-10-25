@@ -5,6 +5,8 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+import java.util.Base64
+
 // Materialize the fixed debug keystore from its committed base64 form.
 // The push pipeline carries UTF-8 text only, so the binary keystore cannot
 // be committed raw; CI decodes it here at configuration time, before any
@@ -12,7 +14,7 @@ plugins {
 val storeposDebugKeystore = rootProject.file("debug.keystore")
 if (!storeposDebugKeystore.exists()) {
     val b64Text = rootProject.file("debug.keystore.b64").readText().replace(Regex("\\s"), "")
-    storeposDebugKeystore.writeBytes(java.util.Base64.getDecoder().decode(b64Text))
+    storeposDebugKeystore.writeBytes(Base64.getDecoder().decode(b64Text))
 }
 
 android {
