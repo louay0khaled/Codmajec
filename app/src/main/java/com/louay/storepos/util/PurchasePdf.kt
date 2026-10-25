@@ -150,14 +150,25 @@ object PurchaseRenderer {
         pageWidth: Float,
         pageHeight: Float,
         margin: Float,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        remainingOverride: Double? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ) {
         val slices = layout(data.items.size, pageHeight, margin, totalsHeight(data))
         val slice = slices.getOrElse(pageIndex) { slices.last() }
         val purchase = data.purchase
-        // A purchase's stored remaining IS its truth (no shared ledger on
-        // the buying side) — it prints exactly as stored.
-        val displayRemaining = purchase.remaining
+        // DB v11: «المتبقي» prints the TRUTHFUL shared-ledger figure the
+        // purchase screen shows (stored remaining minus the supplier's
+        // later settlements, FIFO) when the caller passes it; the stored
+        // purchase-time value is only the fallback. «المدفوع» then derives
+        // as total − displayRemaining so the box visibly foots, exactly
+        // like the sales renderer (stored paid + stored remaining).
+        val displayRemaining = remainingOverride ?: purchase.remaining
+        val displayPaid = if (remainingOverride != null) {
+            purchase.total - displayRemaining
+        } else {
+            purchase.paid
+        }
 
         val right = pageWidth - margin
         val left = margin
@@ -314,8 +325,8 @@ object PurchaseRenderer {
             cellPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(Numbers.qty(item.quantity), priceRight + 8f, ty, cellPaint)
             // Item costs are stored SYP-canonical even on USD purchases.
-            canvas.drawText(Numbers.money(item.unitCost), totalRight + 8f, ty, cellPaint)
-            canvas.drawText(Numbers.money(item.lineTotal), left + 8f, ty, cellPaint)
+            canvas.drawText(Currency.displayNumber(item.unitCost, displayUnit), totalRight + 8f, ty, cellPaint)
+            canvas.drawText(Currency.displayNumber(item.lineTotal, displayUnit), left + 8f, ty, cellPaint)
         }
 
         // Grid lines: horizontals after the header and every row, verticals at every column edge.
@@ -354,13 +365,13 @@ object PurchaseRenderer {
                 valuePaint.textAlign = Paint.Align.LEFT
                 canvas.drawText(value, boxLeft + 12f, baseline, valuePaint)
             }
-            totalRow("المجموع الكلي", Numbers.money(purchase.total), boxTop + 26f, totalValue)
-            totalRow("المدفوع", Numbers.money(purchase.paid), boxTop + 50f, totalValue)
+            totalRow("المجموع الكلي", Currency.displayNumber(purchase.total, displayUnit), boxTop + 26f, totalValue)
+            totalRow("المدفوع", Currency.displayNumber(displayPaid, displayUnit), boxTop + 50f, totalValue)
             val remainingPaint = Paint(totalValue).apply {
                 color = if (displayRemaining > 0) DEBT_RED else INK
                 typeface = Typeface.DEFAULT_BOLD
             }
-            totalRow("المتبقي للمورّد", Numbers.money(displayRemaining), boxTop + 74f, remainingPaint)
+            totalRow("المتبقي للمورّد", Currency.displayNumber(displayRemaining, displayUnit), boxTop + 74f, remainingPaint)
             if (purchase.isUsd) {
                 // Currency block: the frozen USD total and the BUY rate the
                 // costs were converted at; the SYP equivalent is the
@@ -375,7 +386,7 @@ object PurchaseRenderer {
                 if (purchase.rateBuyOld != null) {
                     totalRow(
                         "سعر الصرف (شراء)",
-                        Numbers.money(purchase.rateBuyOld) + " ل.س/$",
+                        Currency.displayMoney(purchase.rateBuyOld, displayUnit) + "/$",
                         boxTop + 122f, totalValue
                     )
                 }
@@ -385,15 +396,17 @@ object PurchaseRenderer {
             val stripBaseline = stripTop + 24f
             stripLabel.textAlign = Paint.Align.RIGHT
             canvas.drawText("إجمالي الشراء", boxRight - 12f, stripBaseline, stripLabel)
-            val amountText = Numbers.money(purchase.total)
-            val currencyW = stripValue.measureText("ل.س")
+            val amountText = Currency.displayNumber(purchase.total, displayUnit)
+            val unitWord = Currency.displayUnitLabel(displayUnit)
+            val currencyW = stripValue.measureText(unitWord)
             val amountX = boxLeft + 12f + currencyW + 7f
             stripValue.textAlign = Paint.Align.LEFT
-            canvas.drawText("ل.س", boxLeft + 12f, stripBaseline, stripValue)
+            canvas.drawText(unitWord, boxLeft + 12f, stripBaseline, stripValue)
             canvas.drawText(amountText, amountX, stripBaseline, stripValue)
 
             // Amount in words — the same tafqeet line professional invoices carry.
-            val words = Tafqeet.amountWords(purchase.total)
+            // v1.3: the words spell the amount ON THE PRINTED SCALE, like sales.
+            val words = Tafqeet.amountWords(Currency.toDisplay(purchase.total, displayUnit))
             if (words != null) {
                 val line = "المبلغ بالأحرف: $words فقط لا غير"
                 var size = 11.5f
@@ -447,7 +460,9 @@ class PurchasePdfGenerator(private val context: Context) {
         data: PurchaseWithItems,
         storeName: String,
         storePhone: String,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        remainingOverride: Double? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ): File {
         val dir = File(context.filesDir, "purchases").apply { mkdirs() }
         val file = File(dir, "${data.purchase.serial}.pdf")
@@ -469,7 +484,9 @@ class PurchasePdfGenerator(private val context: Context) {
                 pageWidth = pageWidth.toFloat(),
                 pageHeight = pageHeight.toFloat(),
                 margin = margin,
-                logo = logo
+                logo = logo,
+                remainingOverride = remainingOverride,
+                displayUnit = displayUnit
             )
             doc.finishPage(page)
         }
@@ -484,13 +501,15 @@ class PurchasePdfGenerator(private val context: Context) {
         data: PurchaseWithItems,
         storeName: String,
         storePhone: String,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        remainingOverride: Double? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val jobName = data.purchase.serial
         manager.print(
             jobName,
-            PurchasePrintAdapter(data, storeName, storePhone, jobName, logo),
+            PurchasePrintAdapter(data, storeName, storePhone, jobName, logo, remainingOverride, displayUnit),
             null
         )
     }
@@ -508,7 +527,9 @@ class PurchasePdfGenerator(private val context: Context) {
         /** wa.me deep link with a formatted purchase summary (English numerals via [Numbers]). */
         fun whatsAppSummaryUri(
             data: PurchaseWithItems,
-            storeName: String
+            storeName: String,
+            remainingOverride: Double? = null,
+            displayUnit: DisplayUnit = DisplayUnit.OLD
         ): Uri? {
             val digits = normalizeWhatsAppNumber(data.purchase.supplierPhone) ?: return null
             val purchase = data.purchase
@@ -518,12 +539,21 @@ class PurchasePdfGenerator(private val context: Context) {
             sb.append("--------------------------").append('\n')
             data.items.forEach { item ->
                 sb.append(item.displayName).append(" × ").append(Numbers.qty(item.quantity))
-                    .append(" = ").append(Numbers.money(item.lineTotal)).append('\n')
+                    .append(" = ").append(Currency.displayNumber(item.lineTotal, displayUnit)).append('\n')
             }
             sb.append("--------------------------").append('\n')
-            sb.append("المجموع: ").append(Numbers.money(purchase.total)).append(" ل.س").append('\n')
-            sb.append("المدفوع: ").append(Numbers.money(purchase.paid)).append(" ل.س").append('\n')
-            sb.append("المتبقي: ").append(Numbers.money(purchase.remaining)).append(" ل.س")
+            // DB v11: the summary carries the same truthful ledger figures
+            // as the screen/PDF when the caller passes the live remaining —
+            // paid derives as total − remaining so the three lines foot.
+            val displayRemaining = remainingOverride ?: purchase.remaining
+            val displayPaid = if (remainingOverride != null) {
+                purchase.total - displayRemaining
+            } else {
+                purchase.paid
+            }
+            sb.append("المجموع: ").append(Currency.displayMoney(purchase.total, displayUnit)).append('\n')
+            sb.append("المدفوع: ").append(Currency.displayMoney(displayPaid, displayUnit)).append('\n')
+            sb.append("المتبقي: ").append(Currency.displayMoney(displayRemaining, displayUnit))
             if (purchase.isUsd) {
                 val usdTotal = purchase.totalCurrency
                     ?: purchase.rateBuyOld?.let { rate ->
@@ -532,7 +562,7 @@ class PurchasePdfGenerator(private val context: Context) {
                 if (usdTotal != null) {
                     sb.append('\n').append("الإجمالي بالدولار: ").append(Currency.moneyUsd(usdTotal))
                     purchase.rateBuyOld?.let { rate ->
-                        sb.append(" (بسعر شراء ").append(Numbers.money(rate)).append(" ل.س/$)")
+                        sb.append(" (بسعر شراء ").append(Currency.displayMoney(rate, displayUnit)).append("/$)")
                     }
                 }
             }
@@ -547,7 +577,9 @@ class PurchasePrintAdapter(
     private val storeName: String,
     private val storePhone: String,
     private val jobName: String,
-    private val logo: Bitmap? = null
+    private val logo: Bitmap? = null,
+    private val remainingOverride: Double? = null,
+    private val displayUnit: DisplayUnit = DisplayUnit.OLD
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -624,7 +656,9 @@ class PurchasePrintAdapter(
                     pageWidth = contentRect.width().toFloat(),
                     pageHeight = contentRect.height().toFloat(),
                     margin = CONTENT_MARGIN,
-                    logo = logo
+                    logo = logo,
+                    remainingOverride = remainingOverride,
+                    displayUnit = displayUnit
                 )
                 canvas.restore()
                 doc.finishPage(page)

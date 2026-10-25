@@ -90,6 +90,8 @@ import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -217,9 +219,13 @@ class DashboardViewModel(
 
     // ---- Buying side (v1.2-dev.4): what the shop owes its suppliers, and
     // today's purchasing volume — the payables half of the hero row. ----
-    /** Σ outstanding supplier balances (one SQL aggregate in the DAO). */
+    /**
+     * Σ outstanding supplier balances under the shared supplier ledger
+     * (DB v11): the POSITIVE side of the signed per-supplier balances —
+     * a supplier the shop overpaid never offsets another's payable.
+     */
     val supplierPayables: StateFlow<Double> = purchaseRepository.observeSupplierBalances()
-        .map { rows -> rows.sumOf { it.balance } }
+        .map { rows -> rows.sumOf { maxOf(0.0, it.balance) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     /** Today's purchase count + total (DB v6 period aggregate). */
@@ -254,16 +260,16 @@ class DashboardViewModel(
         storeRepository.observeStockPools(),
         settingsRepository.usdEnabled,
         settingsRepository.lastRateQuote
-    ) { pools, usdOn, quote -> pools to (if (usdOn) quote?.sellOld else null) }
+    ) { pools, usdOn, quote -> pools to (if (usdOn) quote else null) }
 
-    /** Inventory value at cost (purchase prices), over the shared pools. */
+    /** Inventory value at cost (purchase prices), over the shared pools — buy-peg-aware (DB v10). */
     val inventoryCostValue: StateFlow<Double?> = poolsWithRate
-        .map { (pools, _) -> pools.sumOf { it.costValue } }
+        .map { (pools, quote) -> pools.sumOf { it.costValue(quote?.buyOld) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** Inventory value at sell prices beside the cost — peg-aware (DB v8). */
     val inventorySaleValue: StateFlow<Double?> = poolsWithRate
-        .map { (pools, rate) -> pools.sumOf { it.saleValue(rate) } }
+        .map { (pools, quote) -> pools.sumOf { it.saleValue(quote?.sellOld) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private fun buildDayBars(rows: List<DayRevenueRow>): List<DayBar> {
@@ -334,6 +340,8 @@ fun DashboardScreen(
         }
     })
     val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val session by viewModel.session.collectAsStateWithLifecycle(initialValue = null)
     val figures by viewModel.figures.collectAsStateWithLifecycle()
     val period by viewModel.period.collectAsStateWithLifecycle()
@@ -404,16 +412,16 @@ fun DashboardScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                MoneyHero(value = todayFigures.revenue)
+                MoneyHero(value = todayFigures.revenue, unit = displayUnit)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DashPeachChip(
                         label = "المقبوضات",
-                        value = "${Numbers.money(todayFigures.paymentsCollected)} ل.س"
+                        value = Currency.displayMoney(todayFigures.paymentsCollected, displayUnit)
                     )
                     DashPeachChip(
                         label = "الربح التقديري",
-                        value = "${Numbers.money(todayFigures.estimatedProfit)} ل.س"
+                        value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -437,7 +445,7 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "${Numbers.money(todayPurchases?.purchasesTotal ?: 0.0)} ل.س",
+                            Currency.displayMoney(todayPurchases?.purchasesTotal ?: 0.0, displayUnit),
                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
                             fontWeight = FontWeight.Bold
                         )
@@ -449,17 +457,17 @@ fun DashboardScreen(
         // -------- Receivables / payables row (v3) --------
         // The two debt directions side by side: what customers owe the shop
         // (shared-ledger positive side, on the INVERSE card) vs what the
-        // shop owes its suppliers (Σ purchase remaining, tonal card).
+        // shop owes its suppliers (supplier-ledger outstanding, tonal card).
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DuesCard(
                 title = "ديون لي — على الزبائن",
-                value = "${Numbers.money(stats?.outstandingDebts ?: 0.0)} ل.س",
+                value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
                 icon = Icons.Filled.People,
                 modifier = Modifier.weight(1f)
             )
             DuesCard(
                 title = "ديون عليّ — للمورّدين",
-                value = "${Numbers.money(supplierPayables)} ل.س",
+                value = Currency.displayMoney(supplierPayables, displayUnit),
                 icon = Icons.Filled.LocalShipping,
                 modifier = Modifier.weight(1f)
             )
@@ -529,7 +537,7 @@ fun DashboardScreen(
             } else {
                 FigureRow(
                     label = "إيراد المبيعات",
-                    value = "${Numbers.money(current.revenue)} ل.س",
+                    value = Currency.displayMoney(current.revenue, displayUnit),
                     valueColor = MaterialTheme.colorScheme.primary
                 )
                 Row(Modifier.fillMaxWidth()) {
@@ -552,7 +560,7 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            "${Numbers.money(current.averageInvoice)} ل.س",
+                            Currency.displayMoney(current.averageInvoice, displayUnit),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -561,18 +569,18 @@ fun DashboardScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 FigureRow(
                     label = "الربح التقديري",
-                    value = "${Numbers.money(current.estimatedProfit)} ل.س"
+                    value = Currency.displayMoney(current.estimatedProfit, displayUnit)
                 )
                 FigureRow(
                     label = "مرتجعات الفترة",
-                    value = "${Numbers.money(current.returnsTotal)} ل.س"
+                    value = Currency.displayMoney(current.returnsTotal, displayUnit)
                 )
             }
         }
 
         // ---------------- إيراد آخر 7 أيام ----------------
         StudySection(title = "إيراد آخر 7 أيام") {
-            WeekBarStrip(bars = weekBars)
+            WeekBarStrip(bars = weekBars, unit = displayUnit)
         }
 
         // ---------------- النقد والديون ----------------
@@ -582,12 +590,12 @@ fun DashboardScreen(
             } else {
                 FigureRow(
                     label = "المقبوضات (${period.label})",
-                    value = "${Numbers.money(current.paymentsCollected)} ل.س"
+                    value = Currency.displayMoney(current.paymentsCollected, displayUnit)
                 )
             }
             FigureRow(
                 label = "إجمالي الديون المعلّقة",
-                value = "${Numbers.money(stats?.outstandingDebts ?: 0.0)} ل.س",
+                value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
                 valueColor = AccentRed
             )
             // v1.8.1: the other side of the ledger — credits customers hold
@@ -597,7 +605,7 @@ fun DashboardScreen(
             if (customerCredits > 0.0) {
                 FigureRow(
                     label = "أرصدة دائنة للزبائن",
-                    value = "${Numbers.money(customerCredits)} ل.س",
+                    value = Currency.displayMoney(customerCredits, displayUnit),
                     valueColor = MaterialTheme.colorScheme.primary
                 )
             }
@@ -632,7 +640,7 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            "${Numbers.money(debtor.balance)} ل.س",
+                            Currency.displayMoney(debtor.balance, displayUnit),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold,
                             color = AccentRed
@@ -665,7 +673,7 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                "الكمية المباعة: ${Numbers.qty(product.soldQty)} • الإيراد: ${Numbers.money(product.revenue)} ل.س",
+                                "الكمية المباعة: ${Numbers.qty(product.soldQty)} • الإيراد: ${Currency.displayMoney(product.revenue, displayUnit)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -684,16 +692,16 @@ fun DashboardScreen(
             } else {
                 FigureRow(
                     label = "قيمة المخزون بسعر الشراء (التكلفة)",
-                    value = "${Numbers.money(cost)} ل.س"
+                    value = Currency.displayMoney(cost, displayUnit)
                 )
                 FigureRow(
                     label = "قيمة المخزون بسعر البيع",
-                    value = "${Numbers.money(sale)} ل.س",
+                    value = Currency.displayMoney(sale, displayUnit),
                     valueColor = MaterialTheme.colorScheme.primary
                 )
                 FigureRow(
                     label = "الهامش المتوقع عند بيع الكل",
-                    value = "${Numbers.money(sale - cost)} ل.س"
+                    value = Currency.displayMoney(sale - cost, displayUnit)
                 )
                 Text(
                     "عدد المنتجات: ${Numbers.int(stats?.productCount ?: 0)} صنف • عدد الزبائن: ${Numbers.int(stats?.customerCount ?: 0)}",
@@ -1018,7 +1026,7 @@ private fun DashPeachChip(label: String, value: String) {
  * [Numbers.qty] (grouped, no forced decimals) so they stay compact.
  */
 @Composable
-private fun WeekBarStrip(bars: List<DayBar>) {
+private fun WeekBarStrip(bars: List<DayBar>, unit: DisplayUnit) {
     if (bars.isEmpty() || bars.all { it.revenue <= 0.0 }) {
         Text(
             "لا مبيعات في آخر 7 أيام",
@@ -1053,7 +1061,7 @@ private fun WeekBarStrip(bars: List<DayBar>) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    if (bar.revenue > 0.0) Numbers.qty(bar.revenue) else "",
+                    if (bar.revenue > 0.0) Numbers.qty(Currency.toDisplay(bar.revenue, unit)) else "",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1

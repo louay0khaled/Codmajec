@@ -96,6 +96,8 @@ import com.louay.storepos.ui.theme.LocalDarkTheme
 import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.mixColors
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.Dispatchers
@@ -1557,19 +1559,23 @@ fun FloatingBar(
 }
 
 /**
- * Money figure (v4): the amount in a Baloo role with the «ل.س» suffix
+ * Money figure (v4): the amount in a Baloo role with the unit suffix
  * sized down beside it — figures dominate, currency whispers.
+ * [value] arrives in canonical OLD lira and renders in the shop's
+ * [unit] display denomination (v1.3 — see util.Currency's display
+ * layer); the suffix is that unit's word («ل.س» / «ل.س جديدة»).
  */
 @Composable
 fun MoneyText(
     value: Double,
+    unit: DisplayUnit,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.titleLarge,
-    color: Color = Color.Unspecified,
-    suffix: String = "ل.س"
+    color: Color = Color.Unspecified
 ) {
+    val suffix = Currency.displayUnitLabel(unit)
     val text = buildAnnotatedString {
-        append(Numbers.money(value))
+        append(Numbers.money(Currency.toDisplay(value, unit)))
         if (suffix.isNotBlank()) {
             append(" ")
             withStyle(
@@ -1594,17 +1600,17 @@ fun MoneyText(
 @Composable
 fun MoneyHero(
     value: Double,
+    unit: DisplayUnit,
     modifier: Modifier = Modifier,
     size: TextUnit = 40.sp,
-    color: Color = Color.Unspecified,
-    suffix: String = "ل.س"
+    color: Color = Color.Unspecified
 ) {
     MoneyText(
         value = value,
+        unit = unit,
         modifier = modifier,
         style = MaterialTheme.typography.displayLarge.copy(fontSize = size),
-        color = color,
-        suffix = suffix
+        color = color
     )
 }
 

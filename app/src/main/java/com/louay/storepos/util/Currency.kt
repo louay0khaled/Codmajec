@@ -28,6 +28,16 @@ import java.math.RoundingMode
  * total − paid − remaining always reconciles exactly in SYP; a displayed
  * USD remainder is derived from the stored SYP remainder at the invoice's
  * own captured rate, never from subtracting rounded USD figures.
+ *
+ * DISPLAY UNIT (v1.3, owner order): the shop picks ONE denomination for
+ * every screen, entry field and produced file — [DisplayUnit.NEW] (the
+ * default) or [DisplayUnit.OLD] — beside the USD switch in Settings, so
+ * neither seller nor customer ever has to guess which lira a figure is
+ * in. This layer is presentation + entry-boundary ONLY: stored values,
+ * peg resolutions, invoice snapshots and USD figures keep their canonical
+ * OLD-lira meaning forever. Conversions are exact BigDecimal decimal
+ * shifts ([toDisplay] / [fromDisplay]) — no raw ×100/÷100 Double math
+ * anywhere outside this object.
  */
 object Currency {
 
@@ -58,6 +68,51 @@ object Currency {
 
     /** OLD lira shown on the NEW scale: «1,234.56 ل.س جديدة». */
     fun moneyNew(sypOld: Double): String = Numbers.money(sypToNew(sypOld)) + " ل.س جديدة"
+
+    // ------------------------------------------------------------------
+    // Display unit (v1.3) — see the object KDoc. NEW is the default.
+    // ------------------------------------------------------------------
+
+    /**
+     * Canonical OLD lira → the shop's display denomination, as an exact
+     * decimal shift (NEW = movePointLeft(2)). Display/entry boundary only.
+     */
+    fun toDisplay(sypOld: Double, unit: DisplayUnit): Double = when (unit) {
+        DisplayUnit.OLD -> sypOld
+        DisplayUnit.NEW -> BigDecimal.valueOf(sypOld).movePointLeft(2).toDouble()
+    }
+
+    /**
+     * A figure typed/shown in the display denomination → canonical OLD
+     * lira, as an exact decimal shift (NEW = movePointRight(2)). The exact
+     * inverse of [toDisplay]: a stored 15,050 old displays as 150.50 and
+     * parses back to exactly 15,050.
+     */
+    fun fromDisplay(value: Double, unit: DisplayUnit): Double = when (unit) {
+        DisplayUnit.OLD -> value
+        DisplayUnit.NEW -> BigDecimal.valueOf(value).movePointRight(2).toDouble()
+    }
+
+    /** The unit word for field labels and document strips: «ل.س» / «ل.س جديدة». */
+    fun displayUnitLabel(unit: DisplayUnit): String = when (unit) {
+        DisplayUnit.OLD -> "ل.س"
+        DisplayUnit.NEW -> "ل.س جديدة"
+    }
+
+    /** A canonical OLD amount formatted WITH its unit word, in the display unit. */
+    fun displayMoney(sypOld: Double, unit: DisplayUnit): String = when (unit) {
+        DisplayUnit.OLD -> Numbers.money(sypOld) + " ل.س"
+        DisplayUnit.NEW -> moneyNew(sypOld)
+    }
+
+    /**
+     * A canonical OLD amount formatted in the display unit WITHOUT the
+     * unit word — for table cells and other spots where the unit is
+     * carried by a header/label beside the figure (exactly like the raw
+     * [Numbers.money] cells on the pre-v1.3 documents).
+     */
+    fun displayNumber(sypOld: Double, unit: DisplayUnit): String =
+        Numbers.money(toDisplay(sypOld, unit))
 
     /**
      * THE USD-peg resolution (DB v8, v1.2-dev.6 — owner: prices must FOLLOW
@@ -126,23 +181,99 @@ object Currency {
     }
 
     /**
-     * Secondary line for a PEGGED product: the new-lira equivalent of the
-     * [effectiveSellPrice] actually charged, then the stored USD base
-     * itself — «≈ 707.50 ل.س جديدة • $5.00» — so the owner sees the peg
-     * the price follows, not a back-computed equivalent.
+     * THE buy-side USD-peg resolution (DB v10, v1.3) — the exact mirror of
+     * [effectiveSellPrice] for COSTS: a product/variant whose [usdPrice] is
+     * set is costed FROM the dollar at the quote's BUY rate ([buyOldRate]),
+     * rounded to the NEAREST 10 old lira (HALF_UP) in full BigDecimal,
+     * exactly like the sell peg. With no peg, or no usable rate, the stored
+     * manual [sypPrice] is returned untouched. Resolution happens AT READ
+     * TIME (stock valuation, checkout cost snapshots) against the CURRENT
+     * saved quote; stored rows are never rewritten by a rate move, and
+     * cost figures already snapshotted into invoice items never drift.
      */
-    fun pegSecondaryLine(effectiveSyp: Double, usdBase: Double): String =
-        "≈ ${moneyNew(effectiveSyp)} • ${moneyUsd(usdBase)}"
+    fun effectivePurchasePrice(sypPrice: Double, usdPrice: Double?, buyOldRate: Double?): Double {
+        if (usdPrice == null || buyOldRate == null || buyOldRate <= 0.0) return sypPrice
+        return BigDecimal.valueOf(usdPrice)
+            .multiply(BigDecimal.valueOf(buyOldRate))
+            .divide(BigDecimal.TEN, 0, RoundingMode.HALF_UP)
+            .multiply(BigDecimal.TEN)
+            .toDouble()
+    }
 
     /**
-     * The compact secondary price line shown under an OLD-lira price when
-     * the USD feature is on and a quote exists: new-lira equivalent first,
-     * then the USD equivalent — «≈ 756.00 ل.س جديدة • $5.34». Null when
-     * there is no usable rate (callers then render exactly the pre-dev.3
-     * single-price display — no invented numbers, ever).
+     * Pair resolution for costs, mirroring the [ProductWithStock] sell
+     * overload: a variant that carries its OWN purchase price or buy peg
+     * ([ProductVariantEntity.purchasePrice] / usdBuyPrice set) resolves
+     * from the variant's pair — its USD peg winning while a rate exists,
+     * its SYP override otherwise (falling back to the product's SYP when
+     * only the peg is set); a variant with neither inherits the product's
+     * pair whole.
      */
-    fun secondaryLine(sypOld: Double, sellOldRate: Double?): String? {
+    fun effectivePurchasePrice(
+        product: ProductWithStock,
+        variant: ProductVariantEntity?,
+        buyOldRate: Double?
+    ): Double {
+        if (variant != null && (variant.usdBuyPrice != null || variant.purchasePrice != null)) {
+            return effectivePurchasePrice(
+                variant.purchasePrice ?: product.purchasePrice, variant.usdBuyPrice, buyOldRate
+            )
+        }
+        return effectivePurchasePrice(product.purchasePrice, product.usdBuyPrice, buyOldRate)
+    }
+
+    /**
+     * Entity-level twin of the [ProductWithStock] overload above — the
+     * same pair-resolution rule for consumers that hold catalog entities
+     * rather than the stock projection (the shared StockValuation pools
+     * and the checkout cost snapshot).
+     */
+    fun effectivePurchasePrice(
+        product: ProductEntity,
+        variant: ProductVariantEntity?,
+        buyOldRate: Double?
+    ): Double {
+        if (variant != null && (variant.usdBuyPrice != null || variant.purchasePrice != null)) {
+            return effectivePurchasePrice(
+                variant.purchasePrice ?: product.purchasePrice, variant.usdBuyPrice, buyOldRate
+            )
+        }
+        return effectivePurchasePrice(product.purchasePrice, product.usdBuyPrice, buyOldRate)
+    }
+
+    /**
+     * Secondary line for a PEGGED product: the OTHER lira's equivalent of
+     * the [effectiveSellPrice] actually charged, then the stored USD base
+     * itself — «≈ 707.50 ل.س جديدة • $5.00» under the OLD display unit,
+     * «≈ 70,750.00 ل.س • $5.00» under NEW — so the owner sees the peg the
+     * price follows, not a back-computed equivalent.
+     */
+    fun pegSecondaryLine(effectiveSyp: Double, usdBase: Double, unit: DisplayUnit): String =
+        "≈ ${displayMoney(effectiveSyp, otherUnit(unit))} • ${moneyUsd(usdBase)}"
+
+    /**
+     * The compact secondary price line shown under a price when the USD
+     * feature is on and a quote exists: the OTHER lira's equivalent first,
+     * then the USD equivalent — «≈ 756.00 ل.س جديدة • $5.34» under the OLD
+     * display unit; under NEW the first figure is the old-lira equivalent.
+     * Null when there is no usable rate (callers then render exactly the
+     * pre-dev.3 single-price display — no invented numbers, ever).
+     */
+    fun secondaryLine(sypOld: Double, unit: DisplayUnit, sellOldRate: Double?): String? {
         val usd = moneyUsdFromSyp(sypOld, sellOldRate) ?: return null
-        return "≈ ${moneyNew(sypOld)} • $usd"
+        return "≈ ${displayMoney(sypOld, otherUnit(unit))} • $usd"
+    }
+
+    /** The denomination a secondary line shows: always the one NOT in use. */
+    private fun otherUnit(unit: DisplayUnit): DisplayUnit = when (unit) {
+        DisplayUnit.OLD -> DisplayUnit.NEW
+        DisplayUnit.NEW -> DisplayUnit.OLD
     }
 }
+
+/**
+ * The shop's single display denomination (v1.3, Settings → beside the USD
+ * switch). [NEW] is the default — every fresh install and every install
+ * that never touched the setting displays new lira everywhere.
+ */
+enum class DisplayUnit { NEW, OLD }

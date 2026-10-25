@@ -59,6 +59,8 @@ import com.louay.storepos.ui.components.FloatingBar
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -152,6 +154,8 @@ fun ReturnScreen(
         initializer { ReturnViewModel(invoiceId, container.salesRepository) }
     })
     val context = LocalContext.current
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val data by viewModel.data.collectAsStateWithLifecycle()
     val returns by viewModel.returns.collectAsStateWithLifecycle()
     val customerBalance by viewModel.customerBalance.collectAsStateWithLifecycle()
@@ -253,7 +257,7 @@ fun ReturnScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    "${Numbers.money(line.unitPrice)} ل.س / ${line.unit}",
+                                    "${Currency.displayMoney(line.unitPrice, displayUnit)} / ${line.unit}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -299,7 +303,7 @@ fun ReturnScreen(
                                     )
                                 }
                                 Text(
-                                    "مرتجع: ${Numbers.money(selected * line.unitPrice)} ل.س",
+                                    "مرتجع: ${Currency.displayMoney(selected * line.unitPrice, displayUnit)}",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error
@@ -331,7 +335,7 @@ fun ReturnScreen(
                             ) {
                                 Text("يُطفئ من الدين", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    Numbers.money(split.debtExtinguished) + " ل.س",
+                                    Currency.displayMoney(split.debtExtinguished, displayUnit),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -343,7 +347,7 @@ fun ReturnScreen(
                             ) {
                                 Text("فائض للزبون فوق الدين", style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    Numbers.money(split.cashBack) + " ل.س",
+                                    Currency.displayMoney(split.cashBack, displayUnit),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -387,7 +391,7 @@ fun ReturnScreen(
                         ) {
                             Text("يُعاد نقدًا للزبون", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                Numbers.money(refundTotal) + " ل.س",
+                                Currency.displayMoney(refundTotal, displayUnit),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -411,7 +415,7 @@ fun ReturnScreen(
                         color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                     )
                     Text(
-                        Numbers.money(refundTotal) + " ل.س",
+                        Currency.displayMoney(refundTotal, displayUnit),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.inverseOnSurface

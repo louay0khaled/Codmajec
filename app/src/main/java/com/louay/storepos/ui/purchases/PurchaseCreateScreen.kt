@@ -90,6 +90,7 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
 import com.louay.storepos.util.SoundEvent
@@ -152,6 +153,12 @@ fun PurchaseCreateScreen(
     // rate — the same single gate as the POS (dev.3).
     val usdEnabled by container.settingsRepository.usdEnabled
         .collectAsStateWithLifecycle(initialValue = false)
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
+    // SYP-mode figures on this form are ENTRY-unit values (typed in the
+    // display unit): render them labeled in that same unit.
+    fun sypEntryText(entryValue: Double): String =
+        Currency.displayMoney(Currency.fromDisplay(entryValue, displayUnit), displayUnit)
     val lastRateQuote by container.settingsRepository.lastRateQuote
         .collectAsStateWithLifecycle(initialValue = null)
     val rateQuote: RateQuote? = if (usdEnabled) lastRateQuote else null
@@ -198,7 +205,7 @@ fun PurchaseCreateScreen(
             // the round-trip changes the stored cost by less than 1 SYP.
             Numbers.editableUsd(sypPrice / buyRate)
         } else {
-            Numbers.editable(sypPrice)
+            Numbers.editable(Currency.toDisplay(sypPrice, displayUnit))
         }
 
     fun addLine(product: ProductWithStock, variant: ProductVariantEntity?) {
@@ -336,7 +343,7 @@ fun PurchaseCreateScreen(
                 )
                 if (inUsd) {
                     Text(
-                        "سعر الصرف (شراء): ${Numbers.money(buyRate ?: 0.0)} ل.س/$",
+                        "سعر الصرف (شراء): ${Currency.displayMoney(buyRate ?: 0.0, displayUnit)}/$",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -476,7 +483,7 @@ fun PurchaseCreateScreen(
                                 Text(product.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     "المخزون الحالي: ${Numbers.qty(product.quantity)} ${product.unit} • " +
-                                        "آخر شراء: ${Numbers.money(product.purchasePrice)} ل.س",
+                                        "آخر شراء: ${Currency.displayMoney(product.purchasePrice, displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -512,7 +519,7 @@ fun PurchaseCreateScreen(
                                 )
                                 if (line.newProduct != null) {
                                     Text(
-                                        "منتج جديد • بيع ${Numbers.money(line.newProduct.sellPrice)} ل.س",
+                                        "منتج جديد • بيع ${Currency.displayMoney(line.newProduct.sellPrice, displayUnit)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -550,7 +557,7 @@ fun PurchaseCreateScreen(
                                         )
                                         error = null
                                     },
-                                    label = if (inUsd) "سعر الشراء ($)" else "سعر الشراء (ل.س)",
+                                    label = if (inUsd) "سعر الشراء ($)" else "سعر الشراء (${Currency.displayUnitLabel(displayUnit)})",
                                     keyboardType = KeyboardType.Decimal,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -558,7 +565,7 @@ fun PurchaseCreateScreen(
                             Text(
                                 "مجموع الصنف: " + (
                                     if (inUsd) Currency.moneyUsd(line.lineTotal)
-                                    else Numbers.money(line.lineTotal) + " ل.س"
+                                    else sypEntryText(line.lineTotal)
                                     ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -589,7 +596,7 @@ fun PurchaseCreateScreen(
                 BuyField(
                     value = paidText,
                     onValueChange = { paidText = Numbers.sanitizeDecimal(it); error = null },
-                    label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (ل.س)",
+                    label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (${Currency.displayUnitLabel(displayUnit)})",
                     keyboardType = KeyboardType.Decimal
                 )
             }
@@ -601,7 +608,7 @@ fun PurchaseCreateScreen(
                 Text(
                     "سيبقى للمورّد: " + (
                         if (inUsd) Currency.moneyUsd(remainingEntry)
-                        else Numbers.money(remainingEntry) + " ل.س"
+                        else sypEntryText(remainingEntry)
                         ),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -630,14 +637,14 @@ fun PurchaseCreateScreen(
                         color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                     )
                     Text(
-                        if (inUsd) Currency.moneyUsd(total) else Numbers.money(total) + " ل.س",
+                        if (inUsd) Currency.moneyUsd(total) else sypEntryText(total),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.inverseOnSurface
                     )
                     if (inUsd) {
                         Text(
-                            "المعادل بالليرة: ${Numbers.money(total * (buyRate ?: 0.0))} ل.س",
+                            "المعادل بالليرة: ${Currency.displayMoney(total * (buyRate ?: 0.0), displayUnit)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                         )
@@ -673,7 +680,8 @@ fun PurchaseCreateScreen(
                             val paidSyp = when (paymentMode) {
                                 PaymentModes.FULL -> 0.0 // repository forces FULL = total itself
                                 PaymentModes.PARTIAL ->
-                                    if (inUsd) Currency.usdToSyp(paidEntry, buyRate ?: 1.0) else paidEntry
+                                    if (inUsd) Currency.usdToSyp(paidEntry, buyRate ?: 1.0)
+                                    else Currency.fromDisplay(paidEntry, displayUnit)
                                 else -> 0.0
                             }
                             scope.launch {
@@ -687,7 +695,8 @@ fun PurchaseCreateScreen(
                                                 productId = line.productId,
                                                 productName = line.productName,
                                                 unit = line.unit,
-                                                unitCost = line.unitCost,
+                                                unitCost = if (inUsd) line.unitCost
+                                                else Currency.fromDisplay(line.unitCost, displayUnit),
                                                 quantity = line.quantity,
                                                 variantId = line.variantId,
                                                 variantName = line.variantName,
@@ -766,6 +775,8 @@ fun PurchaseCreateScreen(
     if (showNewProductDialog) {
         NewProductDialog(
             categories = categories,
+            usdEnabled = usdEnabled,
+            displayUnit = displayUnit,
             onDismiss = { showNewProductDialog = false },
             onConfirm = { spec ->
                 showNewProductDialog = false
@@ -780,17 +791,23 @@ fun PurchaseCreateScreen(
  * sell price (always SYP — the canonical scale), optional barcode and
  * optional category. The product is created by the purchase transaction
  * itself; quantity and purchase cost are entered on the resulting line.
+ * DB v10: while the USD feature is on, an optional dollar sell price
+ * pegs the new product's sell side from birth (its buy peg comes from
+ * the line's USD-entered cost, stamped by the repository).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewProductDialog(
     categories: List<CategoryEntity>,
+    usdEnabled: Boolean,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
     onDismiss: () -> Unit,
     onConfirm: (NewProductSpec) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf(Units.PIECE) }
     var sellText by remember { mutableStateOf("") }
+    var sellUsdText by remember { mutableStateOf("") }
     var barcode by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<Long?>(null) }
     var categoryMenuOpen by remember { mutableStateOf(false) }
@@ -818,9 +835,17 @@ private fun NewProductDialog(
                 BuyField(
                     value = sellText,
                     onValueChange = { sellText = Numbers.sanitizeDecimal(it); error = null },
-                    label = "سعر البيع (ل.س)",
+                    label = "سعر البيع (${Currency.displayUnitLabel(displayUnit)})",
                     keyboardType = KeyboardType.Decimal
                 )
+                if (usdEnabled) {
+                    BuyField(
+                        value = sellUsdText,
+                        onValueChange = { sellUsdText = Numbers.sanitizeDecimal(it); error = null },
+                        label = "سعر البيع بالدولار",
+                        keyboardType = KeyboardType.Decimal
+                    )
+                }
                 BuyField(
                     value = barcode,
                     onValueChange = { barcode = it; error = null },
@@ -880,9 +905,11 @@ private fun NewProductDialog(
                         NewProductSpec(
                             name = name.trim(),
                             unit = unit,
-                            sellPrice = sell,
+                            sellPrice = Currency.fromDisplay(sell, displayUnit),
                             barcode = barcode.trim().ifBlank { null },
-                            categoryId = categoryId
+                            categoryId = categoryId,
+                            sellUsdPrice = sellUsdText.takeIf { it.isNotBlank() }
+                                ?.let { Numbers.parseDecimal(it) }
                         )
                     )
                 }

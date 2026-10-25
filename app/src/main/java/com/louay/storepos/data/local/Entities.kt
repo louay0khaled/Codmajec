@@ -76,7 +76,14 @@ data class ProductVariantEntity(
     @ColumnInfo(defaultValue = "0") val quantity: Double = 0.0,
     @ColumnInfo(defaultValue = "0") val createdAt: Long = System.currentTimeMillis(),
     /** USD peg for this variant's sell price (DB v8); null = not pegged. */
-    val usdSellPrice: Double? = null
+    val usdSellPrice: Double? = null,
+    /**
+     * USD peg for this variant's purchase price (DB v10), mirroring
+     * [ProductEntity.usdBuyPrice]: when set it overrides the product's cost
+     * AND its peg; when null the variant falls back to the product's
+     * (price, peg) pair as a whole.
+     */
+    val usdBuyPrice: Double? = null
 ) {
     /** Price actually charged: the variant's own price when set, else the product's. */
     fun effectiveSellPrice(productSellPrice: Double): Double = sellPrice ?: productSellPrice
@@ -106,7 +113,18 @@ data class ProductEntity(
      * SYP price and the fallback whenever no usable rate exists; null here =
      * the product is priced manually in SYP exactly as before v8.
      */
-    val usdSellPrice: Double? = null
+    val usdSellPrice: Double? = null,
+    /**
+     * USD peg for the purchase price (DB v10, app v1.3) — the buy-side
+     * mirror of [usdSellPrice]: when set, the effective purchase price is
+     * resolved AT READ TIME from this base × the current saved quote's BUY
+     * rate (see util.Currency.effectivePurchasePrice), so stock valuation
+     * and profit cost snapshots follow the dollar with NO stored row ever
+     * rewritten. [purchasePrice] stays the manual SYP price and the
+     * fallback whenever no usable rate exists; null here = the product's
+     * cost is priced manually in SYP exactly as before v10.
+     */
+    val usdBuyPrice: Double? = null
 )
 
 @Entity(
@@ -301,6 +319,24 @@ data class PaymentEntity(
     val note: String = ""
 )
 
+/**
+ * One settlement the SHOP paid a supplier AFTER the purchase (DB v11 —
+ * table #16). The exact mirror of [PaymentEntity] on the buying side:
+ * a payment is supplier-level money, never invoice-linked — the shared
+ * supplier ledger (see data.repo.SupplierLedger) allocates settlements
+ * FIFO over the supplier's purchase invoices for display, exactly like
+ * customer debt payments. Before this table existed a supplier could
+ * never be settled: every payable display froze at purchase time.
+ */
+@Entity(tableName = "supplier_payments", indices = [Index("supplierId")])
+data class SupplierPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val supplierId: Long,
+    val amount: Double,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "debts", indices = [Index("customerId")])
 data class DebtEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -382,6 +418,8 @@ data class ProductWithStock(
     val sellPrice: Double,
     /** USD peg carried through the projection (DB v8); null = manual SYP price. */
     val usdSellPrice: Double? = null,
+    /** USD buy peg carried through the projection (DB v10); null = manual SYP cost. */
+    val usdBuyPrice: Double? = null,
     val imagePath: String?,
     val createdAt: Long,
     val barcode: String? = null,
@@ -458,11 +496,13 @@ data class CustomerBalanceRow(
 )
 
 /**
- * One supplier's outstanding balance (DB v6): Σ remaining over their purchase
- * invoices — what the SHOP still owes them. Computed by ONE SQL aggregate in
- * the DAOs, mirroring [CustomerBalanceRow]; unlike the customer side there is
- * no separate supplier-payments ledger, so the stored per-invoice remaining
- * IS the balance source.
+ * One supplier's SIGNED balance under the shared supplier-ledger model
+ * (see data.repo.SupplierLedger): Σ (total − paid) over their purchase
+ * invoices − Σ supplier settlements. Positive = the shop still owes the
+ * supplier; negative = the shop overpaid (رصيد لنا عند المورّد). Built by
+ * [com.louay.storepos.data.repo.PurchaseRepository.observeSupplierBalances]
+ * from the ledger, mirroring [CustomerBalanceRow]; consumers split it
+ * into payables vs credits. NOT clamped, by design.
  */
 data class SupplierBalanceRow(
     val supplierId: Long,

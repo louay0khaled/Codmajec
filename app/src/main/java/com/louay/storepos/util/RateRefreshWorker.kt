@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
  *
  * Behavior per run:
  * - Auto-refresh preference OFF → [Result.success] without fetching.
+ * - USD master switch OFF → [Result.success] without fetching.
  * - Fetch succeeds → the quote is saved over the cached one with source
  *   [SettingsRepository.RATE_SOURCE_AUTO] («تلقائي»), exactly like the
  *   manual Settings fetch but marked automatic.
@@ -42,6 +43,11 @@ class RateRefreshWorker(
     override suspend fun doWork(): Result {
         val settingsRepository = SettingsRepository(applicationContext)
         if (!settingsRepository.rateAutoRefresh.first()) {
+            return Result.success()
+        }
+        // USD master switch OFF → no rate traffic at all: the cached
+        // quote is inert while dollars are disabled app-wide.
+        if (!settingsRepository.usdEnabled.first()) {
             return Result.success()
         }
         return ExchangeRateFetcher().fetch(applicationContext).fold(

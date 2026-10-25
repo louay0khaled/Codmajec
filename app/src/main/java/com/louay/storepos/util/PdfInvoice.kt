@@ -169,7 +169,8 @@ object InvoiceRenderer {
         remainingOverride: Double? = null,
         logo: Bitmap? = null,
         paidOverride: Double? = null,
-        returnsTotal: Double = 0.0
+        returnsTotal: Double = 0.0,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ) {
         val slices = layout(data.items.size, pageHeight, margin, totalsHeight(data))
         val slice = slices.getOrElse(pageIndex) { slices.last() }
@@ -344,8 +345,8 @@ object InvoiceRenderer {
             canvas.drawText(item.unit, unitRight - 8f, ty, cellPaint)
             cellPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(Numbers.qty(item.quantity), priceRight + 8f, ty, cellPaint)
-            canvas.drawText(Numbers.money(item.unitPrice), totalRight + 8f, ty, cellPaint)
-            canvas.drawText(Numbers.money(item.lineTotal), left + 8f, ty, cellPaint)
+            canvas.drawText(Currency.displayNumber(item.unitPrice, displayUnit), totalRight + 8f, ty, cellPaint)
+            canvas.drawText(Currency.displayNumber(item.lineTotal, displayUnit), left + 8f, ty, cellPaint)
         }
 
         // Grid lines: horizontals after the header and every row, verticals at every column edge.
@@ -390,16 +391,16 @@ object InvoiceRenderer {
                 valuePaint.textAlign = Paint.Align.LEFT
                 canvas.drawText(value, boxLeft + 12f, baseline, valuePaint)
             }
-            totalRow("المجموع الكلي", Numbers.money(invoice.total), boxTop + 26f, totalValue)
+            totalRow("المجموع الكلي", Currency.displayNumber(invoice.total, displayUnit), boxTop + 26f, totalValue)
             if (returnsTotal > 0.0) {
-                totalRow("مرتجعات", Numbers.money(returnsTotal), boxTop + 50f, totalValue)
+                totalRow("مرتجعات", Currency.displayNumber(returnsTotal, displayUnit), boxTop + 50f, totalValue)
             }
-            totalRow("المدفوع", Numbers.money(displayPaid), boxTop + 50f + returnsShift, totalValue)
+            totalRow("المدفوع", Currency.displayNumber(displayPaid, displayUnit), boxTop + 50f + returnsShift, totalValue)
             val remainingPaint = Paint(totalValue).apply {
                 color = if (displayRemaining > 0) DEBT_RED else INK
                 typeface = Typeface.DEFAULT_BOLD
             }
-            totalRow("المتبقي", Numbers.money(displayRemaining), boxTop + 74f + returnsShift, remainingPaint)
+            totalRow("المتبقي", Currency.displayNumber(displayRemaining, displayUnit), boxTop + 74f + returnsShift, remainingPaint)
             if (invoice.isUsd) {
                 // Currency block (v1.2-dev.3): the frozen USD total and the
                 // rate captured at issue — the SYP equivalent is the
@@ -413,7 +414,7 @@ object InvoiceRenderer {
                 if (invoice.rateSellOld != null) {
                     totalRow(
                         "سعر الصرف (مبيع)",
-                        Numbers.money(invoice.rateSellOld) + " ل.س/$",
+                        Currency.displayMoney(invoice.rateSellOld, displayUnit) + "/$",
                         boxTop + 122f + returnsShift, totalValue
                     )
                 }
@@ -423,15 +424,18 @@ object InvoiceRenderer {
             val stripBaseline = stripTop + 24f
             stripLabel.textAlign = Paint.Align.RIGHT
             canvas.drawText("الإجمالي المستحق", boxRight - 12f, stripBaseline, stripLabel)
-            val amountText = Numbers.money(invoice.total)
-            val currencyW = stripValue.measureText("ل.س")
+            val amountText = Currency.displayNumber(invoice.total, displayUnit)
+            val unitWord = Currency.displayUnitLabel(displayUnit)
+            val currencyW = stripValue.measureText(unitWord)
             val amountX = boxLeft + 12f + currencyW + 7f
             stripValue.textAlign = Paint.Align.LEFT
-            canvas.drawText("ل.س", boxLeft + 12f, stripBaseline, stripValue)
+            canvas.drawText(unitWord, boxLeft + 12f, stripBaseline, stripValue)
             canvas.drawText(amountText, amountX, stripBaseline, stripValue)
 
             // Amount in words (professional Arab invoices carry a tafqeet line).
-            val words = Tafqeet.amountWords(invoice.total)
+            // v1.3: the words spell the amount ON THE PRINTED SCALE, so
+            // they agree with the figures beside them in either unit.
+            val words = Tafqeet.amountWords(Currency.toDisplay(invoice.total, displayUnit))
             if (words != null) {
                 val line = "المبلغ بالأحرف: $words فقط لا غير"
                 var size = 11.5f
@@ -488,7 +492,8 @@ class InvoicePdfGenerator(private val context: Context) {
         remainingOverride: Double? = null,
         logo: Bitmap? = null,
         paidOverride: Double? = null,
-        returnsTotal: Double = 0.0
+        returnsTotal: Double = 0.0,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ): File {
         val dir = File(context.filesDir, "invoices").apply { mkdirs() }
         val file = File(dir, "${data.invoice.serial}.pdf")
@@ -513,7 +518,8 @@ class InvoicePdfGenerator(private val context: Context) {
                 remainingOverride = remainingOverride,
                 logo = logo,
                 paidOverride = paidOverride,
-                returnsTotal = returnsTotal
+                returnsTotal = returnsTotal,
+                displayUnit = displayUnit
             )
             doc.finishPage(page)
         }
@@ -535,7 +541,8 @@ class InvoicePdfGenerator(private val context: Context) {
         remainingOverride: Double? = null,
         logo: Bitmap? = null,
         paidOverride: Double? = null,
-        returnsTotal: Double = 0.0
+        returnsTotal: Double = 0.0,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val jobName = data.invoice.serial
@@ -543,7 +550,7 @@ class InvoicePdfGenerator(private val context: Context) {
             jobName,
             InvoicePrintAdapter(
                 data, storeName, storePhone, jobName, remainingOverride, logo,
-                paidOverride, returnsTotal
+                paidOverride, returnsTotal, displayUnit
             ),
             null
         )
@@ -565,7 +572,8 @@ class InvoicePdfGenerator(private val context: Context) {
             storeName: String,
             remainingOverride: Double? = null,
             paidOverride: Double? = null,
-            returnsTotal: Double = 0.0
+            returnsTotal: Double = 0.0,
+            displayUnit: DisplayUnit = DisplayUnit.OLD
         ): Uri? {
             val digits = normalizeWhatsAppNumber(data.invoice.customerPhone) ?: return null
             val sb = StringBuilder()
@@ -574,20 +582,20 @@ class InvoicePdfGenerator(private val context: Context) {
             sb.append("--------------------------").append('\n')
             data.items.forEach { item ->
                 sb.append(item.displayName).append(" × ").append(Numbers.qty(item.quantity))
-                    .append(" = ").append(Numbers.money(item.lineTotal)).append('\n')
+                    .append(" = ").append(Currency.displayNumber(item.lineTotal, displayUnit)).append('\n')
             }
             sb.append("--------------------------").append('\n')
-            sb.append("المجموع: ").append(Numbers.money(data.invoice.total)).append(" ل.س").append('\n')
+            sb.append("المجموع: ").append(Currency.displayMoney(data.invoice.total, displayUnit)).append('\n')
             // dev.7 audit: same derived figures as every other output —
             // returns line when any, and المدفوع is the live display-paid,
             // not the sale-time snapshot.
             if (returnsTotal > 0.0) {
-                sb.append("المرتجعات: ").append(Numbers.money(returnsTotal)).append(" ل.س").append('\n')
+                sb.append("المرتجعات: ").append(Currency.displayMoney(returnsTotal, displayUnit)).append('\n')
             }
-            sb.append("المدفوع: ").append(Numbers.money(paidOverride ?: data.invoice.paid)).append(" ل.س").append('\n')
+            sb.append("المدفوع: ").append(Currency.displayMoney(paidOverride ?: data.invoice.paid, displayUnit)).append('\n')
             // v1.8.1 outputs audit: the summary sent to the customer carries
             // the same truthful remaining as the screen and the PDF.
-            sb.append("المتبقي: ").append(Numbers.money(remainingOverride ?: data.invoice.remaining)).append(" ل.س")
+            sb.append("المتبقي: ").append(Currency.displayMoney(remainingOverride ?: data.invoice.remaining, displayUnit))
             // v1.2-dev.3: a USD-issued invoice's summary names its frozen
             // dollar total + captured rate; SYP summaries are unchanged.
             if (data.invoice.isUsd) {
@@ -596,7 +604,7 @@ class InvoicePdfGenerator(private val context: Context) {
                 if (usdTotal != null) {
                     sb.append('\n').append("الإجمالي بالدولار: ").append(Currency.moneyUsd(usdTotal))
                     data.invoice.rateSellOld?.let { rate ->
-                        sb.append(" (بسعر صرف ").append(Numbers.money(rate)).append(" ل.س/$)")
+                        sb.append(" (بسعر صرف ").append(Currency.displayMoney(rate, displayUnit)).append("/$)")
                     }
                 }
             }
@@ -618,7 +626,8 @@ class InvoicePrintAdapter(
     private val remainingOverride: Double? = null,
     private val logo: Bitmap? = null,
     private val paidOverride: Double? = null,
-    private val returnsTotal: Double = 0.0
+    private val returnsTotal: Double = 0.0,
+    private val displayUnit: DisplayUnit = DisplayUnit.OLD
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -698,7 +707,8 @@ class InvoicePrintAdapter(
                     remainingOverride = remainingOverride,
                     logo = logo,
                     paidOverride = paidOverride,
-                    returnsTotal = returnsTotal
+                    returnsTotal = returnsTotal,
+                    displayUnit = displayUnit
                 )
                 canvas.restore()
                 doc.finishPage(page)

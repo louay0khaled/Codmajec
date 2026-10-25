@@ -13,10 +13,12 @@ import com.louay.storepos.data.local.PurchaseWithItems
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.SupplierBalanceRow
 import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.util.DataChangeBus
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /**
  * A brand-new product defined INLINE on a purchase line (v1.2-dev.5) — the
@@ -26,13 +28,18 @@ import kotlinx.coroutines.flow.Flow
  * product (and its inventory row) inside the purchase transaction, then
  * stocks it in from the same line. [sellPrice] is always SYP (the shop's
  * canonical scale); the line's unit cost is the purchase price.
+ * [sellUsdPrice] (DB v10) is the optional USD sell peg, exactly as typed
+ * in the product form — the created product follows the dollar on its
+ * sell side from birth instead of starting unpegged.
  */
 data class NewProductSpec(
     val name: String,
     val unit: String,
     val sellPrice: Double,
     val barcode: String? = null,
-    val categoryId: Long? = null
+    val categoryId: Long? = null,
+    /** USD sell peg for the created product (DB v10); null = not pegged. */
+    val sellUsdPrice: Double? = null
 )
 
 /** One purchase line at entry time (product snapshot + quantity + unit cost). */
@@ -46,6 +53,14 @@ data class PurchaseLine(
     /** Variant identity: lines stock into (productId, variantId) pools, exactly like sales. */
     val variantId: Long? = null,
     val variantName: String? = null,
+    /**
+     * The line's unit cost AS ENTERED IN USD (DB v10): null on SYP-entered
+     * lines; the USD conversion inside [createPurchase] stamps it onto the
+     * converted copy (whose [unitCost] is the SYP figure), so the peg the
+     * owner actually typed survives conversion and becomes the created
+     * product's / pool's buy peg.
+     */
+    val unitCostUsd: Double? = null,
     /** Non-null: this line CREATES the product inside the purchase transaction. */
     val newProduct: NewProductSpec? = null
 ) {
@@ -76,6 +91,7 @@ class PurchaseRepository(
     private val supplierDao = db.supplierDao()
     private val purchaseDao = db.purchaseDao()
     private val purchaseItemDao = db.purchaseItemDao()
+    private val supplierPaymentDao = db.supplierPaymentDao()
     private val inventoryDao = db.inventoryDao()
     private val productDao = db.productDao()
     private val variantDao = db.variantDao()
@@ -104,17 +120,20 @@ class PurchaseRepository(
     }
 
     /**
-     * Deletes a supplier ONLY when they have no purchase history and no
-     * outstanding balance (dev.7 audit) — the mirror of the customer guard:
-     * supplier balances are Σ remaining over their purchase invoices, so a
-     * supplier with invoices IS a balance, and deleting the row would erase
-     * a real payable from every aggregate.
+     * Deletes a supplier ONLY when they have no purchase history, no
+     * settlement history and no outstanding balance (dev.7 audit, extended
+     * DB v11) — the mirror of the customer guard: a supplier with invoices
+     * or settlements IS a balance, and deleting the row would erase a real
+     * payable (or a real advance) from every aggregate.
      */
     suspend fun deleteSupplier(supplier: SupplierEntity) {
         db.withTransaction {
             val purchases = purchaseDao.getBySupplier(supplier.id)
-            val balance = purchases.sumOf { it.remaining }
-            if (purchases.isNotEmpty() || kotlin.math.abs(balance) > 0.001) {
+            val payments = supplierPaymentDao.getBySupplier(supplier.id)
+            val balance = buildSupplierLedger(purchases, payments).rawBalance
+            if (purchases.isNotEmpty() || payments.isNotEmpty() ||
+                kotlin.math.abs(balance) > 0.001
+            ) {
                 throw IllegalStateException("لا يمكن حذف مورّد له فواتير أو رصيد")
             }
             supplierDao.delete(supplier)
@@ -129,9 +148,72 @@ class PurchaseRepository(
     fun observePurchasesBySupplier(supplierId: Long): Flow<List<PurchaseInvoiceEntity>> =
         purchaseDao.observeBySupplier(supplierId)
 
-    /** Every supplier's outstanding balance (SQL aggregate — what the shop owes). */
-    fun observeSupplierBalances(): Flow<List<SupplierBalanceRow>> =
-        purchaseDao.observeSupplierBalances()
+    // ---- Supplier settlements + shared ledger (DB v11) — the mirror of
+    // the SalesRepository customer-ledger section: every surface reads
+    // supplier balances from here, never from the stored remaining. ----
+
+    fun observeSupplierPayments(supplierId: Long): Flow<List<SupplierPaymentEntity>> =
+        supplierPaymentDao.observeBySupplier(supplierId)
+
+    /** Live ledger for one supplier, rebuilt from their purchases/settlements. */
+    fun observeSupplierLedger(supplierId: Long): Flow<SupplierLedger> = combine(
+        purchaseDao.observeBySupplier(supplierId),
+        supplierPaymentDao.observeBySupplier(supplierId)
+    ) { purchases, payments -> buildSupplierLedger(purchases, payments) }
+
+    /** One-shot ledger for one supplier (detail loads, exports). */
+    suspend fun loadSupplierLedger(supplierId: Long): SupplierLedger = buildSupplierLedger(
+        purchaseDao.getBySupplier(supplierId),
+        supplierPaymentDao.getBySupplier(supplierId)
+    )
+
+    /**
+     * Records a post-purchase settlement to a supplier — the exact mirror
+     * of [SalesRepository.recordPayment]: supplier-level money (never tied
+     * to one invoice; the ledger allocates it FIFO for display).
+     */
+    suspend fun recordSupplierPayment(supplierId: Long, amount: Double) {
+        require(amount > 0.0) { "المبلغ يجب أن يكون أكبر من صفر" }
+        val supplier = supplierDao.getById(supplierId)
+            ?: throw IllegalStateException("المورّد غير موجود")
+        supplierPaymentDao.insert(
+            SupplierPaymentEntity(
+                supplierId = supplier.id, amount = amount, note = "تسديد دفعة"
+            )
+        )
+        changed()
+    }
+
+    /**
+     * Every supplier's SIGNED ledger balance (name-ordered, like the old
+     * SQL aggregate it replaces): positive = the shop owes the supplier,
+     * negative = an advance the supplier owes the shop. Consumers split
+     * it into payables vs credits, exactly like customer balances.
+     */
+    fun observeSupplierBalances(): Flow<List<SupplierBalanceRow>> = combine(
+        supplierDao.observeAll(),
+        purchaseDao.observeAll(),
+        supplierPaymentDao.observeAll()
+    ) { suppliers, purchases, payments ->
+        val paymentsBySupplier = payments.groupBy { it.supplierId }
+        suppliers.map { supplier ->
+            val ledger = buildSupplierLedger(
+                purchases.filter { it.supplierId == supplier.id },
+                paymentsBySupplier[supplier.id].orEmpty()
+            )
+            SupplierBalanceRow(supplier.id, supplier.name, ledger.rawBalance)
+        }
+    }
+
+    /**
+     * Truthful display remaining for EVERY purchase invoice (see
+     * [computePurchaseRemainingMap]) — the mirror of
+     * SalesRepository.observeInvoiceRemaining for whole-register surfaces.
+     */
+    fun observePurchaseRemaining(): Flow<Map<Long, Double>> = combine(
+        purchaseDao.observeAll(),
+        supplierPaymentDao.observeAll()
+    ) { purchases, payments -> computePurchaseRemainingMap(purchases, payments) }
 
     fun observePurchasePeriodFigures(from: Long, to: Long): Flow<PurchasePeriodFigures> =
         purchaseDao.observePeriodFigures(from, to)
@@ -193,6 +275,9 @@ class PurchaseRepository(
                 require(spec.name.isNotBlank()) { "اسم المنتج الجديد مطلوب" }
                 require(spec.unit in Units.ALL) { "وحدة غير صالحة للمنتج الجديد: ${spec.name}" }
                 require(spec.sellPrice >= 0.0) { "سعر بيع غير صالح للمنتج الجديد: ${spec.name}" }
+                require(spec.sellUsdPrice == null || spec.sellUsdPrice >= 0.0) {
+                    "سعر بيع بالدولار غير صالح للمنتج الجديد: ${spec.name}"
+                }
                 require(line.variantId == null) { "المنتج الجديد لا يمكن أن يكون متغيرًا" }
             } else {
                 require(line.productId > 0) { "منتج غير معروف في فاتورة الشراء" }
@@ -208,7 +293,9 @@ class PurchaseRepository(
                 ?: throw IllegalArgumentException("شراء بالدولار يتطلب سعر صرف شراء ملتقطًا")
             require(buyRate > 0.0) { "شراء بالدولار يتطلب سعر صرف شراء ملتقطًا" }
             effectiveLines = lines.map { line ->
-                line.copy(unitCost = line.unitCost * buyRate)
+                // DB v10: the converted copy ALSO carries the pre-conversion
+                // USD cost — it is the buy peg this purchase sets.
+                line.copy(unitCost = line.unitCost * buyRate, unitCostUsd = line.unitCost)
             }
             totalCurrency = com.louay.storepos.util.Currency.roundUsd(
                 effectiveLines.sumOf { it.lineTotal } / buyRate
@@ -257,7 +344,12 @@ class PurchaseRepository(
                             purchasePrice = line.unitCost,
                             sellPrice = spec.sellPrice,
                             barcode = spec.barcode?.trim()?.ifBlank { null },
-                            categoryId = spec.categoryId
+                            categoryId = spec.categoryId,
+                            // DB v10: born pegged on BOTH sides — the sell
+                            // peg from the dialog, the buy peg from this
+                            // line's USD-entered cost (null when SYP).
+                            usdSellPrice = spec.sellUsdPrice,
+                            usdBuyPrice = line.unitCostUsd
                         )
                     )
                     inventoryDao.upsert(InventoryEntity(productId = newId, quantity = 0.0))
@@ -315,19 +407,26 @@ class PurchaseRepository(
 
             // (c)+(d) stock-in + last-cost price update, once per pool: two
             // lines on the same pool sum their quantities, and the LAST
-            // line's cost is the one that wins.
+            // line's cost is the one that wins. DB v10: a USD-entered
+            // winning line ALSO moves the pool's buy peg to its USD cost;
+            // an SYP-entered winner leaves any existing peg untouched.
             val qtyByKey = resolvedLines.groupBy { it.stockKey }
                 .mapValues { entry -> entry.value.sumOf { it.quantity } }
-            val costByKey = resolvedLines.groupBy { it.stockKey }
-                .mapValues { entry -> entry.value.last().unitCost }
+            val winByKey = resolvedLines.groupBy { it.stockKey }
+                .mapValues { entry -> entry.value.last() }
             for ((key, qty) in qtyByKey) {
-                val cost = costByKey.getValue(key)
+                val win = winByKey.getValue(key)
+                val cost = win.unitCost
                 val variantId = key.variantId
                 if (variantId != null) {
                     val variant = variantDao.getById(variantId)
                         ?: throw IllegalStateException("المتغير غير موجود")
                     variantDao.update(
-                        variant.copy(quantity = variant.quantity + qty, purchasePrice = cost)
+                        variant.copy(
+                            quantity = variant.quantity + qty,
+                            purchasePrice = cost,
+                            usdBuyPrice = win.unitCostUsd ?: variant.usdBuyPrice
+                        )
                     )
                 } else {
                     val product = productDao.getById(key.productId)
@@ -338,7 +437,12 @@ class PurchaseRepository(
                     } else {
                         inventoryDao.setQuantity(key.productId, current + qty)
                     }
-                    productDao.update(product.copy(purchasePrice = cost))
+                    productDao.update(
+                        product.copy(
+                            purchasePrice = cost,
+                            usdBuyPrice = win.unitCostUsd ?: product.usdBuyPrice
+                        )
+                    )
                 }
             }
             purchaseId

@@ -13,11 +13,14 @@ import com.louay.storepos.util.Currency
  * A stock POOL is one (product, variant?) pair: a product WITH variants is
  * stocked exclusively through its variant rows (its inventory row is not a
  * pool); a variant-less product's pool is its inventory row. Per pool:
- *   cost = qty × (variant.purchasePrice ?: product.purchasePrice)
+ *   cost = qty × Currency.effectivePurchasePrice(pool's resolved pair, BUY rate)
  *   sale = qty × Currency.effectiveSellPrice(pool's resolved pair, quote)
- * where the sale pair resolves exactly like the till's (a variant carrying
+ * where both pairs resolve exactly like the till's (a variant carrying
  * its own price or peg resolves from the variant's pair, else the product's
- * pair, at the CURRENT saved quote — see the Currency overload).
+ * pair, at the CURRENT saved quote — see the Currency overloads). Since
+ * DB v10 the cost side is peg-aware too: a buy-pegged pool's cost follows
+ * the dollar at the quote's BUY rate instead of freezing at the manual
+ * purchase price.
  *
  * Before this helper, the Inventory header valued variant pools at the
  * PRODUCT's prices while the Dashboard used variant-aware SQL for cost and
@@ -30,11 +33,12 @@ data class StockPool(
     val variant: ProductVariantEntity?,
     val quantity: Double
 ) {
-    /** Resolved unit cost of this pool (variant's own price wins). */
-    val unitCost: Double get() = variant?.purchasePrice ?: product.purchasePrice
+    /** Resolved unit cost of this pool at [buyOldRate] (variant's own pair wins; buy peg follows the dollar). */
+    fun unitCost(buyOldRate: Double?): Double =
+        Currency.effectivePurchasePrice(product, variant, buyOldRate)
 
-    /** This pool's value at cost. */
-    val costValue: Double get() = quantity * unitCost
+    /** This pool's value at cost at [buyOldRate]. */
+    fun costValue(buyOldRate: Double?): Double = quantity * unitCost(buyOldRate)
 
     /** Resolved unit sell price of this pool at [sellOldRate] (peg-aware). */
     fun unitSale(sellOldRate: Double?): Double =
@@ -65,16 +69,17 @@ fun stockPools(
 /** Total stock value under the shared model: (at cost, at sell prices at [sellOldRate]). */
 data class StockValuation(val costValue: Double, val saleValue: Double)
 
-/** Values the whole stock from the catalog rows at [sellOldRate] (null = manual prices). */
+/** Values the whole stock from the catalog rows at [sellOldRate] / [buyOldRate] (null = manual prices). */
 fun valueStock(
     products: List<ProductEntity>,
     variants: List<ProductVariantEntity>,
     inventoryRows: List<InventoryEntity>,
-    sellOldRate: Double?
+    sellOldRate: Double?,
+    buyOldRate: Double?
 ): StockValuation {
     val pools = stockPools(products, variants, inventoryRows)
     return StockValuation(
-        costValue = pools.sumOf { it.costValue },
+        costValue = pools.sumOf { it.costValue(buyOldRate) },
         saleValue = pools.sumOf { it.saleValue(sellOldRate) }
     )
 }

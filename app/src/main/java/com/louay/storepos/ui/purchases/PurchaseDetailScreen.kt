@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -33,8 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,13 +51,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.PurchaseWithItems
+import com.louay.storepos.data.repo.SupplierLedger
 import com.louay.storepos.data.session.ThermalPrinterSettings
+import com.louay.storepos.ui.customers.SupplierSettleDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.BalanceChip
 import com.louay.storepos.ui.components.MoneyText
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.PurchasePdfGenerator
 import com.louay.storepos.util.SoundEvent
@@ -122,8 +129,9 @@ private fun ReceiptDashedDivider() {
  * (Baloo serial + status chip, supplier, lines with unit costs, dashed
  * dividers, totals with a Baloo grand total, USD snapshot block on
  * USD-issued purchases), actions as a row of sand-circle icon buttons
- * (print / thermal / PDF / WhatsApp). A purchase's stored remaining is
- * its truth — no shared ledger on the buying side, nothing recomputes it.
+ * (print / thermal / PDF / WhatsApp / settle). DB v11: the remaining
+ * figures are the shared supplier ledger's truth (after the supplier's
+ * later settlements, FIFO) — the stored pair is the purchase-time record.
  */
 @Composable
 fun PurchaseDetailScreen(
@@ -137,11 +145,22 @@ fun PurchaseDetailScreen(
         .collectAsStateWithLifecycle(initialValue = null)
     val thermalSettings by container.settingsRepository.thermalPrinter
         .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val storeName = session?.storeName ?: ""
     val storePhone = session?.ownerPhone ?: ""
 
     val data by produceState<PurchaseWithItems?>(null, purchaseId) {
         value = container.purchaseRepository.purchaseWithItems(purchaseId)
+    }
+    // Supplier ledger (DB v11): reloaded after every settlement recorded
+    // from this screen (settleTick). Null for unregistered purchases
+    // («بدون مورّد») — their stored remaining stays the figure.
+    var settleTick by remember { mutableStateOf(0) }
+    var showSettleDialog by remember { mutableStateOf(false) }
+    val supplierId = data?.purchase?.supplierId
+    val ledger by produceState<SupplierLedger?>(null, supplierId, settleTick) {
+        value = supplierId?.let { container.purchaseRepository.loadSupplierLedger(it) }
     }
     // Owner logo for every output of this screen (PDF + thermal), like sales.
     val logoBitmap by produceState<android.graphics.Bitmap?>(null, session?.logoPath) {
@@ -149,12 +168,21 @@ fun PurchaseDetailScreen(
         value = if (path.isNullOrBlank()) null
         else withContext(Dispatchers.IO) { container.imageStore.loadLogoBitmap(path) }
     }
-    // Pre-generated share PDF, regenerated when the purchase or logo lands.
-    val pdfFile by produceState<File?>(null, data, logoBitmap) {
+    // Pre-generated share PDF, regenerated when the purchase, logo or
+    // ledger lands — it carries the truthful ledger remaining (DB v11),
+    // like the sales PDF carries its live remaining.
+    val pdfFile by produceState<File?>(null, data, logoBitmap, ledger, displayUnit) {
         val loaded = data
+        val liveRemaining = loaded?.let { current ->
+            ledger?.remainingFor(current.purchase.id) ?: current.purchase.remaining
+        }
         value = if (loaded == null) null else runCatching {
             withContext(Dispatchers.IO) {
-                container.purchasePdfGenerator.generate(loaded, storeName, storePhone, logoBitmap)
+                container.purchasePdfGenerator.generate(
+                    loaded, storeName, storePhone, logoBitmap,
+                    remainingOverride = liveRemaining,
+                    displayUnit = displayUnit
+                )
             }
         }.getOrNull()
     }
@@ -189,6 +217,10 @@ fun PurchaseDetailScreen(
         }
 
         val purchase = purchaseData.purchase
+        // DB v11: the displayed remaining is the supplier ledger's FIFO
+        // figure for this invoice (after later settlements) — the stored
+        // pair remains only the purchase-time record / unregistered case.
+        val displayRemaining = ledger?.remainingFor(purchase.id) ?: purchase.remaining
         Column(
             Modifier
                 .weight(1f)
@@ -214,8 +246,8 @@ fun PurchaseDetailScreen(
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        if (purchase.remaining > 0.0) {
-                            BalanceChip("المتبقي للمورّد: ${Numbers.money(purchase.remaining)} ل.س", debt = true)
+                        if (displayRemaining > 0.0) {
+                            BalanceChip("المتبقي للمورّد: ${Currency.displayMoney(displayRemaining, displayUnit)}", debt = true)
                         } else {
                             BalanceChip("مدفوعة", settled = true)
                         }
@@ -248,13 +280,13 @@ fun PurchaseDetailScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                Numbers.money(item.lineTotal) + " ل.س",
+                                Currency.displayMoney(item.lineTotal, displayUnit),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         Text(
-                            "سعر الشراء: ${Numbers.money(item.unitCost)} ل.س",
+                            "سعر الشراء: ${Currency.displayMoney(item.unitCost, displayUnit)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -268,6 +300,7 @@ fun PurchaseDetailScreen(
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
                         MoneyText(
                             value = purchase.paid,
+                            unit = displayUnit,
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -278,11 +311,46 @@ fun PurchaseDetailScreen(
                     ) {
                         Text("المتبقي للمورّد", style = MaterialTheme.typography.bodyMedium)
                         MoneyText(
-                            value = purchase.remaining,
+                            value = displayRemaining,
+                            unit = displayUnit,
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (purchase.remaining > 0) MaterialTheme.colorScheme.error
+                            color = if (displayRemaining > 0) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.tertiary
                         )
+                    }
+                    // Supplier-level position (DB v11): this invoice's
+                    // remaining lives inside the supplier's whole account —
+                    // his total outstanding (or the shop's advance credit)
+                    // is one tap of context away, never a second truth.
+                    val supplierLedger = ledger
+                    if (purchase.supplierId != null && supplierLedger != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("إجمالي المستحق للمورّد", style = MaterialTheme.typography.bodyMedium)
+                            MoneyText(
+                                value = supplierLedger.outstanding,
+                            unit = displayUnit,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                        if (supplierLedger.creditAmount > 0.0) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("رصيد لنا عند المورّد", style = MaterialTheme.typography.bodyMedium)
+                                MoneyText(
+                                    value = supplierLedger.creditAmount,
+                            unit = displayUnit,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
                     }
                     // Currency block, USD-issued purchases ONLY: the frozen
                     // USD total + paid equivalent + the BUY rate captured at
@@ -315,7 +383,7 @@ fun PurchaseDetailScreen(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("سعر الصرف عند الشراء (شراء)", style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    Numbers.money(buyRate) + " ل.س/$",
+                                    Currency.displayMoney(buyRate, displayUnit) + "/$",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -334,6 +402,7 @@ fun PurchaseDetailScreen(
                         )
                         MoneyText(
                             value = purchase.total,
+                            unit = displayUnit,
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -353,7 +422,9 @@ fun PurchaseDetailScreen(
                     onClick = {
                         container.soundManager.play(SoundEvent.PRINT)
                         container.purchasePdfGenerator.print(
-                            context, purchaseData, storeName, storePhone, logo = logoBitmap
+                            context, purchaseData, storeName, storePhone, logo = logoBitmap,
+                            remainingOverride = displayRemaining,
+                            displayUnit = displayUnit
                         )
                     }
                 )
@@ -366,7 +437,8 @@ fun PurchaseDetailScreen(
                         scope.launch {
                             ThermalPrinter.printPurchase(
                                 context, thermalSettings, purchaseData, storeName, storePhone,
-                                logo = logoBitmap
+                                logo = logoBitmap, remainingOverride = displayRemaining,
+                                displayUnit = displayUnit
                             ).onSuccess {
                                 Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
                             }.onFailure { e ->
@@ -384,7 +456,9 @@ fun PurchaseDetailScreen(
                             val file = pdfFile ?: runCatching {
                                 withContext(Dispatchers.IO) {
                                     container.purchasePdfGenerator.generate(
-                                        purchaseData, storeName, storePhone, logoBitmap
+                                        purchaseData, storeName, storePhone, logoBitmap,
+                                        remainingOverride = displayRemaining,
+                                        displayUnit = displayUnit
                                     )
                                 }
                             }.getOrNull()
@@ -397,7 +471,10 @@ fun PurchaseDetailScreen(
                         }
                     }
                 )
-                val waUri = PurchasePdfGenerator.whatsAppSummaryUri(purchaseData, storeName)
+                val waUri = PurchasePdfGenerator.whatsAppSummaryUri(
+                    purchaseData, storeName, remainingOverride = displayRemaining,
+                    displayUnit = displayUnit
+                )
                 V3ActionButton(
                     icon = Icons.Filled.Chat,
                     label = "واتساب",
@@ -414,8 +491,48 @@ fun PurchaseDetailScreen(
                         }
                     }
                 )
+                // Settlement (DB v11): supplier-level money, recorded
+                // against the whole account — only for registered
+                // suppliers with something outstanding.
+                if (purchase.supplierId != null && (ledger?.outstanding ?: 0.0) > 0.0) {
+                    V3ActionButton(
+                        icon = Icons.Filled.Payments,
+                        label = "تسديد",
+                        modifier = Modifier.weight(1f),
+                        onClick = { showSettleDialog = true }
+                    )
+                }
             }
             Spacer(Modifier.height(Spacing.md))
+        }
+    }
+
+    if (showSettleDialog) {
+        val settlePurchase = data?.purchase
+        val settleSupplierId = settlePurchase?.supplierId
+        val settleLedger = ledger
+        if (settlePurchase != null && settleSupplierId != null && settleLedger != null) {
+            SupplierSettleDialog(
+                supplierName = settlePurchase.supplierName,
+                outstanding = settleLedger.outstanding,
+                displayUnit = displayUnit,
+                onDismiss = { showSettleDialog = false },
+                onConfirm = { amount ->
+                    scope.launch {
+                        runCatching {
+                            container.purchaseRepository.recordSupplierPayment(settleSupplierId, amount)
+                        }.onSuccess {
+                            container.soundManager.play(SoundEvent.PAYMENT)
+                            settleTick++
+                        }.onFailure { e ->
+                            Toast.makeText(
+                                context, e.message ?: "تعذر تسجيل الدفعة", Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                    showSettleDialog = false
+                }
+            )
         }
     }
 }

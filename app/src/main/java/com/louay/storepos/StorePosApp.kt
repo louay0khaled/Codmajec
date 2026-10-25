@@ -47,7 +47,8 @@ class AppContainer(application: Application) {
 
     /** v1.2 (DB v6): suppliers + purchase invoices — the buying side. */
     val purchaseRepository: PurchaseRepository = PurchaseRepository(database, dataChangeBus)
-    val backupRepository: BackupRepository = BackupRepository(application, database)
+    val backupRepository: BackupRepository =
+        BackupRepository(application, database, sessionRepository, settingsRepository)
     val exportRepository: ExportRepository = ExportRepository(application, database)
 
     /** v1.11: Excel product import (pure planner + this Room/file glue). */

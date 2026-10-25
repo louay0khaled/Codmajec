@@ -101,6 +101,8 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,6 +137,13 @@ class InventoryViewModel(
      */
     val sellRate = MutableStateFlow<Double?>(null)
 
+    /**
+     * The current quote's BUY-old rate (DB v10 buy peg), fed by the screen
+     * beside [sellRate]: the header's cost value resolves buy-pegged pools
+     * through it, matching the Dashboard and the Excel summary exactly.
+     */
+    val buyRate = MutableStateFlow<Double?>(null)
+
     val unitFilter = MutableStateFlow<String?>(null)
     val categoryFilter = MutableStateFlow<Long?>(null)
     val lowStockOnly = MutableStateFlow(false)
@@ -155,7 +164,7 @@ class InventoryViewModel(
      * price at the VARIANT's prices and the header matches the Dashboard
      * and the Excel summary exactly.
      */
-    fun inventoryCostValue(): Double = stockPools.value.sumOf { it.costValue }
+    fun inventoryCostValue(): Double = stockPools.value.sumOf { it.costValue(buyRate.value) }
     fun inventorySaleValue(): Double = stockPools.value.sumOf { it.saleValue(sellRate.value) }
     fun lowStockCount(): Int = allProducts.value.count { it.quantity < 5.0 }
 
@@ -230,11 +239,17 @@ fun InventoryScreen(
     // cards below render exactly the pre-dev.3 single-price layout.
     val usdEnabled by container.settingsRepository.usdEnabled
         .collectAsStateWithLifecycle(initialValue = false)
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val lastRateQuote by container.settingsRepository.lastRateQuote
         .collectAsStateWithLifecycle(initialValue = null)
     val rateQuote = if (usdEnabled) lastRateQuote else null
-    // Feed the peg rate into the ViewModel (stats + value sort, dev.6).
-    LaunchedEffect(rateQuote) { viewModel.sellRate.value = rateQuote?.sellOld }
+    // Feed the peg rates into the ViewModel (stats + value sort, dev.6;
+    // the BUY rate joins it for the cost header in DB v10).
+    LaunchedEffect(rateQuote) {
+        viewModel.sellRate.value = rateQuote?.sellOld
+        viewModel.buyRate.value = rateQuote?.buyOld
+    }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
@@ -272,12 +287,12 @@ fun InventoryScreen(
                 )
                 InvStatTile(
                     label = "قيمة التكلفة",
-                    value = Numbers.money(viewModel.inventoryCostValue()),
+                    value = Currency.displayMoney(viewModel.inventoryCostValue(), displayUnit),
                     modifier = Modifier.weight(1f)
                 )
                 InvStatTile(
                     label = "قيمة البيع",
-                    value = Numbers.money(viewModel.inventorySaleValue()),
+                    value = Currency.displayMoney(viewModel.inventorySaleValue(), displayUnit),
                     valueColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
@@ -448,6 +463,7 @@ fun InventoryScreen(
                     ProductGridCard(
                         product,
                         rateQuote = rateQuote,
+                        displayUnit = displayUnit,
                         categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
@@ -466,6 +482,7 @@ fun InventoryScreen(
                     ProductListRow(
                         product,
                         rateQuote = rateQuote,
+                        displayUnit = displayUnit,
                         categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
@@ -536,6 +553,7 @@ fun InventoryScreen(
 private fun ProductGridCard(
     product: ProductWithStock,
     rateQuote: com.louay.storepos.util.RateQuote? = null,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
     categoryName: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -585,22 +603,26 @@ private fun ProductGridCard(
             val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
                 product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
             )
+            // DB v10: the buy figure resolves its peg at the BUY rate too.
+            val effectiveBuy = com.louay.storepos.util.Currency.effectivePurchasePrice(
+                product.purchasePrice, product.usdBuyPrice, rateQuote?.buyOld
+            )
             Text(
-                "بيع ${Numbers.money(effectiveSell)} ل.س",
+                "بيع ${Currency.displayMoney(effectiveSell, displayUnit)}",
                 style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp)
             )
             Text(
-                "شراء ${Numbers.money(product.purchasePrice)} ل.س",
+                "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val secondary = if (product.usdSellPrice != null && rateQuote != null) {
-                com.louay.storepos.util.Currency.pegSecondaryLine(
-                    effectiveSell, product.usdSellPrice!!
+                Currency.pegSecondaryLine(
+                    effectiveSell, product.usdSellPrice!!, displayUnit
                 )
             } else {
-                com.louay.storepos.util.Currency.secondaryLine(
-                    effectiveSell, rateQuote?.sellOld
+                Currency.secondaryLine(
+                    effectiveSell, displayUnit, rateQuote?.sellOld
                 )
             }
             secondary?.let {
@@ -619,6 +641,7 @@ private fun ProductGridCard(
 private fun ProductListRow(
     product: ProductWithStock,
     rateQuote: com.louay.storepos.util.RateQuote? = null,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
     categoryName: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -669,22 +692,26 @@ private fun ProductListRow(
                 val effectiveSell = com.louay.storepos.util.Currency.effectiveSellPrice(
                     product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
                 )
+                // DB v10: the buy figure resolves its peg at the BUY rate too.
+                val effectiveBuy = com.louay.storepos.util.Currency.effectivePurchasePrice(
+                    product.purchasePrice, product.usdBuyPrice, rateQuote?.buyOld
+                )
                 Text(
-                    Numbers.money(effectiveSell) + " ل.س",
+                    Currency.displayMoney(effectiveSell, displayUnit),
                     style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp)
                 )
                 Text(
-                    "شراء ${Numbers.money(product.purchasePrice)}",
+                    "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 val secondary = if (product.usdSellPrice != null && rateQuote != null) {
-                    com.louay.storepos.util.Currency.pegSecondaryLine(
-                        effectiveSell, product.usdSellPrice!!
+                    Currency.pegSecondaryLine(
+                        effectiveSell, product.usdSellPrice!!, displayUnit
                     )
                 } else {
-                    com.louay.storepos.util.Currency.secondaryLine(
-                        effectiveSell, rateQuote?.sellOld
+                    Currency.secondaryLine(
+                        effectiveSell, displayUnit, rateQuote?.sellOld
                     )
                 }
                 secondary?.let {

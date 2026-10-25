@@ -7,6 +7,7 @@ import android.graphics.Color
 import com.louay.storepos.data.local.InvoiceWithItems
 import com.louay.storepos.data.local.PurchaseWithItems
 import com.louay.storepos.data.session.ThermalPrinterSettings
+import com.louay.storepos.util.DisplayUnit
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -39,13 +40,15 @@ object ThermalPrinter {
         remainingOverride: Double? = null,
         logo: Bitmap? = null,
         paidOverride: Double? = null,
-        returnsTotal: Double = 0.0
+        returnsTotal: Double = 0.0,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             send(settings) { out ->
                 val bitmap = ThermalInvoiceRenderer.render(
                     data, storeName, storePhone, settings.widthDots, remainingOverride,
-                    logo = logo, paidOverride = paidOverride, returnsTotal = returnsTotal
+                    logo = logo, paidOverride = paidOverride, returnsTotal = returnsTotal,
+                    displayUnit = displayUnit
                 )
                 out.write(rasterBytes(bitmap))
                 bitmap.recycle()
@@ -66,13 +69,16 @@ object ThermalPrinter {
         data: PurchaseWithItems,
         storeName: String,
         storePhone: String,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        remainingOverride: Double? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             send(settings) { out ->
                 val bitmap = ThermalPurchaseRenderer.render(
                     data, storeName, storePhone, settings.widthDots,
-                    logo = logo
+                    logo = logo, remainingOverride = remainingOverride,
+                    displayUnit = displayUnit
                 )
                 out.write(rasterBytes(bitmap))
                 bitmap.recycle()

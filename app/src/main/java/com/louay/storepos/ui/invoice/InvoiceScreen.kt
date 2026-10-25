@@ -68,6 +68,8 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.InvoicePdfGenerator
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.ThermalPrinter
 import java.io.File
@@ -128,7 +130,10 @@ class InvoiceViewModel(
     }
 
     /** (Re)generates the invoice PDF with the current shop identity. Returns the file. */
-    suspend fun buildPdf(logo: android.graphics.Bitmap? = null): File? = withContext(Dispatchers.IO) {
+    suspend fun buildPdf(
+        logo: android.graphics.Bitmap? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
+    ): File? = withContext(Dispatchers.IO) {
         val invoice = data.value ?: return@withContext null
         // v1.8.1: the PDF carries the same truthful remaining as the screen
         // (the live ledger figure once computed; the print / thermal /
@@ -143,7 +148,8 @@ class InvoiceViewModel(
         val paidDisplay = invoice.invoice.total - returnsTotal - liveRemaining
         pdfGenerator.generate(
             invoice, storeName.value, storePhone.value, remaining.value, logo,
-            paidOverride = paidDisplay, returnsTotal = returnsTotal
+            paidOverride = paidDisplay, returnsTotal = returnsTotal,
+            displayUnit = displayUnit
         )
     }
 }
@@ -230,6 +236,8 @@ fun InvoiceScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<InvoiceWithItems?>(null) }
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val returns by viewModel.returns.collectAsStateWithLifecycle()
     val liveRemaining by viewModel.remaining.collectAsStateWithLifecycle()
     var pdfFile by remember { mutableStateOf<File?>(null) }
@@ -254,9 +262,9 @@ fun InvoiceScreen(
     // share PDF used to be built once with the sale-time snapshot and never
     // rebuilt when the ledger figure arrived a beat later, so Share printed
     // different numbers from Print/thermal/WhatsApp.
-    LaunchedEffect(data, logoBitmap, liveRemaining) {
+    LaunchedEffect(data, logoBitmap, liveRemaining, displayUnit) {
         if (data != null) {
-            pdfFile = runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
+            pdfFile = runCatching { viewModel.buildPdf(logoBitmap, displayUnit) }.getOrNull()
         }
     }
 
@@ -328,7 +336,7 @@ fun InvoiceScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         if (displayRemaining > 0.0) {
-                            BalanceChip("المتبقي: ${Numbers.money(displayRemaining)} ل.س", debt = true)
+                            BalanceChip("المتبقي: ${Currency.displayMoney(displayRemaining, displayUnit)}", debt = true)
                         } else {
                             BalanceChip("مدفوعة", settled = true)
                         }
@@ -361,7 +369,7 @@ fun InvoiceScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                Numbers.money(item.lineTotal) + " ل.س",
+                                Currency.displayMoney(item.lineTotal, displayUnit),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -377,6 +385,7 @@ fun InvoiceScreen(
                             Text("مرتجعات", style = MaterialTheme.typography.bodyMedium)
                             MoneyText(
                                 value = returnsTotalAll,
+                                unit = displayUnit,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -390,6 +399,7 @@ fun InvoiceScreen(
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
                         MoneyText(
                             value = displayPaid,
+                            unit = displayUnit,
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -401,6 +411,7 @@ fun InvoiceScreen(
                         Text("المتبقي", style = MaterialTheme.typography.bodyMedium)
                         MoneyText(
                             value = displayRemaining,
+                            unit = displayUnit,
                             style = MaterialTheme.typography.titleMedium,
                             color = if (displayRemaining > 0) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.tertiary
@@ -435,7 +446,7 @@ fun InvoiceScreen(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("سعر الصرف عند البيع (مبيع)", style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    Numbers.money(capturedRate) + " ل.س/$",
+                                    Currency.displayMoney(capturedRate, displayUnit) + "/$",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -454,6 +465,7 @@ fun InvoiceScreen(
                         )
                         MoneyText(
                             value = invoice.total,
+                            unit = displayUnit,
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -478,7 +490,7 @@ fun InvoiceScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    Numbers.money(ret.total) + " ل.س",
+                                    Currency.displayMoney(ret.total, displayUnit),
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error
@@ -486,7 +498,7 @@ fun InvoiceScreen(
                             }
                             parseReturnItems(ret.itemsJson).forEach { line ->
                                 Text(
-                                    "‏${line.name} × ${Numbers.qty(line.qty)} — ${Numbers.money(line.lineTotal)} ل.س",
+                                    "‏${line.name} × ${Numbers.qty(line.qty)} — ${Currency.displayMoney(line.lineTotal, displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -496,7 +508,7 @@ fun InvoiceScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("صافي المجموع بعد المرتجعات", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                             Text(
-                                Numbers.money(invoice.total - returnsTotal) + " ل.س",
+                                Currency.displayMoney(invoice.total - returnsTotal, displayUnit),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -509,7 +521,7 @@ fun InvoiceScreen(
                                 // invoice's returns — what was physically
                                 // handed back. The rest of the returns
                                 // extinguished debt or stayed as credit.
-                                Numbers.money(returns.sumOf { it.cashRefunded }) + " ل.س",
+                                Currency.displayMoney(returns.sumOf { it.cashRefunded }, displayUnit),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -539,7 +551,8 @@ fun InvoiceScreen(
                         container.pdfGenerator.print(
                             context, invoiceData, liveStoreName, liveStorePhone, liveRemaining,
                             logo = logoBitmap,
-                            paidOverride = displayPaid, returnsTotal = returnsTotalAll
+                            paidOverride = displayPaid, returnsTotal = returnsTotalAll,
+                            displayUnit = displayUnit
                         )
                     }
                 )
@@ -554,7 +567,8 @@ fun InvoiceScreen(
                             ThermalPrinter.printInvoice(
                                 context, settings, invoiceData, liveStoreName, liveStorePhone,
                                 liveRemaining, logo = logoBitmap,
-                                paidOverride = displayPaid, returnsTotal = returnsTotalAll
+                                paidOverride = displayPaid, returnsTotal = returnsTotalAll,
+                                displayUnit = displayUnit
                             ).onSuccess {
                                 Toast.makeText(context, "تم الإرسال إلى الطابعة الحرارية", Toast.LENGTH_SHORT).show()
                             }.onFailure { e ->
@@ -569,7 +583,7 @@ fun InvoiceScreen(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         scope.launch {
-                            val file = pdfFile ?: runCatching { viewModel.buildPdf(logoBitmap) }.getOrNull()
+                            val file = pdfFile ?: runCatching { viewModel.buildPdf(logoBitmap, displayUnit) }.getOrNull()
                             if (file != null) {
                                 val intent = container.pdfGenerator.shareIntent(file)
                                 context.startActivity(Intent.createChooser(intent, "مشاركة الفاتورة"))
@@ -581,7 +595,8 @@ fun InvoiceScreen(
                 )
                 val waUri = InvoicePdfGenerator.whatsAppSummaryUri(
                     invoiceData, liveStoreName, liveRemaining,
-                    paidOverride = displayPaid, returnsTotal = returnsTotalAll
+                    paidOverride = displayPaid, returnsTotal = returnsTotalAll,
+                    displayUnit = displayUnit
                 )
                 V3ActionButton(
                     icon = Icons.Filled.Chat,

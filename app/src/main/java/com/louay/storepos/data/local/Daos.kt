@@ -44,6 +44,7 @@ interface ProductDao {
     @Query(
         "SELECT p.id AS id, p.name AS name, p.unit AS unit, p.purchasePrice AS purchasePrice, " +
             "p.sellPrice AS sellPrice, p.usdSellPrice AS usdSellPrice, " +
+            "p.usdBuyPrice AS usdBuyPrice, " +
             "p.imagePath AS imagePath, p.createdAt AS createdAt, " +
             "p.barcode AS barcode, p.categoryId AS categoryId, " +
             "(SELECT COUNT(*) FROM product_variants v WHERE v.productId = p.id) AS variantCount, " +
@@ -365,10 +366,12 @@ interface PurchaseDao {
     suspend fun getAllOnce(): List<PurchaseInvoiceEntity>
 
     /**
-     * Every supplier's outstanding balance in ONE aggregate statement (DB v6),
-     * mirroring PaymentDao.observeCustomerBalances: balance = Σ remaining over
-     * the supplier's purchase invoices — money the SHOP owes, never the
-     * reverse. Suppliers with no purchases read as 0.
+     * Every supplier's purchase-time balance in ONE aggregate statement
+     * (DB v6): balance = Σ remaining over the supplier's purchase invoices.
+     * NOTE (DB v11): this is the PURCHASE-TIME figure only — post-purchase
+     * settlements live in `supplier_payments`, so live balances come from
+     * the shared supplier ledger (PurchaseRepository.observeSupplierBalances),
+     * not from this aggregate.
      */
     @Query(
         "SELECT s.id AS supplierId, s.name AS name, " +
@@ -442,6 +445,35 @@ interface PaymentDao {
             "AS balance FROM customers c ORDER BY c.name ASC"
     )
     fun observeCustomerBalances(): Flow<List<CustomerBalanceRow>>
+}
+
+/**
+ * Supplier settlements (DB v11) — the mirror of [PaymentDao] on the buying
+ * side: rows the SHOP paid a supplier after the purchase, feeding the
+ * shared supplier ledger (see data.repo.SupplierLedger).
+ */
+@Dao
+interface SupplierPaymentDao {
+    @Insert
+    suspend fun insert(payment: SupplierPaymentEntity): Long
+
+    @Insert
+    suspend fun insertAll(payments: List<SupplierPaymentEntity>): List<Long>
+
+    @Query("SELECT * FROM supplier_payments WHERE supplierId = :supplierId ORDER BY id DESC")
+    fun observeBySupplier(supplierId: Long): Flow<List<SupplierPaymentEntity>>
+
+    @Query("SELECT * FROM supplier_payments WHERE supplierId = :supplierId ORDER BY id ASC")
+    suspend fun getBySupplier(supplierId: Long): List<SupplierPaymentEntity>
+
+    @Query("SELECT * FROM supplier_payments ORDER BY id ASC")
+    fun observeAll(): Flow<List<SupplierPaymentEntity>>
+
+    @Query("SELECT * FROM supplier_payments ORDER BY id ASC")
+    suspend fun getAllOnce(): List<SupplierPaymentEntity>
+
+    @Query("SELECT COALESCE(SUM(amount), 0) FROM supplier_payments WHERE supplierId = :supplierId")
+    suspend fun sumBySupplier(supplierId: Long): Double
 }
 
 @Dao

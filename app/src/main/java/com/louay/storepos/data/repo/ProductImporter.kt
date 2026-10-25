@@ -18,7 +18,10 @@ data class ImportResult(
     val created: Int,
     val updated: Int,
     val skipped: Int,
-    val categoriesCreated: List<String>
+    val categoriesCreated: List<String>,
+    /** USD pegs written by this import (sell + buy, sets and clears apart). */
+    val pegsSet: Int = 0,
+    val pegsCleared: Int = 0
 )
 
 /**
@@ -69,12 +72,22 @@ class ProductImporter(
      * absent cells keep the stored values. Categories named in the sheet
      * are created on the fly. A category cell that is blank or «—» never
      * detaches an existing product's category.
+     *
+     * USD pegs are PRESENCE-based, unlike the prices above: a file with
+     * NO peg column leaves every peg untouched (legacy files behave
+     * exactly as before), while a file WITH the column applies it
+     * literally — a value sets the peg, a blank cell clears it — on
+     * create and on update. Product level only: variant rows in the
+     * sheet are name:qty summaries without prices, so variant pegs are
+     * never touched here.
      */
     suspend fun apply(preview: ImportPreview, replaceStock: Boolean): ImportResult =
         withContext(Dispatchers.IO) {
             var created = 0
             var updated = 0
             var vanished = 0
+            var pegsSet = 0
+            var pegsCleared = 0
             val categoriesCreated = ArrayList<String>()
             db.withTransaction {
                 val categoryIdByName = db.categoryDao().getAllOnce()
@@ -91,12 +104,26 @@ class ProductImporter(
                         ImportAction.SKIP -> Unit
                         ImportAction.CREATE -> {
                             val name = parsed.name ?: continue
+                            if (parsed.hasUsdSellColumn) {
+                                if (parsed.usdSellPrice != null) pegsSet++ else pegsCleared++
+                            }
+                            if (parsed.hasUsdBuyColumn) {
+                                if (parsed.usdBuyPrice != null) pegsSet++ else pegsCleared++
+                            }
                             val productId = db.productDao().insert(
                                 ProductEntity(
                                     name = name,
                                     unit = parsed.unit ?: Units.PIECE,
                                     purchasePrice = parsed.purchasePrice ?: 0.0,
                                     sellPrice = parsed.sellPrice ?: 0.0,
+                                    // Peg columns present → applied literally
+                                    // (blank = unpegged); absent → unpegged.
+                                    usdSellPrice = if (parsed.hasUsdSellColumn) {
+                                        parsed.usdSellPrice
+                                    } else null,
+                                    usdBuyPrice = if (parsed.hasUsdBuyColumn) {
+                                        parsed.usdBuyPrice
+                                    } else null,
                                     barcode = parsed.barcode,
                                     categoryId = categoryId(
                                         parsed.category, categoryIdByName, categoriesCreated
@@ -115,12 +142,26 @@ class ProductImporter(
                                 vanished++
                                 continue
                             }
+                            if (parsed.hasUsdSellColumn) {
+                                if (parsed.usdSellPrice != null) pegsSet++ else pegsCleared++
+                            }
+                            if (parsed.hasUsdBuyColumn) {
+                                if (parsed.usdBuyPrice != null) pegsSet++ else pegsCleared++
+                            }
                             db.productDao().update(
                                 existing.copy(
                                     name = parsed.name ?: existing.name,
                                     unit = parsed.unit ?: existing.unit,
                                     purchasePrice = parsed.purchasePrice ?: existing.purchasePrice,
                                     sellPrice = parsed.sellPrice ?: existing.sellPrice,
+                                    // Peg columns present → applied literally
+                                    // (blank CLEARS the peg); absent → stored peg kept.
+                                    usdSellPrice = if (parsed.hasUsdSellColumn) {
+                                        parsed.usdSellPrice
+                                    } else existing.usdSellPrice,
+                                    usdBuyPrice = if (parsed.hasUsdBuyColumn) {
+                                        parsed.usdBuyPrice
+                                    } else existing.usdBuyPrice,
                                     barcode = parsed.barcode ?: existing.barcode,
                                     categoryId = categoryId(
                                         parsed.category, categoryIdByName, categoriesCreated
@@ -144,7 +185,9 @@ class ProductImporter(
                 created = created,
                 updated = updated,
                 skipped = preview.skipCount + vanished,
-                categoriesCreated = categoriesCreated
+                categoriesCreated = categoriesCreated,
+                pegsSet = pegsSet,
+                pegsCleared = pegsCleared
             )
         }
 

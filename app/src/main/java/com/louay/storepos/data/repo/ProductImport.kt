@@ -1,5 +1,8 @@
 package com.louay.storepos.data.repo
 
+import com.louay.storepos.data.local.Units
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.XlsxReader
 import java.math.BigDecimal
 
@@ -16,6 +19,16 @@ import java.math.BigDecimal
  * template, absent from the stock export) enables barcode matching. If NO
  * sheet carries a recognizable product header row, parsing aborts with an
  * honest error — never a positional guess.
+ *
+ * PRICE-UNIT RULE (v1.3, display currency): since the exporter suffixes
+ * every SYP money header with the shop's display unit, header matching
+ * tolerates a trailing «(ل.س جديدة)» / «(ل.س)» suffix on ANY column. When
+ * a price header («سعر الشراء» / «سعر البيع») declares «ل.س جديدة», the
+ * file's prices are NEW lira and are converted back to canonical OLD at
+ * parse time via [Currency.fromDisplay] — parsed rows therefore ALWAYS
+ * carry canonical OLD prices, exactly like legacy files whose headers
+ * carry no unit at all. Quantities are unitless and never converted;
+ * the USD peg columns are dollars and never converted.
  */
 
 // Canonical import headers (the template writes exactly these; the stock
@@ -27,6 +40,8 @@ object ImportHeaders {
     const val QUANTITY = "الكمية"
     const val PURCHASE_PRICE = "سعر الشراء"
     const val SELL_PRICE = "سعر البيع"
+    const val SELL_PRICE_USD = "سعر البيع بالدولار"
+    const val PURCHASE_PRICE_USD = "سعر الشراء بالدولار"
     const val BARCODE = "الباركود"
     const val VARIANTS = "المتغيرات (الاسم: الكمية)"
     const val STOCK_VALUE = "قيمة المخزون (بسعر الشراء)"
@@ -36,7 +51,8 @@ object ImportHeaders {
 
 /** Field ids a header can map to; UNKNOWN columns are ignored on purpose. */
 private enum class ImportField {
-    NAME, CATEGORY, UNIT, QUANTITY, PURCHASE_PRICE, SELL_PRICE, BARCODE, VARIANTS, IGNORED
+    NAME, CATEGORY, UNIT, QUANTITY, PURCHASE_PRICE, SELL_PRICE,
+    SELL_PRICE_USD, PURCHASE_PRICE_USD, BARCODE, VARIANTS, IGNORED
 }
 
 private val HEADER_ALIASES: Map<ImportField, Set<String>> = mapOf(
@@ -51,6 +67,13 @@ private val HEADER_ALIASES: Map<ImportField, Set<String>> = mapOf(
     ),
     ImportField.SELL_PRICE to setOf(
         "سعر البيع", "sell price", "sale price", "selling price", "price"
+    ),
+    ImportField.SELL_PRICE_USD to setOf(
+        "سعر البيع بالدولار", "sell price usd", "usd sell price", "sell usd", "sell price (usd)"
+    ),
+    ImportField.PURCHASE_PRICE_USD to setOf(
+        "سعر الشراء بالدولار", "purchase price usd", "usd purchase price", "buy price usd",
+        "buy usd", "purchase price (usd)"
     ),
     ImportField.BARCODE to setOf("الباركود", "باركود", "barcode", "ean", "upc"),
     ImportField.VARIANTS to setOf("المتغيرات (الاسم: الكمية)", "المتغيرات", "variants"),
@@ -71,6 +94,29 @@ private fun fieldOf(header: String): ImportField? {
     return null
 }
 
+private const val UNIT_SUFFIX_NEW = "(ل.س جديدة)"
+private const val UNIT_SUFFIX_OLD = "(ل.س)"
+
+/**
+ * Matches one header cell, tolerating the exporter's trailing display-unit
+ * suffix (v1.3): returns the field plus whether the cell DECLARED new-lira
+ * denomination («(ل.س جديدة)»). A «(ل.س)» suffix — or none — declares OLD.
+ */
+private fun fieldOfWithUnit(header: String): Pair<ImportField?, Boolean> {
+    val normalized = normalizeHeader(header)
+    var declaredNew = false
+    val base = when {
+        normalized.endsWith(UNIT_SUFFIX_NEW) -> {
+            declaredNew = true
+            normalized.removeSuffix(UNIT_SUFFIX_NEW).trim()
+        }
+        normalized.endsWith(UNIT_SUFFIX_OLD) ->
+            normalized.removeSuffix(UNIT_SUFFIX_OLD).trim()
+        else -> normalized
+    }
+    return fieldOf(base) to declaredNew
+}
+
 /**
  * One raw row of the products sheet after cell interpretation.
  * Null field = the column is absent or the cell is blank ("not provided").
@@ -86,6 +132,18 @@ data class ParsedProductRow(
     val quantity: Double?,
     val purchasePrice: Double?,
     val sellPrice: Double?,
+    /**
+     * USD peg columns (the stock export writes both since DB v8/v10).
+     * Peg handling is PRESENCE-based: [hasUsdSellColumn] false means the
+     * file predates peg export — pegs stay untouched. When the column IS
+     * present, a non-blank cell sets the peg and a blank cell CLEARS it
+     * ([usdSellPrice] null), on create and on update alike. Same for the
+     * buy pair ([hasUsdBuyColumn] / [usdBuyPrice]).
+     */
+    val hasUsdSellColumn: Boolean = false,
+    val usdSellPrice: Double? = null,
+    val hasUsdBuyColumn: Boolean = false,
+    val usdBuyPrice: Double? = null,
     val barcode: String?,
     /** The sheet claims this product has variants (summary text present). */
     val hasVariants: Boolean,
@@ -122,9 +180,20 @@ private fun parseSheetIfProducts(sheet: XlsxReader.SheetData): ProductSheetParse
         val headerRow = sheet.rows[headerIndex]
         if (headerRow.all { it.isBlank() }) continue
         val columns = HashMap<ImportField, Int>()
+        // v1.3: the file's price denomination, declared by a unit suffix
+        // on either price header (the exporter writes both with the same
+        // unit; a declaration on one is enough).
+        var pricesDeclaredNew = false
         headerRow.forEachIndexed { index, cell ->
-            val field = fieldOf(cell)
-            if (field != null && field !in columns) columns[field] = index
+            val (field, declaredNew) = fieldOfWithUnit(cell)
+            if (field != null && field !in columns) {
+                columns[field] = index
+                if (declaredNew &&
+                    (field == ImportField.PURCHASE_PRICE || field == ImportField.SELL_PRICE)
+                ) {
+                    pricesDeclaredNew = true
+                }
+            }
         }
         val hasName = ImportField.NAME in columns
         val hasData = ImportField.SELL_PRICE in columns || ImportField.PURCHASE_PRICE in columns ||
@@ -154,8 +223,19 @@ private fun parseSheetIfProducts(sheet: XlsxReader.SheetData): ProductSheetParse
             }
 
             val quantity = numberOf(ImportField.QUANTITY, "الكمية")
+            // v1.3 unit rule: a file declaring «ل.س جديدة» prices converts
+            // them back to canonical OLD here, at parse time — everything
+            // downstream (planner, preview, apply) only ever sees OLD.
             val purchasePrice = numberOf(ImportField.PURCHASE_PRICE, "سعر الشراء")
+                ?.let { if (pricesDeclaredNew) Currency.fromDisplay(it, DisplayUnit.NEW) else it }
             val sellPrice = numberOf(ImportField.SELL_PRICE, "سعر البيع")
+                ?.let { if (pricesDeclaredNew) Currency.fromDisplay(it, DisplayUnit.NEW) else it }
+            // USD pegs: parsed like any number (an unparseable non-blank
+            // cell is a row problem); the COLUMN's presence is recorded
+            // separately so the planner/apply can tell "no peg column in
+            // this file" apart from "blank cell = clear the peg".
+            val usdSellPrice = numberOf(ImportField.SELL_PRICE_USD, "سعر البيع بالدولار")
+            val usdBuyPrice = numberOf(ImportField.PURCHASE_PRICE_USD, "سعر الشراء بالدولار")
             val barcode = cellOf(row, ImportField.BARCODE)?.let { normalizeImportBarcode(it) }
             val variantsCell = cellOf(row, ImportField.VARIANTS)
 
@@ -167,6 +247,10 @@ private fun parseSheetIfProducts(sheet: XlsxReader.SheetData): ProductSheetParse
                 quantity = quantity,
                 purchasePrice = purchasePrice,
                 sellPrice = sellPrice,
+                hasUsdSellColumn = ImportField.SELL_PRICE_USD in columns,
+                usdSellPrice = usdSellPrice,
+                hasUsdBuyColumn = ImportField.PURCHASE_PRICE_USD in columns,
+                usdBuyPrice = usdBuyPrice,
                 barcode = barcode,
                 hasVariants = variantsCell != null && variantsCell != "—" && variantsCell != "-",
                 error = problems.takeIf { it.isNotEmpty() }?.joinToString("؛ ")
@@ -281,8 +365,9 @@ object ProductImportPlanner {
 
     /**
      * Decides every row's fate BEFORE anything is written:
-     * - rows with a parse error, variant summaries, variant-owned barcodes,
-     *   duplicate names/barcodes (in the catalog or inside the file) are
+     * - rows with a parse error, a negative quantity/price or an unknown
+     *   unit, variant summaries, variant-owned barcodes, duplicate
+     *   names/barcodes (in the catalog or inside the file) are
      *   SKIPPED with the reason — never silently dropped, never guessed;
      * - matching is by barcode first (exact), then by exact name ONLY when
      *   that name is unique in the catalog;
@@ -307,10 +392,46 @@ object ProductImportPlanner {
         val claimedNewNames = HashSet<String>()
         val claimedNewBarcodes = HashSet<String>()
 
+        // USD peg advisory for applicable rows: the preview surfaces that
+        // a row sets (or clears) a peg before anything is applied.
+        fun pegNote(row: ParsedProductRow): String {
+            val parts = ArrayList<String>()
+            if (row.hasUsdSellColumn) {
+                parts += if (row.usdSellPrice != null) {
+                    "يُعيَّن ربط البيع بالدولار"
+                } else {
+                    "يُلغى ربط البيع بالدولار"
+                }
+            }
+            if (row.hasUsdBuyColumn) {
+                parts += if (row.usdBuyPrice != null) {
+                    "يُعيَّن ربط الشراء بالدولار"
+                } else {
+                    "يُلغى ربط الشراء بالدولار"
+                }
+            }
+            return parts.joinToString("؛ ")
+        }
+
+        fun withPegNote(base: String, row: ParsedProductRow): String =
+            listOf(base, pegNote(row)).filter { it.isNotEmpty() }.joinToString("؛ ")
+
         val planned = rows.map { row ->
             fun skip(reason: String) = ImportPreviewRow(row, ImportAction.SKIP, reason, null)
             when {
                 row.error != null -> skip(row.error)
+                // Range/shape parity with the rest of the app (the parser
+                // stays liberal about FORMAT — parentheses, Arabic digits —
+                // but a negative amount or a unit outside Units.ALL can
+                // never be applied).
+                row.quantity != null && row.quantity < 0.0 -> skip("كمية سالبة غير صالحة")
+                row.purchasePrice != null && row.purchasePrice < 0.0 ->
+                    skip("سعر شراء سالب غير صالح")
+                row.sellPrice != null && row.sellPrice < 0.0 -> skip("سعر بيع سالب غير صالح")
+                row.unit != null && row.unit !in Units.ALL -> skip(
+                    "وحدة غير معروفة: «${row.unit}» — الوحدات المتاحة: " +
+                        Units.ALL.joinToString("، ")
+                )
                 row.hasVariants -> skip(
                     "يحتوي على متغيرات لا يمكن استيرادها تلقائيًا — أضف المنتج ومتغيراته يدويًا"
                 )
@@ -331,9 +452,12 @@ object ProductImportPlanner {
                             ImportPreviewRow(
                                 parsed = row,
                                 action = ImportAction.UPDATE,
-                                note = if (match.hasVariants) {
-                                    "منتج له متغيرات: تُحدَّث بياناته وأسعاره فقط — كميات المتغيرات لا تُمسّ"
-                                } else "",
+                                note = withPegNote(
+                                    if (match.hasVariants) {
+                                        "منتج له متغيرات: تُحدَّث بياناته وأسعاره فقط — كميات المتغيرات لا تُمسّ"
+                                    } else "",
+                                    row
+                                ),
                                 matchedProductId = match.id
                             )
                         }
@@ -344,7 +468,7 @@ object ProductImportPlanner {
                         else -> {
                             if (row.name != null) claimedNewNames += row.name
                             if (row.barcode != null) claimedNewBarcodes += row.barcode
-                            ImportPreviewRow(row, ImportAction.CREATE, "", null)
+                            ImportPreviewRow(row, ImportAction.CREATE, pegNote(row), null)
                         }
                     }
                 }

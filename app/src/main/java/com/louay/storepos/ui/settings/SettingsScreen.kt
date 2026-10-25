@@ -100,6 +100,7 @@ import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.util.BiometricAuth
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
@@ -285,6 +286,9 @@ fun SettingsScreen(container: AppContainer) {
     // v1.2-dev.3 — dual-currency master switch (default OFF).
     val usdEnabled by container.settingsRepository.usdEnabled
         .collectAsStateWithLifecycle(initialValue = false)
+    // v1.3 — display denomination («عملة العرض»), default NEW lira.
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val lastRateSource by container.settingsRepository.lastRateSource
         .collectAsStateWithLifecycle(initialValue = "")
     var rateFetchState by remember { mutableStateOf<RateFetchUiState>(RateFetchUiState.Idle) }
@@ -1045,6 +1049,44 @@ fun SettingsScreen(container: AppContainer) {
                         scope.launch { container.settingsRepository.setUsdEnabled(enabled) }
                     }
                 )
+                // عملة العرض (v1.3): وحدة الليرة الواحدة لكل الشاشات
+                // والحقول والملفات — الافتراضي هي الجديدة، والتغيير فوري
+                // بلا إعادة تشغيل (نفس نمط صفوف اختيار «وضع العرض»).
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    V3BlockTitle("عملة العرض")
+                    DisplayUnit.entries.forEach { unit ->
+                        val label = when (unit) {
+                            DisplayUnit.NEW -> "الليرة الجديدة"
+                            DisplayUnit.OLD -> "الليرة القديمة"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    scope.launch {
+                                        container.settingsRepository.setDisplayUnit(unit)
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = displayUnit == unit,
+                                onClick = {
+                                    scope.launch {
+                                        container.settingsRepository.setDisplayUnit(unit)
+                                    }
+                                }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
                 // التحديث التلقائي (v1.2-dev.2): عامل خلفي كل 30 دقيقة
                 // + تحديث عند فتح التطبيق إذا كان السعر أقدم من ذلك.
                 V3SettingsSwitchRow(

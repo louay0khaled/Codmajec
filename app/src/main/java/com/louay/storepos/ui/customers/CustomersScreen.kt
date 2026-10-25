@@ -21,11 +21,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
@@ -60,13 +63,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.local.PurchaseInvoiceEntity
 import com.louay.storepos.data.local.SupplierBalanceRow
 import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.data.repo.SupplierLedger
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.MoneyText
@@ -77,9 +83,12 @@ import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.CrashTrap
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -124,9 +133,29 @@ class CustomersViewModel(
     val suppliers: StateFlow<List<SupplierEntity>> = purchaseRepository.observeSuppliers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * Per-supplier SIGNED balances from the shared supplier ledger
+     * (DB v11) — the same rows behind the segment summary. Positive =
+     * the shop owes the supplier; negative = an advance in the shop's
+     * favour, exactly like [customerBalances].
+     */
     val supplierBalances: StateFlow<List<SupplierBalanceRow>> =
         purchaseRepository.observeSupplierBalances()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // ---- Supplier account streams + settlement (DB v11) ----
+    fun supplierLedger(supplierId: Long): Flow<SupplierLedger> =
+        purchaseRepository.observeSupplierLedger(supplierId)
+
+    fun supplierPayments(supplierId: Long): Flow<List<SupplierPaymentEntity>> =
+        purchaseRepository.observeSupplierPayments(supplierId)
+
+    fun supplierPurchases(supplierId: Long): Flow<List<PurchaseInvoiceEntity>> =
+        purchaseRepository.observePurchasesBySupplier(supplierId)
+
+    fun recordSupplierPayment(supplierId: Long, amount: Double) {
+        viewModelScope.launch { purchaseRepository.recordSupplierPayment(supplierId, amount) }
+    }
 
     fun save(customer: CustomerEntity) {
         viewModelScope.launch {
@@ -289,6 +318,8 @@ fun CustomersScreen(
             )
         }
     })
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val customersOutstanding by viewModel.customersOutstanding.collectAsStateWithLifecycle()
     val customerBalances by viewModel.customerBalances.collectAsStateWithLifecycle()
@@ -297,7 +328,11 @@ fun CustomersScreen(
     val balanceBySupplier = remember(supplierBalances) {
         supplierBalances.associate { it.supplierId to it.balance }
     }
-    val suppliersOwed = remember(supplierBalances) { supplierBalances.sumOf { it.balance } }
+    // Σ of the POSITIVE side only: one supplier's advance never offsets
+    // another's payable (the customer segment's rule, mirrored).
+    val suppliersOwed = remember(supplierBalances) {
+        supplierBalances.sumOf { maxOf(0.0, it.balance) }
+    }
 
     var tab by remember { mutableStateOf(PeopleTab.CUSTOMERS) }
     var query by remember { mutableStateOf("") }
@@ -305,6 +340,10 @@ fun CustomersScreen(
     var showDialog by remember { mutableStateOf(false) }
     var editingSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
     var showSupplierDialog by remember { mutableStateOf(false) }
+    // Supplier account + settlement (DB v11): the account dialog is the
+    // suppliers' equivalent of the customer detail screen.
+    var accountSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
+    var settleSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
     var exporting by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -396,6 +435,7 @@ fun CustomersScreen(
                     Spacer(Modifier.height(4.dp))
                     MoneyText(
                         value = if (tab == PeopleTab.CUSTOMERS) customersOutstanding else suppliersOwed,
+                        unit = displayUnit,
                         style = MaterialTheme.typography.headlineSmall
                     )
                 }
@@ -465,6 +505,7 @@ fun CustomersScreen(
                                                     )
                                                     MoneyText(
                                                         value = balance,
+                        unit = displayUnit,
                                                         style = MaterialTheme.typography.titleMedium,
                                                         color = MaterialTheme.colorScheme.error
                                                     )
@@ -477,6 +518,7 @@ fun CustomersScreen(
                                                     )
                                                     MoneyText(
                                                         value = -balance,
+                        unit = displayUnit,
                                                         style = MaterialTheme.typography.titleMedium,
                                                         color = MaterialTheme.colorScheme.tertiary
                                                     )
@@ -529,7 +571,9 @@ fun CustomersScreen(
                                     SupplierRow(
                                         supplier = supplier,
                                         balance = balanceBySupplier[supplier.id] ?: 0.0,
-                                        onEdit = { editingSupplier = supplier; showSupplierDialog = true }
+                                        displayUnit = displayUnit,
+                                        onEdit = { editingSupplier = supplier; showSupplierDialog = true },
+                                        onOpen = { accountSupplier = supplier }
                                     )
                                 }
                             }
@@ -605,11 +649,41 @@ fun CustomersScreen(
             }
         )
     }
+
+    accountSupplier?.let { supplier ->
+        SupplierAccountDialog(
+            viewModel = viewModel,
+            supplier = supplier,
+            displayUnit = displayUnit,
+            onDismiss = { accountSupplier = null },
+            onSettle = { settleSupplier = supplier }
+        )
+    }
+
+    settleSupplier?.let { supplier ->
+        SupplierSettleDialog(
+            supplierName = supplier.name,
+            outstanding = maxOf(0.0, balanceBySupplier[supplier.id] ?: 0.0),
+            displayUnit = displayUnit,
+            onDismiss = { settleSupplier = null },
+            onConfirm = { amount ->
+                viewModel.recordSupplierPayment(supplier.id, amount)
+                container.soundManager.play(SoundEvent.PAYMENT)
+                settleSupplier = null
+            }
+        )
+    }
 }
 
 @Composable
-private fun SupplierRow(supplier: SupplierEntity, balance: Double, onEdit: () -> Unit) {
-    WarmCard {
+private fun SupplierRow(
+    supplier: SupplierEntity,
+    balance: Double,
+    displayUnit: DisplayUnit,
+    onEdit: () -> Unit,
+    onOpen: () -> Unit
+) {
+    WarmCard(onClick = onOpen) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -633,8 +707,8 @@ private fun SupplierRow(supplier: SupplierEntity, balance: Double, onEdit: () ->
                     V3PhoneLine(supplier.phone)
                 }
             }
-            if (balance > 0.0) {
-                Column(horizontalAlignment = Alignment.End) {
+            when {
+                balance > 0.0 -> Column(horizontalAlignment = Alignment.End) {
                     Text(
                         "مستحق له",
                         style = MaterialTheme.typography.labelSmall,
@@ -642,12 +716,28 @@ private fun SupplierRow(supplier: SupplierEntity, balance: Double, onEdit: () ->
                     )
                     MoneyText(
                         value = balance,
+                        unit = displayUnit,
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-            } else {
-                Text(
+                // Overpaid supplier (DB v11): the signed ledger balance is
+                // shown truthfully as an advance in the shop's favour —
+                // the mirror of the customer row's «له» credit branch.
+                balance < 0.0 -> Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "لنا عنده",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    MoneyText(
+                        value = -balance,
+                        unit = displayUnit,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+                else -> Text(
                     "لا مستحقات",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
@@ -658,6 +748,211 @@ private fun SupplierRow(supplier: SupplierEntity, balance: Double, onEdit: () ->
                 Icon(Icons.Filled.Edit, contentDescription = "تعديل")
             }
         }
+    }
+}
+
+/**
+ * «تسديد دفعة» for a supplier (DB v11) — the field-for-field twin of the
+ * customer settlement dialog in CustomerDetailScreen: SYP amount only
+ * (the customer dialog has no currency switching, so neither does this),
+ * validated against the supplier's live outstanding. Shared by the
+ * suppliers segment and the purchase detail screen — a settlement is
+ * supplier-level money in both places, like the customer's.
+ */
+@Composable
+fun SupplierSettleDialog(
+    supplierName: String,
+    outstanding: Double,
+    displayUnit: DisplayUnit,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var payError by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.MoneyOff, contentDescription = null) },
+        title = { Text("تسديد دفعة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("المورّد: $supplierName")
+                Text("المستحق الحالي: ${Currency.displayMoney(outstanding, displayUnit)}")
+                PremiumTextField(
+                    value = amountText,
+                    onValueChange = { amountText = Numbers.sanitizeDecimal(it); payError = null },
+                    label = "مبلغ الدفعة (${Currency.displayUnitLabel(displayUnit)})",
+                    keyboardType = KeyboardType.Decimal
+                )
+                payError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                // v1.3: the field is denominated in the display unit —
+                // convert back to canonical OLD before validating/storing.
+                val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+                when {
+                    amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                    amount > outstanding + 0.001 -> payError = "المبلغ أكبر من المستحق الحالي"
+                    else -> onConfirm(amount)
+                }
+            }) { Text("تسجيل الدفعة") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+/**
+ * Supplier account dialog (DB v11) — the suppliers' equivalent of the
+ * customer detail screen, in dialog form (suppliers have no detail
+ * screen): ledger summary, purchase history with truthful per-invoice
+ * remaining, and the settlements history. All figures come from the
+ * shared [SupplierLedger], never from stored per-invoice remaining.
+ */
+@Composable
+private fun SupplierAccountDialog(
+    viewModel: CustomersViewModel,
+    supplier: SupplierEntity,
+    displayUnit: DisplayUnit,
+    onDismiss: () -> Unit,
+    onSettle: () -> Unit
+) {
+    val ledger by remember(supplier.id) { viewModel.supplierLedger(supplier.id) }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val payments by remember(supplier.id) { viewModel.supplierPayments(supplier.id) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val purchases by remember(supplier.id) { viewModel.supplierPurchases(supplier.id) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        title = { Text(supplier.name) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val current = ledger
+                if (current != null) {
+                    AccountFigureRow("إجمالي المشتريات", Currency.displayMoney(current.totalPurchases, displayUnit))
+                    AccountFigureRow("المدفوع عند الشراء", Currency.displayMoney(current.paidAtPurchase, displayUnit))
+                    AccountFigureRow("تسديدات لاحقة", Currency.displayMoney(current.settlements, displayUnit))
+                    if (current.creditAmount > 0.0) {
+                        AccountFigureRow(
+                            "رصيد لنا عند المورّد",
+                            Currency.displayMoney(current.creditAmount, displayUnit)
+                        )
+                    } else {
+                        AccountFigureRow(
+                            "المستحق الحالي",
+                            Currency.displayMoney(current.outstanding, displayUnit)
+                        )
+                    }
+                }
+                if (purchases.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "فواتير الشراء",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    purchases.forEach { purchase ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(purchase.serial, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    Numbers.formatDate(purchase.createdAt),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    Currency.displayMoney(purchase.total, displayUnit),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "المتبقي ${Currency.displayMoney(current?.remainingFor(purchase.id) ?: 0.0, displayUnit)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+                if (payments.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "سجل الدفعات",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    payments.forEach { payment ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    payment.note.ifBlank { "دفعة" },
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    Numbers.formatDateTime(payment.createdAt),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                Currency.displayMoney(payment.amount, displayUnit),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                if (purchases.isEmpty() && payments.isEmpty()) {
+                    Text(
+                        "لا فواتير ولا دفعات بعد",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onSettle,
+                enabled = (ledger?.outstanding ?: 0.0) > 0.0
+            ) { Text("تسديد دفعة") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إغلاق") }
+        }
+    )
+}
+
+/** One label/value line of the supplier account summary. */
+@Composable
+private fun AccountFigureRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
     }
 }
 

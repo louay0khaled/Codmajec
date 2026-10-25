@@ -19,6 +19,7 @@ import com.louay.storepos.data.local.PeriodFigures
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.TopProductRow
+import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DataChangeBus
 import com.louay.storepos.util.HeldSaleLine
 import com.louay.storepos.util.HeldSaleLines
@@ -487,6 +488,11 @@ class SalesRepository(
      * invoice and never re-derived. total/paid/remaining, the payment row
      * and the debt row stay SYP-canonical exactly as for a lira sale, so
      * the shared customer ledger needs no currency awareness at all.
+     *
+     * [buyOldRate] (DB v10) is the LIVE quote's buy-old rate — independent
+     * of the invoice's own currency — used only to resolve buy-pegged
+     * products' unitCost snapshots at this sale's moment; null (or an
+     * unpegged product) snapshots the stored SYP purchase price as before.
      */
     suspend fun checkout(
         lines: List<CartLine>,
@@ -496,13 +502,18 @@ class SalesRepository(
         currency: String = Currencies.SYP,
         rateSellOld: Double? = null,
         rateBuyOld: Double? = null,
-        totalCurrency: Double? = null
+        totalCurrency: Double? = null,
+        buyOldRate: Double? = null
     ): Long {
         if (currency == Currencies.USD) {
             require(rateSellOld != null && rateSellOld > 0.0) {
                 "بيع بالدولار يتطلب سعر صرف مبيع ملتقطًا"
             }
-            require(totalCurrency != null && totalCurrency > 0.0) {
+            // A zero-total USD sale (a fully free cart) has a legitimately
+            // zero dollar total: the figure's PRESENCE is always required,
+            // its positivity only while the SYP total is positive.
+            val sypTotal = lines.sumOf { it.lineTotal }
+            require(totalCurrency != null && (sypTotal <= 0.0 || totalCurrency > 0.0)) {
                 "بيع بالدولار يتطلب إجمالي الفاتورة بالدولار"
             }
         }
@@ -561,15 +572,17 @@ class SalesRepository(
             itemDao.insertAll(
                 lines.map { line ->
                     // DB v9 cost snapshot: the resolved purchase price AT
-                    // SALE TIME (the variant's own when set, else the
+                    // SALE TIME (the variant's own pair when set, else the
                     // product's) — profit is computed from this forever,
-                    // never from whatever the product costs later.
+                    // never from whatever the product costs later. DB v10:
+                    // the pair resolves through the buy peg at the live
+                    // quote's BUY rate ([buyOldRate]); with no peg/rate it
+                    // is exactly the stored SYP price, as before.
                     val product = productDao.getById(line.productId)
                     val variant = line.variantId?.let { variantDao.getById(it) }
                     val unitCost = when {
-                        variant != null && product != null ->
-                            variant.effectivePurchasePrice(product.purchasePrice)
-                        product != null -> product.purchasePrice
+                        product != null ->
+                            Currency.effectivePurchasePrice(product, variant, buyOldRate)
                         else -> variant?.purchasePrice ?: 0.0
                     }
                     InvoiceItemEntity(

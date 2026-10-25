@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
             try {
                 val settingsRepository = container.settingsRepository
                 if (!settingsRepository.rateAutoRefresh.first()) return@launch
+                // USD master switch OFF → no rate traffic at all.
+                if (!settingsRepository.usdEnabled.first()) return@launch
                 val saved = settingsRepository.lastRateQuote.first()
                 val stale = saved == null ||
                     System.currentTimeMillis() - saved.fetchedAt > RATE_STALE_MS

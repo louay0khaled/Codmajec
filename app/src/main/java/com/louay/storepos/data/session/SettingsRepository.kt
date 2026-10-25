@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.RateQuote
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -122,6 +123,9 @@ class SettingsRepository(private val context: Context) {
         val USD_RATE_SOURCE = stringPreferencesKey("usd_rate_source")
         // v1.2-dev.3 — dual currency master switch (default OFF).
         val USD_ENABLED = booleanPreferencesKey("usd_enabled")
+        // v1.3 — display denomination («عملة العرض»): "NEW" / "OLD";
+        // absent = NEW (the owner's default).
+        val DISPLAY_CURRENCY = stringPreferencesKey("display_currency")
 
         // Offline licensing (activation system): trial clock + activated
         // month/identity snapshot + attempt throttle. Logic: LicenseManager.
@@ -473,6 +477,24 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setUsdEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.USD_ENABLED] = enabled }
+    }
+
+    /**
+     * Display denomination (v1.3, owner order): the ONE lira — new or
+     * old — that every screen, entry field and produced file renders.
+     * NEW when the key is absent or holds anything unrecognized; storage
+     * and accounting stay canonical OLD lira regardless (see
+     * util.Currency's display layer).
+     */
+    val displayUnit: Flow<DisplayUnit> = context.settingsDataStore.data.map { prefs ->
+        when (prefs[Keys.DISPLAY_CURRENCY]) {
+            "OLD" -> DisplayUnit.OLD
+            else -> DisplayUnit.NEW
+        }
+    }
+
+    suspend fun setDisplayUnit(unit: DisplayUnit) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.DISPLAY_CURRENCY] = unit.name }
     }
 
     /**

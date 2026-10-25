@@ -28,12 +28,21 @@ object ThermalPurchaseRenderer {
         storeName: String,
         storePhone: String,
         widthDots: Int,
-        logo: Bitmap? = null
+        logo: Bitmap? = null,
+        remainingOverride: Double? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ): Bitmap {
         val purchase = data.purchase
-        // A purchase's stored remaining IS its truth (no shared ledger on
-        // the buying side) — it prints exactly as stored.
-        val displayRemaining = purchase.remaining
+        // DB v11: «المتبقي» prints the truthful shared-ledger figure the
+        // purchase screen shows when the caller passes it; the stored
+        // purchase-time value is only the fallback. «المدفوع» derives as
+        // total − displayRemaining so the receipt foots, like sales.
+        val displayRemaining = remainingOverride ?: purchase.remaining
+        val displayPaid = if (remainingOverride != null) {
+            purchase.total - displayRemaining
+        } else {
+            purchase.paid
+        }
         val s = widthDots / 384f
         val pad = (12 * s).toInt()
         val contentW = widthDots - 2 * pad
@@ -158,8 +167,8 @@ object ThermalPurchaseRenderer {
         data.items.forEach { item ->
             drawWrapped(item.displayName, bodyPaint)
             row(
-                "${Numbers.qty(item.quantity)} ${item.unit} × ${Numbers.money(item.unitCost)}",
-                Numbers.money(item.lineTotal),
+                "${Numbers.qty(item.quantity)} ${item.unit} × ${Currency.displayNumber(item.unitCost, displayUnit)}",
+                Currency.displayNumber(item.lineTotal, displayUnit),
                 smallPaint
             )
             gap(4f)
@@ -167,11 +176,11 @@ object ThermalPurchaseRenderer {
 
         // ---- Totals + tafqeet ----
         divider()
-        row("المجموع", Numbers.money(purchase.total) + " ل.س", bodyPaint)
-        row("المدفوع", Numbers.money(purchase.paid) + " ل.س", bodyPaint)
-        row("المتبقي للمورّد", Numbers.money(displayRemaining) + " ل.س", bodyPaint)
+        row("المجموع", Currency.displayMoney(purchase.total, displayUnit), bodyPaint)
+        row("المدفوع", Currency.displayMoney(displayPaid, displayUnit), bodyPaint)
+        row("المتبقي للمورّد", Currency.displayMoney(displayRemaining, displayUnit), bodyPaint)
         gap(4f)
-        row("إجمالي الشراء", Numbers.money(purchase.total) + " ل.س", totalPaint)
+        row("إجمالي الشراء", Currency.displayMoney(purchase.total, displayUnit), totalPaint)
         row("طريقة الدفع:", PaymentModes.label(purchase.paymentMode), smallPaint)
         if (purchase.isUsd) {
             // Currency block, USD-issued purchases ONLY — the frozen dollar
@@ -186,10 +195,11 @@ object ThermalPurchaseRenderer {
                 row("الإجمالي بالدولار", Currency.moneyUsd(usdTotal), bodyPaint)
             }
             if (purchase.rateBuyOld != null) {
-                row("سعر الصرف (شراء)", Numbers.money(purchase.rateBuyOld) + " ل.س/$", smallPaint)
+                row("سعر الصرف (شراء)", Currency.displayMoney(purchase.rateBuyOld, displayUnit) + "/$", smallPaint)
             }
         }
-        val words = Tafqeet.amountWords(purchase.total)
+        // v1.3: the words spell the amount on the printed (display) scale.
+        val words = Tafqeet.amountWords(Currency.toDisplay(purchase.total, displayUnit))
         if (words != null) {
             gap(6f)
             drawWrapped("المبلغ بالأحرف: $words فقط لا غير", smallPaint, Layout.Alignment.ALIGN_CENTER)

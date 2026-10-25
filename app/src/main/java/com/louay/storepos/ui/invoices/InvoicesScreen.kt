@@ -66,6 +66,8 @@ import com.louay.storepos.ui.components.SegmentedGroup
 import com.louay.storepos.ui.components.StatTile
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -90,7 +92,7 @@ sealed interface InvoiceListEntry {
         override val stableKey: String get() = "sale_${invoice.id}"
     }
 
-    data class Purchase(val purchase: PurchaseInvoiceEntity) : InvoiceListEntry {
+    data class Purchase(val purchase: PurchaseInvoiceEntity, val remaining: Double) : InvoiceListEntry {
         override val createdAt: Long get() = purchase.createdAt
         override val stableKey: String get() = "purchase_${purchase.id}"
     }
@@ -108,16 +110,25 @@ class InvoicesViewModel(
     /**
      * The unified register: sales and purchases merged into ONE
      * chronological list (newest first). Search spans both kinds (serial
-     * or party name); a sale's remaining is the shared-ledger figure
-     * (v1.8.1), a purchase's remaining is its stored truth.
+     * or party name); a sale's remaining is the shared customer-ledger
+     * figure (v1.8.1), a purchase's remaining is the shared supplier-
+     * ledger figure (DB v11) — neither is the stored sale/purchase-time
+     * snapshot.
      */
+    /** Both ledgers' per-invoice remaining maps, paired for the 5-flow combine below. */
+    private val remainingMaps = combine(
+        salesRepository.observeInvoiceRemaining(),
+        purchaseRepository.observePurchaseRemaining()
+    ) { salesRemaining, purchaseRemaining -> salesRemaining to purchaseRemaining }
+
     val entries: StateFlow<List<InvoiceListEntry>> = combine(
         salesRepository.observeInvoices(),
         purchaseRepository.observePurchases(),
-        salesRepository.observeInvoiceRemaining(),
+        remainingMaps,
         query,
         filter
-    ) { sales, purchases, remaining, q, kind ->
+    ) { sales, purchases, remainingPair, q, kind ->
+        val (remaining, purchaseRemaining) = remainingPair
         val term = q.trim()
         val saleEntries = sales
             .filter {
@@ -130,7 +141,11 @@ class InvoicesViewModel(
                 term.isBlank() || it.serial.contains(term, ignoreCase = true) ||
                     it.supplierName.contains(term, ignoreCase = true)
             }
-            .map { InvoiceListEntry.Purchase(it) }
+            .map {
+                InvoiceListEntry.Purchase(
+                    it, purchaseRemaining[it.id] ?: maxOf(0.0, it.total - it.paid)
+                )
+            }
         val merged = when (kind) {
             InvoiceKindFilter.ALL -> saleEntries + purchaseEntries
             InvoiceKindFilter.SALES -> saleEntries
@@ -144,9 +159,9 @@ class InvoicesViewModel(
         .map { rows -> rows.sumOf { maxOf(0.0, it.balance) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
-    /** What the shop still owes its suppliers (Σ purchase remaining). */
+    /** What the shop still owes its suppliers (Σ positive supplier-ledger balances). */
     val supplierOwed: StateFlow<Double> = purchaseRepository.observeSupplierBalances()
-        .map { rows -> rows.sumOf { it.balance } }
+        .map { rows -> rows.sumOf { maxOf(0.0, it.balance) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     /** The page's Excel action is the combined export-all, clearly labeled. */
@@ -176,6 +191,8 @@ fun InvoicesScreen(
             )
         }
     })
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
@@ -238,7 +255,7 @@ fun InvoicesScreen(
                 if (filter != InvoiceKindFilter.PURCHASES) {
                     StatTile(
                         label = "مستحق من الزبائن",
-                        value = "${Numbers.money(salesOutstanding)} ل.س",
+                        value = Currency.displayMoney(salesOutstanding, displayUnit),
                         modifier = Modifier.weight(1f),
                         tint = MaterialTheme.colorScheme.primary,
                         icon = Icons.Filled.ReceiptLong
@@ -247,7 +264,7 @@ fun InvoicesScreen(
                 if (filter != InvoiceKindFilter.SALES) {
                     StatTile(
                         label = "مستحق للمورّدين",
-                        value = "${Numbers.money(supplierOwed)} ل.س",
+                        value = Currency.displayMoney(supplierOwed, displayUnit),
                         modifier = Modifier.weight(1f),
                         tint = MaterialTheme.colorScheme.tertiary,
                         icon = Icons.Filled.LocalShipping
@@ -282,10 +299,13 @@ fun InvoicesScreen(
                             is InvoiceListEntry.Sale -> SaleInvoiceRow(
                                 invoice = entry.invoice,
                                 remaining = entry.remaining,
+                                displayUnit = displayUnit,
                                 onClick = { onOpenInvoice(entry.invoice.id) }
                             )
                             is InvoiceListEntry.Purchase -> PurchaseInvoiceRow(
                                 purchase = entry.purchase,
+                                remaining = entry.remaining,
+                                displayUnit = displayUnit,
                                 onClick = { onOpenPurchase(entry.purchase.id) }
                             )
                         }
@@ -320,7 +340,12 @@ private fun KindCircle(isSale: Boolean) {
 }
 
 @Composable
-private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: () -> Unit) {
+private fun SaleInvoiceRow(
+    invoice: InvoiceEntity,
+    remaining: Double,
+    displayUnit: DisplayUnit,
+    onClick: () -> Unit
+) {
     WarmCard(onClick = onClick) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -349,13 +374,14 @@ private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: (
             ) {
                 MoneyText(
                     value = invoice.total,
+                    unit = displayUnit,
                     style = MaterialTheme.typography.titleLarge
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (invoice.isUsd) MoneyChip("بالدولار $")
                     if (remaining > 0.0) {
                         Text(
-                            "المتبقي: ${Numbers.money(remaining)} ل.س",
+                            "المتبقي: ${Currency.displayMoney(remaining, displayUnit)}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error,
@@ -377,7 +403,12 @@ private fun SaleInvoiceRow(invoice: InvoiceEntity, remaining: Double, onClick: (
 }
 
 @Composable
-private fun PurchaseInvoiceRow(purchase: PurchaseInvoiceEntity, onClick: () -> Unit) {
+private fun PurchaseInvoiceRow(
+    displayUnit: DisplayUnit,
+    purchase: PurchaseInvoiceEntity,
+    remaining: Double,
+    onClick: () -> Unit
+) {
     WarmCard(onClick = onClick) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -406,13 +437,14 @@ private fun PurchaseInvoiceRow(purchase: PurchaseInvoiceEntity, onClick: () -> U
             ) {
                 MoneyText(
                     value = purchase.total,
+                    unit = displayUnit,
                     style = MaterialTheme.typography.titleLarge
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (purchase.isUsd) MoneyChip("بالدولار $")
-                    if (purchase.remaining > 0.0) {
+                    if (remaining > 0.0) {
                         Text(
-                            "المتبقي للمورّد: ${Numbers.money(purchase.remaining)} ل.س",
+                            "المتبقي للمورّد: ${Currency.displayMoney(remaining, displayUnit)}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.error,

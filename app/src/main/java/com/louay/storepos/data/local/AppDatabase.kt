@@ -23,9 +23,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         HeldSaleEntity::class,
         SupplierEntity::class,
         PurchaseInvoiceEntity::class,
-        PurchaseItemEntity::class
+        PurchaseItemEntity::class,
+        SupplierPaymentEntity::class
     ],
-    version = 9,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,6 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun supplierDao(): SupplierDao
     abstract fun purchaseDao(): PurchaseDao
     abstract fun purchaseItemDao(): PurchaseItemDao
+    abstract fun supplierPaymentDao(): SupplierPaymentDao
 
     companion object {
         @Volatile
@@ -291,6 +293,50 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v9 → v10 (app v1.3): the buy-side USD peg — the exact mirror of
+         * v7 → v8 on the purchase side. `products` and `product_variants`
+         * each gain a nullable `usdBuyPrice` (REAL, no default): null = the
+         * cost is priced manually in SYP exactly as before; a value = the
+         * purchase price follows the dollar, resolved at read time from
+         * this base × the current saved quote's BUY rate. Pure ADD
+         * COLUMNs — no stored price is read, converted or rewritten.
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN `usdBuyPrice` REAL")
+                db.execSQL("ALTER TABLE product_variants ADD COLUMN `usdBuyPrice` REAL")
+            }
+        }
+
+        /**
+         * v10 → v11 (app v1.3): supplier settlements — the new
+         * `supplier_payments` table (table #16), the mirror of `payments`
+         * on the buying side. The CREATE TABLE mirrors exactly what Room
+         * generates for [SupplierPaymentEntity] on a fresh v11 install —
+         * same column order (entity field order), types and nullability;
+         * the entity declares no @ColumnInfo defaults, so the SQL carries
+         * no DEFAULT clauses. Pure table creation: no existing data moves,
+         * and every pre-existing supplier simply has zero settlements, so
+         * their ledger balances equal the old purchase-time figures.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `supplier_payments` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`supplierId` INTEGER NOT NULL, " +
+                        "`amount` REAL NOT NULL, " +
+                        "`note` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_supplier_payments_supplierId` " +
+                        "ON `supplier_payments` (`supplierId`)"
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
@@ -298,7 +344,8 @@ abstract class AppDatabase : RoomDatabase() {
                 "storepos.db"
             ).addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9
+                MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
+                MIGRATION_9_10, MIGRATION_10_11
             )
                 .build().also { instance = it }
         }

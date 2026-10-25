@@ -31,7 +31,8 @@ object ThermalInvoiceRenderer {
         remainingOverride: Double? = null,
         logo: Bitmap? = null,
         paidOverride: Double? = null,
-        returnsTotal: Double = 0.0
+        returnsTotal: Double = 0.0,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
     ): Bitmap {
         val invoice = data.invoice
         // v1.8.1 outputs audit: «المتبقي» prints the truthful shared-ledger
@@ -174,8 +175,8 @@ object ThermalInvoiceRenderer {
         data.items.forEach { item ->
             drawWrapped(item.displayName, bodyPaint)
             row(
-                "${Numbers.qty(item.quantity)} ${item.unit} × ${Numbers.money(item.unitPrice)}",
-                Numbers.money(item.lineTotal),
+                "${Numbers.qty(item.quantity)} ${item.unit} × ${Currency.displayNumber(item.unitPrice, displayUnit)}",
+                Currency.displayNumber(item.lineTotal, displayUnit),
                 smallPaint
             )
             gap(4f)
@@ -183,14 +184,14 @@ object ThermalInvoiceRenderer {
 
         // ---- Totals + tafqeet ----
         divider()
-        row("المجموع", Numbers.money(invoice.total) + " ل.س", bodyPaint)
+        row("المجموع", Currency.displayMoney(invoice.total, displayUnit), bodyPaint)
         if (returnsTotal > 0.0) {
-            row("مرتجعات", Numbers.money(returnsTotal) + " ل.س", bodyPaint)
+            row("مرتجعات", Currency.displayMoney(returnsTotal, displayUnit), bodyPaint)
         }
-        row("المدفوع", Numbers.money(displayPaid) + " ل.س", bodyPaint)
-        row("المتبقي", Numbers.money(displayRemaining) + " ل.س", bodyPaint)
+        row("المدفوع", Currency.displayMoney(displayPaid, displayUnit), bodyPaint)
+        row("المتبقي", Currency.displayMoney(displayRemaining, displayUnit), bodyPaint)
         gap(4f)
-        row("الإجمالي المستحق", Numbers.money(invoice.total) + " ل.س", totalPaint)
+        row("الإجمالي المستحق", Currency.displayMoney(invoice.total, displayUnit), totalPaint)
         row("طريقة الدفع:", PaymentModes.label(invoice.paymentMode), smallPaint)
         if (invoice.isUsd) {
             // Currency block (v1.2-dev.3), USD-issued invoices ONLY — the
@@ -203,10 +204,11 @@ object ThermalInvoiceRenderer {
                 row("الإجمالي بالدولار", Currency.moneyUsd(usdTotal), bodyPaint)
             }
             if (invoice.rateSellOld != null) {
-                row("سعر الصرف (مبيع)", Numbers.money(invoice.rateSellOld) + " ل.س/$", smallPaint)
+                row("سعر الصرف (مبيع)", Currency.displayMoney(invoice.rateSellOld, displayUnit) + "/$", smallPaint)
             }
         }
-        val words = Tafqeet.amountWords(invoice.total)
+        // v1.3: the words spell the amount on the printed (display) scale.
+        val words = Tafqeet.amountWords(Currency.toDisplay(invoice.total, displayUnit))
         if (words != null) {
             gap(6f)
             drawWrapped("المبلغ بالأحرف: $words فقط لا غير", smallPaint, Layout.Alignment.ALIGN_CENTER)

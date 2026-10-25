@@ -24,7 +24,9 @@ import com.louay.storepos.data.local.PurchaseItemEntity
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.local.SettingEntity
 import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
 import java.io.File
@@ -49,11 +51,21 @@ import org.json.JSONObject
  * all built on [buildBackupJson]). Backups therefore grow by the images' size; that is
  * intended (photos are ≤ ~250KB each since v1.7). Import still honors the
  * legacy "images" map so v1–v3 files restore exactly as before.
+ *
+ * Restore safety: import parses and validates the WHOLE file into entity
+ * lists BEFORE touching the database; the wipe and the inserts then run
+ * inside ONE transaction, so a malformed backup can never destroy the
+ * live database. The backup also carries the shop profile (name + phone,
+ * never the PIN) and key preferences (printer, USD switch, low-stock
+ * threshold) as additive `profile`/`prefs` objects — files without them
+ * restore exactly as before.
  * Uses org.json only; no serialization library.
  */
 class BackupRepository(
     private val context: Context,
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    private val sessionRepository: SessionRepository,
+    private val settingsRepository: SettingsRepository
 ) {
 
     suspend fun buildBackupJson(): String = db.withTransaction {
@@ -81,6 +93,9 @@ class BackupRepository(
                     // additive key; older readers ignore it, and backups
                     // without it restore unpegged.
                     put("usdSellPrice", p.usdSellPrice ?: JSONObject.NULL)
+                    // DB v10 (app v1.3): the buy peg travels too — same
+                    // additive-key discipline as usdSellPrice.
+                    put("usdBuyPrice", p.usdBuyPrice ?: JSONObject.NULL)
                     put("imageFile", p.imagePath?.let { File(it).name } ?: JSONObject.NULL)
                     // v4: the photo itself, inline (Base64 NO_WRAP) when the
                     // file exists — the restore writes these exact bytes back.
@@ -103,6 +118,7 @@ class BackupRepository(
                     put("id", v.id); put("productId", v.productId); put("name", v.name)
                     put("sellPrice", v.sellPrice ?: JSONObject.NULL)
                     put("usdSellPrice", v.usdSellPrice ?: JSONObject.NULL)
+                    put("usdBuyPrice", v.usdBuyPrice ?: JSONObject.NULL)
                     put("purchasePrice", v.purchasePrice ?: JSONObject.NULL)
                     put("barcode", v.barcode ?: JSONObject.NULL)
                     put("quantity", v.quantity); put("createdAt", v.createdAt)
@@ -210,6 +226,19 @@ class BackupRepository(
                 })
             }
         })
+        // DB v11 (app v1.3): supplier settlements travel too — the 16th
+        // table. Additive root key in the suppliers/held_sales tradition:
+        // the format version stays 4, and backups written before v11
+        // simply have no such key (they restore with zero settlements).
+        root.put("supplier_payments", JSONArray().apply {
+            db.supplierPaymentDao().getAllOnce().forEach { pay ->
+                put(JSONObject().apply {
+                    put("id", pay.id); put("supplierId", pay.supplierId)
+                    put("amount", pay.amount); put("note", pay.note)
+                    put("createdAt", pay.createdAt)
+                })
+            }
+        })
         root.put("debts", JSONArray().apply {
             db.debtDao().getAllOnce().forEach { d ->
                 put(JSONObject().apply {
@@ -252,10 +281,29 @@ class BackupRepository(
             }
         })
 
+        // Shop identity + key preferences (additive root keys in the
+        // suppliers/held_sales tradition — the format version stays 4):
+        // a restore onto a new phone must bring the shop's name/phone,
+        // printer and dollar switch with it, not just its tables. The
+        // PIN NEVER travels — it is a credential, not shop data.
+        val sessionState = sessionRepository.session.first()
+        root.put("profile", JSONObject().apply {
+            put("storeName", sessionState.storeName)
+            put("ownerPhone", sessionState.ownerPhone)
+        })
+        val printer = settingsRepository.thermalPrinter.first()
+        root.put("prefs", JSONObject().apply {
+            put("printerMac", printer.mac ?: JSONObject.NULL)
+            put("printerName", printer.name ?: JSONObject.NULL)
+            put("printerWidth", printer.widthDots)
+            put("usdEnabled", settingsRepository.usdEnabled.first())
+            put("lowStockThreshold", settingsRepository.lowStockThreshold.first())
+        })
+
         // v1.9: the owner's logo travels with the backup (Base64 PNG, the
         // same NO_WRAP convention as product photos) so changing phones
         // never loses the shop's brand. No logo set → no key at all.
-        val logoPath = SessionRepository(context).session.first().logoPath
+        val logoPath = sessionState.logoPath
         if (logoPath.isNotBlank()) {
             val logoFile = File(logoPath)
             if (logoFile.exists()) {
@@ -301,7 +349,15 @@ class BackupRepository(
         "Downloads/StorePOS/$fileName"
     }
 
-    /** Reads a backup JSON from [uri] and rebuilds the whole database from it. */
+    /**
+     * Reads a backup JSON from [uri] and rebuilds the whole database from it.
+     *
+     * Two phases, strictly ordered: (1) PARSE — every array is decoded and
+     * validated into entity lists while the live database is untouched, so
+     * a malformed file throws here and the shop's data survives byte-for-
+     * byte; (2) COMMIT — the wipe and all inserts run inside ONE Room
+     * transaction, so the restore is atomic as well as safe.
+     */
     suspend fun importFrom(uri: Uri) = withContext(Dispatchers.IO) {
         val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.readText()
             ?: error("تعذر قراءة ملف النسخة الاحتياطية")
@@ -309,6 +365,7 @@ class BackupRepository(
         require(root.optString("app") == "StorePOS") { "هذا الملف ليس نسخة احتياطية من متجري POS" }
 
         // Restore images first so product rows can point at real local paths.
+        // (Files only — the database is still untouched at this point.)
         val productsDir = File(context.filesDir, "products").apply { mkdirs() }
         val restoredPaths = HashMap<String, String>()
         // v4: names → paths for photos written from inline `imageData` during
@@ -324,306 +381,369 @@ class BackupRepository(
             restoredPaths[name] = file.absolutePath
         }
 
-        db.clearAllTables()
+        // ---- Phase 1: parse + validate EVERYTHING (no database writes) ----
+        val newSettings = ArrayList<SettingEntity>()
+        root.optJSONArray("settings")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newSettings += SettingEntity(o.getString("key"), o.getString("value"))
+            }
+        }
+        // Categories first (v1.6 files only — v1/v2 files simply have no key).
+        val newCategories = ArrayList<CategoryEntity>()
+        root.optJSONArray("categories")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newCategories += CategoryEntity(
+                    id = o.getLong("id"),
+                    name = o.getString("name"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+        val newProducts = ArrayList<ProductEntity>()
+        root.optJSONArray("products")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val imageFile = if (o.isNull("imageFile")) null else o.getString("imageFile")
+                // v4: the photo embedded inline in the file wins; v1–v3
+                // backups (no imageData key) use the legacy name map.
+                val embeddedImage =
+                    if (o.has("imageData") && !o.isNull("imageData")) o.getString("imageData") else null
+                val restoredImagePath = embeddedImage?.let {
+                    restoreEmbeddedImage(productsDir, it, imageFile, embeddedImagePaths)
+                } ?: imageFile?.let { restoredPaths[it] }
+                newProducts += ProductEntity(
+                    id = o.getLong("id"),
+                    name = o.getString("name"),
+                    unit = o.getString("unit"),
+                    purchasePrice = o.getDouble("purchasePrice"),
+                    sellPrice = o.getDouble("sellPrice"),
+                    imagePath = restoredImagePath,
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    // Backups from app ≤1.4 have no barcode key — restore as none.
+                    barcode = if (o.has("barcode") && !o.isNull("barcode")) {
+                        o.getString("barcode").ifBlank { null }
+                    } else null,
+                    // Backups from app ≤1.5.1 have no categoryId key — restore as none.
+                    categoryId = if (o.has("categoryId") && !o.isNull("categoryId")) {
+                        o.getLong("categoryId")
+                    } else null,
+                    // Backups from app <1.2-dev.6 have no usdSellPrice key — restore unpegged.
+                    usdSellPrice = if (o.has("usdSellPrice") && !o.isNull("usdSellPrice")) {
+                        o.getDouble("usdSellPrice")
+                    } else null,
+                    // Backups from app <1.3 have no usdBuyPrice key — restore unpegged.
+                    usdBuyPrice = if (o.has("usdBuyPrice") && !o.isNull("usdBuyPrice")) {
+                        o.getDouble("usdBuyPrice")
+                    } else null
+                )
+            }
+        }
+        // Variants (v1.6 files only). Their stock lives in these rows.
+        val newVariants = ArrayList<ProductVariantEntity>()
+        root.optJSONArray("product_variants")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newVariants += ProductVariantEntity(
+                    id = o.getLong("id"),
+                    productId = o.getLong("productId"),
+                    name = o.getString("name"),
+                    sellPrice = if (o.isNull("sellPrice")) null else o.getDouble("sellPrice"),
+                    // Pre-dev.6 backups have no variant peg — restore as none.
+                    usdSellPrice = if (o.isNull("usdSellPrice")) null else o.getDouble("usdSellPrice"),
+                    // Pre-v10 backups have no variant buy peg — restore as none.
+                    usdBuyPrice = if (o.isNull("usdBuyPrice")) null else o.getDouble("usdBuyPrice"),
+                    purchasePrice = if (o.isNull("purchasePrice")) null else o.getDouble("purchasePrice"),
+                    barcode = if (o.has("barcode") && !o.isNull("barcode")) {
+                        o.getString("barcode").ifBlank { null }
+                    } else null,
+                    quantity = o.optDouble("quantity", 0.0),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+        val newInventory = ArrayList<InventoryEntity>()
+        root.optJSONArray("inventory")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newInventory += InventoryEntity(o.getLong("productId"), o.getDouble("quantity"))
+            }
+        }
+        val newCustomers = ArrayList<CustomerEntity>()
+        root.optJSONArray("customers")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newCustomers += CustomerEntity(
+                    id = o.getLong("id"),
+                    name = o.getString("name"),
+                    phone = o.getString("phone"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+        // Suppliers (DB v6 files only — older backups have no key and
+        // restore with an empty suppliers table).
+        val newSuppliers = ArrayList<SupplierEntity>()
+        root.optJSONArray("suppliers")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newSuppliers += SupplierEntity(
+                    id = o.getLong("id"),
+                    name = o.getString("name"),
+                    phone = o.getString("phone"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+        val newInvoices = ArrayList<InvoiceEntity>()
+        root.optJSONArray("invoices")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newInvoices += InvoiceEntity(
+                    id = o.getLong("id"),
+                    serial = o.getString("serial"),
+                    customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
+                    customerName = o.getString("customerName"),
+                    customerPhone = o.optString("customerPhone", ""),
+                    total = o.getDouble("total"),
+                    paid = o.getDouble("paid"),
+                    remaining = o.getDouble("remaining"),
+                    paymentMode = o.getString("paymentMode"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    // Backups from app < dev.3 have no currency keys — restore as SYP.
+                    currency = o.optString("currency", "SYP").ifBlank { "SYP" },
+                    rateSellOld = if (o.has("rateSellOld") && !o.isNull("rateSellOld")) {
+                        o.getDouble("rateSellOld")
+                    } else null,
+                    rateBuyOld = if (o.has("rateBuyOld") && !o.isNull("rateBuyOld")) {
+                        o.getDouble("rateBuyOld")
+                    } else null,
+                    totalCurrency = if (o.has("totalCurrency") && !o.isNull("totalCurrency")) {
+                        o.getDouble("totalCurrency")
+                    } else null
+                )
+            }
+        }
+        val newInvoiceItems = ArrayList<InvoiceItemEntity>()
+        root.optJSONArray("invoice_items")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newInvoiceItems += InvoiceItemEntity(
+                    id = o.getLong("id"),
+                    invoiceId = o.getLong("invoiceId"),
+                    productId = o.getLong("productId"),
+                    productName = o.getString("productName"),
+                    unit = o.getString("unit"),
+                    quantity = o.getDouble("quantity"),
+                    unitPrice = o.getDouble("unitPrice"),
+                    lineTotal = o.getDouble("lineTotal"),
+                    // Backups from app < v9 have no cost snapshot — restore as 0.
+                    unitCost = o.optDouble("unitCost", 0.0),
+                    // Backups from app ≤1.5.1 have no variant keys — restore as none.
+                    variantId = if (o.has("variantId") && !o.isNull("variantId")) {
+                        o.getLong("variantId")
+                    } else null,
+                    variantName = if (o.has("variantName") && !o.isNull("variantName")) {
+                        o.getString("variantName")
+                    } else null
+                )
+            }
+        }
+        // Purchase invoices + items (DB v6 files only). Invoices are
+        // inserted before their items — purchase_items carries the FK.
+        val newPurchases = ArrayList<PurchaseInvoiceEntity>()
+        root.optJSONArray("purchase_invoices")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newPurchases += PurchaseInvoiceEntity(
+                    id = o.getLong("id"),
+                    serial = o.getString("serial"),
+                    supplierId = if (o.isNull("supplierId")) null else o.getLong("supplierId"),
+                    supplierName = o.getString("supplierName"),
+                    supplierPhone = o.optString("supplierPhone", ""),
+                    total = o.getDouble("total"),
+                    paid = o.getDouble("paid"),
+                    remaining = o.getDouble("remaining"),
+                    paymentMode = o.getString("paymentMode"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    // Backups from app < dev.3 have no currency keys — restore as SYP.
+                    currency = o.optString("currency", "SYP").ifBlank { "SYP" },
+                    rateSellOld = if (o.has("rateSellOld") && !o.isNull("rateSellOld")) {
+                        o.getDouble("rateSellOld")
+                    } else null,
+                    rateBuyOld = if (o.has("rateBuyOld") && !o.isNull("rateBuyOld")) {
+                        o.getDouble("rateBuyOld")
+                    } else null,
+                    totalCurrency = if (o.has("totalCurrency") && !o.isNull("totalCurrency")) {
+                        o.getDouble("totalCurrency")
+                    } else null
+                )
+            }
+        }
+        val newPurchaseItems = ArrayList<PurchaseItemEntity>()
+        root.optJSONArray("purchase_items")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newPurchaseItems += PurchaseItemEntity(
+                    id = o.getLong("id"),
+                    invoiceId = o.getLong("invoiceId"),
+                    productId = o.getLong("productId"),
+                    productName = o.getString("productName"),
+                    unit = o.getString("unit"),
+                    quantity = o.getDouble("quantity"),
+                    unitCost = o.getDouble("unitCost"),
+                    lineTotal = o.getDouble("lineTotal"),
+                    variantId = if (o.has("variantId") && !o.isNull("variantId")) {
+                        o.getLong("variantId")
+                    } else null,
+                    variantName = if (o.has("variantName") && !o.isNull("variantName")) {
+                        o.getString("variantName")
+                    } else null
+                )
+            }
+        }
+        val newPayments = ArrayList<PaymentEntity>()
+        root.optJSONArray("payments")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newPayments += PaymentEntity(
+                    id = o.getLong("id"),
+                    customerId = o.getLong("customerId"),
+                    invoiceId = if (o.isNull("invoiceId")) null else o.getLong("invoiceId"),
+                    amount = o.getDouble("amount"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    note = o.optString("note", "")
+                )
+            }
+        }
+        // Supplier settlements (DB v11 files only — older backups have
+        // no key and restore with an empty supplier_payments table).
+        val newSupplierPayments = ArrayList<SupplierPaymentEntity>()
+        root.optJSONArray("supplier_payments")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newSupplierPayments += SupplierPaymentEntity(
+                    id = o.getLong("id"),
+                    supplierId = o.getLong("supplierId"),
+                    amount = o.getDouble("amount"),
+                    note = o.optString("note", ""),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+        val newDebts = ArrayList<DebtEntity>()
+        root.optJSONArray("debts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newDebts += DebtEntity(
+                    id = o.getLong("id"),
+                    customerId = o.getLong("customerId"),
+                    invoiceId = o.getLong("invoiceId"),
+                    amount = o.getDouble("amount"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            }
+        }
+        val newReturns = ArrayList<ReturnEntity>()
+        root.optJSONArray("returns")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newReturns += ReturnEntity(
+                    id = o.getLong("id"),
+                    invoiceId = o.getLong("invoiceId"),
+                    customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
+                    // DB v9: totals are REAL now; getDouble reads the
+                    // whole-pound integers of older backups unchanged.
+                    total = o.getDouble("total"),
+                    itemsJson = o.getString("itemsJson"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    // Backups written before v1.8.1 have no such key: the
+                    // return then reads as legacy (no cash handed back),
+                    // exactly like a pre-v4 database row.
+                    cashRefunded = o.optDouble("cashRefunded", 0.0)
+                )
+            }
+        }
+        // Held sales (v1.11 files only — older backups have no key and
+        // restore with an empty held_sales table).
+        val newHeldSales = ArrayList<HeldSaleEntity>()
+        root.optJSONArray("held_sales")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newHeldSales += HeldSaleEntity(
+                    id = o.getLong("id"),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                    label = o.optString("label", ""),
+                    customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
+                    linesJson = o.getString("linesJson"),
+                    totalAtHold = o.optDouble("totalAtHold", 0.0)
+                )
+            }
+        }
+
+        // ---- Phase 2: wipe + insert, atomically ----
+        // The file has fully proven parseable by now; only here is the
+        // live database touched, and the clear runs INSIDE the same
+        // transaction as the inserts, so even a mid-commit failure rolls
+        // the whole restore back.
         db.withTransaction {
-            root.optJSONArray("settings")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    db.settingDao().put(SettingEntity(o.getString("key"), o.getString("value")))
-                }
+            db.clearAllTables()
+            newSettings.forEach { db.settingDao().put(it) }
+            if (newCategories.isNotEmpty()) db.categoryDao().insertAll(newCategories)
+            if (newProducts.isNotEmpty()) db.productDao().insertAll(newProducts)
+            if (newVariants.isNotEmpty()) db.variantDao().insertAll(newVariants)
+            if (newInventory.isNotEmpty()) db.inventoryDao().upsertAll(newInventory)
+            if (newCustomers.isNotEmpty()) db.customerDao().insertAll(newCustomers)
+            if (newSuppliers.isNotEmpty()) db.supplierDao().insertAll(newSuppliers)
+            if (newInvoices.isNotEmpty()) db.invoiceDao().insertAll(newInvoices)
+            if (newInvoiceItems.isNotEmpty()) db.invoiceItemDao().insertAll(newInvoiceItems)
+            if (newPurchases.isNotEmpty()) db.purchaseDao().insertAll(newPurchases)
+            if (newPurchaseItems.isNotEmpty()) db.purchaseItemDao().insertAll(newPurchaseItems)
+            if (newPayments.isNotEmpty()) db.paymentDao().insertAll(newPayments)
+            if (newSupplierPayments.isNotEmpty()) {
+                db.supplierPaymentDao().insertAll(newSupplierPayments)
             }
-            // Categories first (v1.6 files only — v1/v2 files simply have no key).
-            root.optJSONArray("categories")?.let { arr ->
-                val categories = ArrayList<CategoryEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    categories += CategoryEntity(
-                        id = o.getLong("id"),
-                        name = o.getString("name"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+            if (newDebts.isNotEmpty()) db.debtDao().insertAll(newDebts)
+            if (newReturns.isNotEmpty()) db.returnDao().insertAll(newReturns)
+            if (newHeldSales.isNotEmpty()) db.heldSaleDao().insertAll(newHeldSales)
+        }
+
+        // Shop identity + key preferences (backups written before this
+        // round have neither object — the current profile/prefs then stay
+        // exactly as they are). Applied only AFTER the database restore
+        // above has committed, through the repositories' own setters.
+        // The PIN is never part of a backup and is never touched here.
+        root.optJSONObject("profile")?.let { profile ->
+            sessionRepository.updateProfile(
+                storeName = profile.optString("storeName", ""),
+                ownerPhone = profile.optString("ownerPhone", "")
+            )
+        }
+        root.optJSONObject("prefs")?.let { prefs ->
+            if (prefs.has("printerMac") || prefs.has("printerName") || prefs.has("printerWidth")) {
+                // The printer's behavior toggles (autoPrint/drawerPulse)
+                // are not part of the backup — the current ones survive.
+                val currentPrinter = settingsRepository.thermalPrinter.first()
+                settingsRepository.setThermalPrinter(
+                    currentPrinter.copy(
+                        mac = if (prefs.isNull("printerMac")) null else prefs.optString("printerMac"),
+                        name = if (prefs.isNull("printerName")) null else prefs.optString("printerName"),
+                        widthDots = prefs.optInt("printerWidth", currentPrinter.widthDots)
                     )
-                }
-                if (categories.isNotEmpty()) db.categoryDao().insertAll(categories)
+                )
             }
-            root.optJSONArray("products")?.let { arr ->
-                val products = ArrayList<ProductEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    val imageFile = if (o.isNull("imageFile")) null else o.getString("imageFile")
-                    // v4: the photo embedded inline in the file wins; v1–v3
-                    // backups (no imageData key) use the legacy name map.
-                    val embeddedImage =
-                        if (o.has("imageData") && !o.isNull("imageData")) o.getString("imageData") else null
-                    val restoredImagePath = embeddedImage?.let {
-                        restoreEmbeddedImage(productsDir, it, imageFile, embeddedImagePaths)
-                    } ?: imageFile?.let { restoredPaths[it] }
-                    products += ProductEntity(
-                        id = o.getLong("id"),
-                        name = o.getString("name"),
-                        unit = o.getString("unit"),
-                        purchasePrice = o.getDouble("purchasePrice"),
-                        sellPrice = o.getDouble("sellPrice"),
-                        imagePath = restoredImagePath,
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                        // Backups from app ≤1.4 have no barcode key — restore as none.
-                        barcode = if (o.has("barcode") && !o.isNull("barcode")) {
-                            o.getString("barcode").ifBlank { null }
-                        } else null,
-                        // Backups from app ≤1.5.1 have no categoryId key — restore as none.
-                        categoryId = if (o.has("categoryId") && !o.isNull("categoryId")) {
-                            o.getLong("categoryId")
-                        } else null,
-                        // Backups from app <1.2-dev.6 have no usdSellPrice key — restore unpegged.
-                        usdSellPrice = if (o.has("usdSellPrice") && !o.isNull("usdSellPrice")) {
-                            o.getDouble("usdSellPrice")
-                        } else null
-                    )
-                }
-                if (products.isNotEmpty()) db.productDao().insertAll(products)
+            if (prefs.has("usdEnabled")) {
+                settingsRepository.setUsdEnabled(prefs.getBoolean("usdEnabled"))
             }
-            // Variants (v1.6 files only). Their stock lives in these rows.
-            root.optJSONArray("product_variants")?.let { arr ->
-                val variants = ArrayList<ProductVariantEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    variants += ProductVariantEntity(
-                        id = o.getLong("id"),
-                        productId = o.getLong("productId"),
-                        name = o.getString("name"),
-                        sellPrice = if (o.isNull("sellPrice")) null else o.getDouble("sellPrice"),
-                        // Pre-dev.6 backups have no variant peg — restore as none.
-                        usdSellPrice = if (o.isNull("usdSellPrice")) null else o.getDouble("usdSellPrice"),
-                        purchasePrice = if (o.isNull("purchasePrice")) null else o.getDouble("purchasePrice"),
-                        barcode = if (o.has("barcode") && !o.isNull("barcode")) {
-                            o.getString("barcode").ifBlank { null }
-                        } else null,
-                        quantity = o.optDouble("quantity", 0.0),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                    )
-                }
-                if (variants.isNotEmpty()) db.variantDao().insertAll(variants)
-            }
-            root.optJSONArray("inventory")?.let { arr ->
-                val rows = ArrayList<InventoryEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    rows += InventoryEntity(o.getLong("productId"), o.getDouble("quantity"))
-                }
-                if (rows.isNotEmpty()) db.inventoryDao().upsertAll(rows)
-            }
-            root.optJSONArray("customers")?.let { arr ->
-                val customers = ArrayList<CustomerEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    customers += CustomerEntity(
-                        id = o.getLong("id"),
-                        name = o.getString("name"),
-                        phone = o.getString("phone"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                    )
-                }
-                if (customers.isNotEmpty()) db.customerDao().insertAll(customers)
-            }
-            // Suppliers (DB v6 files only — older backups have no key and
-            // restore with an empty suppliers table).
-            root.optJSONArray("suppliers")?.let { arr ->
-                val suppliers = ArrayList<SupplierEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    suppliers += SupplierEntity(
-                        id = o.getLong("id"),
-                        name = o.getString("name"),
-                        phone = o.getString("phone"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                    )
-                }
-                if (suppliers.isNotEmpty()) db.supplierDao().insertAll(suppliers)
-            }
-            root.optJSONArray("invoices")?.let { arr ->
-                val invoices = ArrayList<InvoiceEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    invoices += InvoiceEntity(
-                        id = o.getLong("id"),
-                        serial = o.getString("serial"),
-                        customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
-                        customerName = o.getString("customerName"),
-                        customerPhone = o.optString("customerPhone", ""),
-                        total = o.getDouble("total"),
-                        paid = o.getDouble("paid"),
-                        remaining = o.getDouble("remaining"),
-                        paymentMode = o.getString("paymentMode"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                        // Backups from app < dev.3 have no currency keys — restore as SYP.
-                        currency = o.optString("currency", "SYP").ifBlank { "SYP" },
-                        rateSellOld = if (o.has("rateSellOld") && !o.isNull("rateSellOld")) {
-                            o.getDouble("rateSellOld")
-                        } else null,
-                        rateBuyOld = if (o.has("rateBuyOld") && !o.isNull("rateBuyOld")) {
-                            o.getDouble("rateBuyOld")
-                        } else null,
-                        totalCurrency = if (o.has("totalCurrency") && !o.isNull("totalCurrency")) {
-                            o.getDouble("totalCurrency")
-                        } else null
-                    )
-                }
-                if (invoices.isNotEmpty()) db.invoiceDao().insertAll(invoices)
-            }
-            root.optJSONArray("invoice_items")?.let { arr ->
-                val items = ArrayList<InvoiceItemEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    items += InvoiceItemEntity(
-                        id = o.getLong("id"),
-                        invoiceId = o.getLong("invoiceId"),
-                        productId = o.getLong("productId"),
-                        productName = o.getString("productName"),
-                        unit = o.getString("unit"),
-                        quantity = o.getDouble("quantity"),
-                        unitPrice = o.getDouble("unitPrice"),
-                        lineTotal = o.getDouble("lineTotal"),
-                        // Backups from app < v9 have no cost snapshot — restore as 0.
-                        unitCost = o.optDouble("unitCost", 0.0),
-                        // Backups from app ≤1.5.1 have no variant keys — restore as none.
-                        variantId = if (o.has("variantId") && !o.isNull("variantId")) {
-                            o.getLong("variantId")
-                        } else null,
-                        variantName = if (o.has("variantName") && !o.isNull("variantName")) {
-                            o.getString("variantName")
-                        } else null
-                    )
-                }
-                if (items.isNotEmpty()) db.invoiceItemDao().insertAll(items)
-            }
-            // Purchase invoices + items (DB v6 files only). Invoices are
-            // inserted before their items — purchase_items carries the FK.
-            root.optJSONArray("purchase_invoices")?.let { arr ->
-                val purchases = ArrayList<PurchaseInvoiceEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    purchases += PurchaseInvoiceEntity(
-                        id = o.getLong("id"),
-                        serial = o.getString("serial"),
-                        supplierId = if (o.isNull("supplierId")) null else o.getLong("supplierId"),
-                        supplierName = o.getString("supplierName"),
-                        supplierPhone = o.optString("supplierPhone", ""),
-                        total = o.getDouble("total"),
-                        paid = o.getDouble("paid"),
-                        remaining = o.getDouble("remaining"),
-                        paymentMode = o.getString("paymentMode"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                        // Backups from app < dev.3 have no currency keys — restore as SYP.
-                        currency = o.optString("currency", "SYP").ifBlank { "SYP" },
-                        rateSellOld = if (o.has("rateSellOld") && !o.isNull("rateSellOld")) {
-                            o.getDouble("rateSellOld")
-                        } else null,
-                        rateBuyOld = if (o.has("rateBuyOld") && !o.isNull("rateBuyOld")) {
-                            o.getDouble("rateBuyOld")
-                        } else null,
-                        totalCurrency = if (o.has("totalCurrency") && !o.isNull("totalCurrency")) {
-                            o.getDouble("totalCurrency")
-                        } else null
-                    )
-                }
-                if (purchases.isNotEmpty()) db.purchaseDao().insertAll(purchases)
-            }
-            root.optJSONArray("purchase_items")?.let { arr ->
-                val items = ArrayList<PurchaseItemEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    items += PurchaseItemEntity(
-                        id = o.getLong("id"),
-                        invoiceId = o.getLong("invoiceId"),
-                        productId = o.getLong("productId"),
-                        productName = o.getString("productName"),
-                        unit = o.getString("unit"),
-                        quantity = o.getDouble("quantity"),
-                        unitCost = o.getDouble("unitCost"),
-                        lineTotal = o.getDouble("lineTotal"),
-                        variantId = if (o.has("variantId") && !o.isNull("variantId")) {
-                            o.getLong("variantId")
-                        } else null,
-                        variantName = if (o.has("variantName") && !o.isNull("variantName")) {
-                            o.getString("variantName")
-                        } else null
-                    )
-                }
-                if (items.isNotEmpty()) db.purchaseItemDao().insertAll(items)
-            }
-            root.optJSONArray("payments")?.let { arr ->
-                val payments = ArrayList<PaymentEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    payments += PaymentEntity(
-                        id = o.getLong("id"),
-                        customerId = o.getLong("customerId"),
-                        invoiceId = if (o.isNull("invoiceId")) null else o.getLong("invoiceId"),
-                        amount = o.getDouble("amount"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                        note = o.optString("note", "")
-                    )
-                }
-                if (payments.isNotEmpty()) db.paymentDao().insertAll(payments)
-            }
-            root.optJSONArray("debts")?.let { arr ->
-                val debts = ArrayList<DebtEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    debts += DebtEntity(
-                        id = o.getLong("id"),
-                        customerId = o.getLong("customerId"),
-                        invoiceId = o.getLong("invoiceId"),
-                        amount = o.getDouble("amount"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                    )
-                }
-                if (debts.isNotEmpty()) db.debtDao().insertAll(debts)
-            }
-            root.optJSONArray("returns")?.let { arr ->
-                val returns = ArrayList<ReturnEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    returns += ReturnEntity(
-                        id = o.getLong("id"),
-                        invoiceId = o.getLong("invoiceId"),
-                        customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
-                        // DB v9: totals are REAL now; getDouble reads the
-                        // whole-pound integers of older backups unchanged.
-                        total = o.getDouble("total"),
-                        itemsJson = o.getString("itemsJson"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                        // Backups written before v1.8.1 have no such key: the
-                        // return then reads as legacy (no cash handed back),
-                        // exactly like a pre-v4 database row.
-                        cashRefunded = o.optDouble("cashRefunded", 0.0)
-                    )
-                }
-                if (returns.isNotEmpty()) db.returnDao().insertAll(returns)
-            }
-            // Held sales (v1.11 files only — older backups have no key and
-            // restore with an empty held_sales table, which clearAllTables
-            // above has already guaranteed).
-            root.optJSONArray("held_sales")?.let { arr ->
-                val held = ArrayList<HeldSaleEntity>()
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    held += HeldSaleEntity(
-                        id = o.getLong("id"),
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                        label = o.optString("label", ""),
-                        customerId = if (o.isNull("customerId")) null else o.getLong("customerId"),
-                        linesJson = o.getString("linesJson"),
-                        totalAtHold = o.optDouble("totalAtHold", 0.0)
-                    )
-                }
-                if (held.isNotEmpty()) db.heldSaleDao().insertAll(held)
+            if (prefs.has("lowStockThreshold")) {
+                settingsRepository.setLowStockThreshold(prefs.getDouble("lowStockThreshold"))
             }
         }
 
         // v1.9: the owner's logo restores with the backup (full-restore
         // semantics — a backup WITHOUT a logo clears the current one, so the
         // restored shop looks exactly like the backed-up shop).
-        val sessionRepo = SessionRepository(context)
         val imageStore = ImageStore(context)
         val logoObj = root.optJSONObject("storeLogo")
         val logoData = logoObj?.optString("data")?.takeIf { it.isNotBlank() }
@@ -632,10 +752,10 @@ class BackupRepository(
                 ?.let { bytes -> imageStore.writeLogoPng(bytes) }
         } else null
         if (restoredLogoPath != null) {
-            sessionRepo.setLogoPath(restoredLogoPath)
+            sessionRepository.setLogoPath(restoredLogoPath)
         } else {
             imageStore.deleteLogo()
-            sessionRepo.setLogoPath("")
+            sessionRepository.setLogoPath("")
         }
     }
 

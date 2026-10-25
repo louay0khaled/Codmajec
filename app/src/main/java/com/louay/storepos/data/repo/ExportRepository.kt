@@ -11,7 +11,13 @@ import android.graphics.BitmapFactory
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.PaymentModes
+import com.louay.storepos.data.local.PurchaseInvoiceEntity
+import com.louay.storepos.data.local.SupplierEntity
+import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.data.session.SettingsRepository
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.XlsxCell
 import com.louay.storepos.util.XlsxImage
@@ -36,6 +42,36 @@ class ExportRepository(
     private val db: AppDatabase
 ) {
 
+    /**
+     * Read-only settings access over the same context (DB v10): the
+     * exports resolve buy-pegged stock values at the CURRENT saved quote,
+     * exactly like the Inventory header and the Dashboard. The quote
+     * exists ONLY with the USD master switch on — the same single gate
+     * every screen applies.
+     */
+    private val settingsRepository = SettingsRepository(context)
+
+    /** The effective quote's BUY-old rate for cost resolution; null = manual prices. */
+    private suspend fun buyOldRate(): Double? =
+        if (settingsRepository.usdEnabled.first()) {
+            settingsRepository.lastRateQuote.first()?.buyOld
+        } else {
+            null
+        }
+
+    /**
+     * The shop's display denomination (v1.3): every SYP money VALUE in
+     * every workbook converts through [Currency.toDisplay] and every SYP
+     * money column HEADER names the unit («… (ل.س جديدة)» / «… (ل.س)»),
+     * so a file can never be misread in the other lira. USD peg columns
+     * and the invoice-currency totals stay in their own named currency.
+     */
+    private suspend fun displayUnit(): DisplayUnit = settingsRepository.displayUnit.first()
+
+    /** A money column header carrying the display unit, e.g. «سعر البيع (ل.س جديدة)». */
+    private fun moneyHeader(base: String, unit: DisplayUnit): String =
+        "$base (${Currency.displayUnitLabel(unit)})"
+
     /** المخزون: one sheet with stock levels and values at purchase price. */
     suspend fun exportInventory(): ExportedFile = withContext(Dispatchers.IO) {
         writeAndMirror("inventory_${Numbers.todayFileStamp()}.xlsx", inventorySheets())
@@ -49,17 +85,30 @@ class ExportRepository(
      * writer/mirror/share path as every other export.
      */
     suspend fun exportImportTemplate(): ExportedFile = withContext(Dispatchers.IO) {
+        // v1.3: the template's two price headers declare the shop's
+        // display unit and the example row is scaled to match, so prices
+        // the owner types into this file are read back in that same unit
+        // (the importer converts them to canonical OLD — see
+        // ProductImport's unit-suffix rule). Canonical headers otherwise.
+        val unit = displayUnit()
+        val headers = ImportHeaders.TEMPLATE_HEADERS.map { header ->
+            if (header == ImportHeaders.PURCHASE_PRICE || header == ImportHeaders.SELL_PRICE) {
+                moneyHeader(header, unit)
+            } else {
+                header
+            }
+        }
         val sheet = XlsxSheet(
             name = "المنتجات",
-            headers = ImportHeaders.TEMPLATE_HEADERS,
+            headers = headers,
             rows = listOf(
                 listOf(
                     XlsxCell.Text("مثال: سكر 1كغ — احذف هذا الصف ثم املأ منتجاتك"),
                     XlsxCell.Text("مواد غذائية"),
                     XlsxCell.Text("علبة"),
                     XlsxCell.Num(40.0, XlsxNumFormat.QTY),
-                    XlsxCell.Num(8500.0, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(10000.0, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(8500.0, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(10000.0, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text("6196039001234")
                 )
             ),
@@ -80,25 +129,44 @@ class ExportRepository(
         // header and the Dashboard use.
         val poolsByProduct = stockPools(products, allVariants, inventoryRows)
             .groupBy { it.product.id }
+        // DB v10: pool costs resolve through the buy peg at the saved
+        // quote's BUY rate, like every other consumer of the valuation.
+        val buyOld = buyOldRate()
+        val unit = displayUnit()
         val rows = products.map { product ->
             val variants = variantsByProduct[product.id].orEmpty()
             val pools = poolsByProduct[product.id].orEmpty()
             val qty = pools.sumOf { it.quantity }
-            val value = pools.sumOf { it.costValue }
-            val variantsSummary = if (variants.isEmpty()) "—"
-            else variants.joinToString(" • ") { v -> "${v.name}: ${Numbers.qty(v.quantity)}" }
+            val value = pools.sumOf { it.costValue(buyOld) }
+            // A variant-managed product's own price columns are never
+            // charged (its variants price themselves), so all four print
+            // «—» and each variant's effective sell price rides inside
+            // the summary instead: «name: qty @ price».
+            val variantManaged = variants.isNotEmpty()
+            val variantsSummary = if (!variantManaged) "—"
+            else variants.joinToString(" • ") { v ->
+                "${v.name}: ${Numbers.qty(v.quantity)} @ " +
+                    Numbers.money(Currency.toDisplay(v.sellPrice ?: product.sellPrice, unit))
+            }
             listOf(
                 XlsxCell.Text(product.name),
                 XlsxCell.Text(product.categoryId?.let { categoryName[it] } ?: "—"),
                 XlsxCell.Text(product.unit),
                 XlsxCell.Num(qty, XlsxNumFormat.QTY),
-                XlsxCell.Num(product.purchasePrice, XlsxNumFormat.MONEY),
-                XlsxCell.Num(product.sellPrice, XlsxNumFormat.MONEY),
+                if (variantManaged) XlsxCell.Text("—")
+                else XlsxCell.Num(Currency.toDisplay(product.purchasePrice, unit), XlsxNumFormat.MONEY),
+                if (variantManaged) XlsxCell.Text("—")
+                else XlsxCell.Num(Currency.toDisplay(product.sellPrice, unit), XlsxNumFormat.MONEY),
                 // dev.6: the stored USD peg base (DB v8), additive column —
                 // «—» for manually priced products.
-                product.usdSellPrice?.let { XlsxCell.Num(it, XlsxNumFormat.MONEY) }
+                if (variantManaged) XlsxCell.Text("—")
+                else product.usdSellPrice?.let { XlsxCell.Num(it, XlsxNumFormat.MONEY) }
                     ?: XlsxCell.Text("—"),
-                XlsxCell.Num(value, XlsxNumFormat.MONEY),
+                // DB v10: the buy-side peg base, right after the sell peg.
+                if (variantManaged) XlsxCell.Text("—")
+                else product.usdBuyPrice?.let { XlsxCell.Num(it, XlsxNumFormat.MONEY) }
+                    ?: XlsxCell.Text("—"),
+                XlsxCell.Num(Currency.toDisplay(value, unit), XlsxNumFormat.MONEY),
                 XlsxCell.Text(variantsSummary)
             )
         }
@@ -106,11 +174,14 @@ class ExportRepository(
             XlsxSheet(
                 name = "المخزون",
                 headers = listOf(
-                    "المنتج", "الفئة", "الوحدة", "الكمية", "سعر الشراء", "سعر البيع",
-                    "سعر البيع بالدولار", "قيمة المخزون (بسعر الشراء)", "المتغيرات (الاسم: الكمية)"
+                    "المنتج", "الفئة", "الوحدة", "الكمية",
+                    moneyHeader("سعر الشراء", unit), moneyHeader("سعر البيع", unit),
+                    "سعر البيع بالدولار", "سعر الشراء بالدولار",
+                    moneyHeader("قيمة المخزون (بسعر الشراء)", unit),
+                    "المتغيرات (الاسم: الكمية @ سعر البيع (${Currency.displayUnitLabel(unit)}))"
                 ),
                 rows = rows,
-                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 24.0, 44.0)
+                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 16.0, 24.0, 44.0)
             )
         )
     }
@@ -122,6 +193,7 @@ class ExportRepository(
 
     /** Sheet builder for الزبائن: balances + payments ledger + debts ledger. */
     private suspend fun customersSheets(): List<XlsxSheet> {
+        val unit = displayUnit()
         val customers = db.customerDao().getAllOnce()
         val invoices = db.invoiceDao().getAllOnce()
         val payments = db.paymentDao().getAllOnce()
@@ -149,8 +221,9 @@ class ExportRepository(
         val balanceSheet = XlsxSheet(
             name = "الزبائن",
             headers = listOf(
-                "الاسم", "الهاتف", "إجمالي المشتريات", "إجمالي المرتجعات",
-                "المدفوع نقدًا", "المردود نقدًا", "الرصيد", "حالة الرصيد"
+                "الاسم", "الهاتف", moneyHeader("إجمالي المشتريات", unit),
+                moneyHeader("إجمالي المرتجعات", unit), moneyHeader("المدفوع نقدًا", unit),
+                moneyHeader("المردود نقدًا", unit), moneyHeader("الرصيد", unit), "حالة الرصيد"
             ),
             rows = customers.map { customer ->
                 val ledger = ledgerByCustomer.getValue(customer.id)
@@ -162,11 +235,11 @@ class ExportRepository(
                 listOf(
                     XlsxCell.Text(customer.name),
                     XlsxCell.Text(customer.phone),
-                    XlsxCell.Num(ledger.totalPurchases, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(ledger.totalReturns, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(ledger.cashPaid, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(ledger.cashRefunded, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(ledger.balance, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.totalPurchases, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.totalReturns, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.cashPaid, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.cashRefunded, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.balance, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(status)
                 )
             },
@@ -174,12 +247,12 @@ class ExportRepository(
         )
         val paymentsSheet = XlsxSheet(
             name = "المدفوعات",
-            headers = listOf("التاريخ", "الزبون", "المبلغ", "ملاحظات"),
+            headers = listOf("التاريخ", "الزبون", moneyHeader("المبلغ", unit), "ملاحظات"),
             rows = payments.map { payment ->
                 listOf(
                     XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
                     XlsxCell.Text(customerName[payment.customerId] ?: "—"),
-                    XlsxCell.Num(payment.amount, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(payment.amount, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(payment.note)
                 )
             },
@@ -191,13 +264,13 @@ class ExportRepository(
         // later payments had already settled.
         val debtsSheet = XlsxSheet(
             name = "الديون",
-            headers = listOf("الزبون", "الرصيد المستحق الحالي"),
+            headers = listOf("الزبون", moneyHeader("الرصيد المستحق الحالي", unit)),
             rows = customers.mapNotNull { customer ->
                 val balance = ledgerByCustomer.getValue(customer.id).balance
                 if (balance > 0.01) {
                     listOf(
                         XlsxCell.Text(customer.name),
-                        XlsxCell.Num(balance, XlsxNumFormat.MONEY)
+                        XlsxCell.Num(Currency.toDisplay(balance, unit), XlsxNumFormat.MONEY)
                     )
                 } else null
             },
@@ -213,6 +286,7 @@ class ExportRepository(
 
     /** Sheet builder for المبيعات: invoice register + line-items register. */
     private suspend fun salesSheets(): List<XlsxSheet> {
+        val unit = displayUnit()
         val invoices = db.invoiceDao().getAllOnce()
         val items = db.invoiceItemDao().getAllOnce()
         val payments = db.paymentDao().getAllOnce()
@@ -235,8 +309,11 @@ class ExportRepository(
             // pre-dev.3 columns keep their order and meaning; a SYP invoice
             // shows its own total as the currency total and «—» for the rate.
             headers = listOf(
-                "الرقم", "التاريخ", "الزبون", "الإجمالي", "المرتجعات", "المدفوع", "المتبقي", "طريقة الدفع",
-                "عملة الفاتورة", "الإجمالي بعملة الفاتورة", "سعر الصرف الملتقط (مبيع)"
+                "الرقم", "التاريخ", "الزبون", moneyHeader("الإجمالي", unit),
+                moneyHeader("المرتجعات", unit), moneyHeader("المدفوع", unit),
+                moneyHeader("المتبقي", unit), "طريقة الدفع",
+                "عملة الفاتورة", "الإجمالي بعملة الفاتورة",
+                moneyHeader("سعر الصرف الملتقط (مبيع)", unit)
             ),
             rows = invoices.map { invoice ->
                 val liveRemaining = remainingByInvoice[invoice.id] ?: invoice.remaining
@@ -246,15 +323,15 @@ class ExportRepository(
                     XlsxCell.Text(invoice.serial),
                     XlsxCell.Text(Numbers.formatDateTime(invoice.createdAt)),
                     XlsxCell.Text(invoice.customerName),
-                    XlsxCell.Num(invoice.total, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(invoiceReturns, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(paidDisplay, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(liveRemaining, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(invoice.total, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(invoiceReturns, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(paidDisplay, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(liveRemaining, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(PaymentModes.label(invoice.paymentMode)),
                     XlsxCell.Text(invoice.currency),
                     XlsxCell.Num(invoice.totalCurrency ?: invoice.total, XlsxNumFormat.MONEY),
                     if (invoice.rateSellOld != null) {
-                        XlsxCell.Num(invoice.rateSellOld, XlsxNumFormat.MONEY)
+                        XlsxCell.Num(Currency.toDisplay(invoice.rateSellOld, unit), XlsxNumFormat.MONEY)
                     } else {
                         XlsxCell.Text("—")
                     }
@@ -264,15 +341,18 @@ class ExportRepository(
         )
         val itemsSheet = XlsxSheet(
             name = "بنود المبيعات",
-            headers = listOf("الفاتورة", "المنتج", "الوحدة", "الكمية", "سعر الوحدة", "المجموع"),
+            headers = listOf(
+                "الفاتورة", "المنتج", "الوحدة", "الكمية",
+                moneyHeader("سعر الوحدة", unit), moneyHeader("المجموع", unit)
+            ),
             rows = items.map { item ->
                 listOf(
                     XlsxCell.Text(serialById[item.invoiceId] ?: "—"),
                     XlsxCell.Text(item.displayName),
                     XlsxCell.Text(item.unit),
                     XlsxCell.Num(item.quantity, XlsxNumFormat.QTY),
-                    XlsxCell.Num(item.unitPrice, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(item.lineTotal, XlsxNumFormat.MONEY)
+                    XlsxCell.Num(Currency.toDisplay(item.unitPrice, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(item.lineTotal, unit), XlsxNumFormat.MONEY)
                 )
             },
             columnWidths = listOf(16.0, 32.0, 12.0, 12.0, 15.0, 15.0)
@@ -282,11 +362,15 @@ class ExportRepository(
 
     /** المرتجعات sheet: one row per refund event, items summarized from its snapshots. */
     private suspend fun returnsSheet(invoices: List<InvoiceEntity>): XlsxSheet {
+        val unit = displayUnit()
         val returns = db.returnDao().getAllOnce()
         val invoiceById = invoices.associateBy { it.id }
         return XlsxSheet(
             name = "المرتجعات",
-            headers = listOf("التاريخ", "الفاتورة", "الزبون", "الإجمالي", "المردود نقدًا", "البنود المرجعة"),
+            headers = listOf(
+                "التاريخ", "الفاتورة", "الزبون", moneyHeader("الإجمالي", unit),
+                moneyHeader("المردود نقدًا", unit), "البنود المرجعة"
+            ),
             rows = returns.map { ret ->
                 val summary = parseReturnItems(ret.itemsJson)
                     .joinToString("، ") { line -> "${line.name} × ${Numbers.qty(line.qty)}" }
@@ -294,8 +378,8 @@ class ExportRepository(
                     XlsxCell.Text(Numbers.formatDateTime(ret.createdAt)),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.serial ?: "—"),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.customerName ?: "—"),
-                    XlsxCell.Num(ret.total, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(ret.cashRefunded, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ret.total, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ret.cashRefunded, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(summary)
                 )
             },
@@ -309,37 +393,47 @@ class ExportRepository(
     }
 
     /**
-     * Sheet builder for المشتريات: invoice register + line-items register,
-     * mirroring the sales sheets. The stored per-invoice remaining IS the
-     * supplier balance truth on the buying side (no shared ledger there),
-     * and the currency columns are appended additively exactly like sales
-     * (issue currency, its total, and the captured BUY rate — the rate the
-     * USD costs were converted at).
+     * Sheet builder for المشتريات: invoice register + line-items register +
+     * the supplier ledger sheets, mirroring the sales sheets. DB v11:
+     * balances come from the ONE shared supplier ledger
+     * (buildSupplierLedger) — per-invoice remaining is the live FIFO
+     * figure after the supplier's settlements, and «المدفوع» derives as
+     * total − live remaining (the stored pair is the purchase-time record
+     * only). The currency columns are appended additively exactly like
+     * sales (issue currency, its total, and the captured BUY rate — the
+     * rate the USD costs were converted at).
      */
     private suspend fun purchasesSheets(): List<XlsxSheet> {
+        val unit = displayUnit()
         val purchases = db.purchaseDao().getAllOnce()
         val items = db.purchaseItemDao().getAllOnce()
+        val suppliers = db.supplierDao().getAllOnce()
+        val supplierPayments = db.supplierPaymentDao().getAllOnce()
         val serialById = purchases.associate { it.id to it.serial }
+        val remainingByPurchase = computePurchaseRemainingMap(purchases, supplierPayments)
 
         val purchasesSheet = XlsxSheet(
             name = "المشتريات",
             headers = listOf(
-                "الرقم", "التاريخ", "المورّد", "الإجمالي", "المدفوع", "المتبقي للمورّد", "طريقة الدفع",
-                "عملة الفاتورة", "الإجمالي بعملة الفاتورة", "سعر الصرف الملتقط (شراء)"
+                "الرقم", "التاريخ", "المورّد", moneyHeader("الإجمالي", unit),
+                moneyHeader("المدفوع", unit), moneyHeader("المتبقي للمورّد", unit), "طريقة الدفع",
+                "عملة الفاتورة", "الإجمالي بعملة الفاتورة",
+                moneyHeader("سعر الصرف الملتقط (شراء)", unit)
             ),
             rows = purchases.map { purchase ->
+                val liveRemaining = remainingByPurchase[purchase.id] ?: purchase.remaining
                 listOf(
                     XlsxCell.Text(purchase.serial),
                     XlsxCell.Text(Numbers.formatDateTime(purchase.createdAt)),
                     XlsxCell.Text(purchase.supplierName),
-                    XlsxCell.Num(purchase.total, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(purchase.paid, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(purchase.remaining, XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(purchase.total, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(purchase.total - liveRemaining, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(liveRemaining, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(PaymentModes.label(purchase.paymentMode)),
                     XlsxCell.Text(purchase.currency),
                     XlsxCell.Num(purchase.totalCurrency ?: purchase.total, XlsxNumFormat.MONEY),
                     if (purchase.rateBuyOld != null) {
-                        XlsxCell.Num(purchase.rateBuyOld, XlsxNumFormat.MONEY)
+                        XlsxCell.Num(Currency.toDisplay(purchase.rateBuyOld, unit), XlsxNumFormat.MONEY)
                     } else {
                         XlsxCell.Text("—")
                     }
@@ -349,20 +443,89 @@ class ExportRepository(
         )
         val itemsSheet = XlsxSheet(
             name = "بنود المشتريات",
-            headers = listOf("الفاتورة", "المنتج", "الوحدة", "الكمية", "سعر الشراء", "المجموع"),
+            headers = listOf(
+                "الفاتورة", "المنتج", "الوحدة", "الكمية",
+                moneyHeader("سعر الشراء", unit), moneyHeader("المجموع", unit)
+            ),
             rows = items.map { item ->
                 listOf(
                     XlsxCell.Text(serialById[item.invoiceId] ?: "—"),
                     XlsxCell.Text(item.displayName),
                     XlsxCell.Text(item.unit),
                     XlsxCell.Num(item.quantity, XlsxNumFormat.QTY),
-                    XlsxCell.Num(item.unitCost, XlsxNumFormat.MONEY),
-                    XlsxCell.Num(item.lineTotal, XlsxNumFormat.MONEY)
+                    XlsxCell.Num(Currency.toDisplay(item.unitCost, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(item.lineTotal, unit), XlsxNumFormat.MONEY)
                 )
             },
             columnWidths = listOf(16.0, 32.0, 12.0, 12.0, 15.0, 15.0)
         )
-        return listOf(purchasesSheet, itemsSheet)
+        return listOf(purchasesSheet, itemsSheet) +
+            suppliersSheets(suppliers, purchases, supplierPayments, unit)
+    }
+
+    /**
+     * Sheet builder for المورّدون (DB v11): ledger balances + settlements
+     * register — the mirror of [customersSheets]' balance/payments pair.
+     * The balance is exported SIGNED: a negative is marked «رصيد لنا عند
+     * المورّد» (the shop overpaid), never clamped to 0.
+     */
+    private suspend fun suppliersSheets(
+        suppliers: List<SupplierEntity>,
+        purchases: List<PurchaseInvoiceEntity>,
+        supplierPayments: List<SupplierPaymentEntity>,
+        unit: DisplayUnit
+    ): List<XlsxSheet> {
+        val supplierName = suppliers.associate { it.id to it.name }
+        val purchasesBySupplier = purchases.filter { it.supplierId != null }
+            .groupBy { it.supplierId!! }
+        val paymentsBySupplier = supplierPayments.groupBy { it.supplierId }
+        val ledgerBySupplier = suppliers.associate { supplier ->
+            supplier.id to buildSupplierLedger(
+                purchasesBySupplier[supplier.id].orEmpty(),
+                paymentsBySupplier[supplier.id].orEmpty()
+            )
+        }
+
+        val balanceSheet = XlsxSheet(
+            name = "المورّدون",
+            headers = listOf(
+                "الاسم", "الهاتف", moneyHeader("إجمالي المشتريات", unit),
+                moneyHeader("المدفوع عند الشراء", unit), moneyHeader("تسديدات لاحقة", unit),
+                moneyHeader("المستحق الحالي", unit), "حالة الرصيد"
+            ),
+            rows = suppliers.map { supplier ->
+                val ledger = ledgerBySupplier.getValue(supplier.id)
+                val status = when {
+                    ledger.rawBalance > 0.01 -> "مستحق للمورّد"
+                    ledger.rawBalance < -0.01 -> "رصيد لنا عند المورّد"
+                    else -> "مسدد بالكامل"
+                }
+                listOf(
+                    XlsxCell.Text(supplier.name),
+                    XlsxCell.Text(supplier.phone),
+                    XlsxCell.Num(Currency.toDisplay(ledger.totalPurchases, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.paidAtPurchase, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.settlements, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Num(Currency.toDisplay(ledger.outstanding, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Text(status)
+                )
+            },
+            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0, 18.0, 24.0)
+        )
+        val paymentsSheet = XlsxSheet(
+            name = "دفعات المورّدين",
+            headers = listOf("التاريخ", "المورّد", moneyHeader("المبلغ", unit), "ملاحظات"),
+            rows = supplierPayments.map { payment ->
+                listOf(
+                    XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
+                    XlsxCell.Text(supplierName[payment.supplierId] ?: "—"),
+                    XlsxCell.Num(Currency.toDisplay(payment.amount, unit), XlsxNumFormat.MONEY),
+                    XlsxCell.Text(payment.note)
+                )
+            },
+            columnWidths = listOf(24.0, 30.0, 16.0, 34.0)
+        )
+        return listOf(balanceSheet, paymentsSheet)
     }
 
     /**
@@ -378,6 +541,8 @@ class ExportRepository(
 
     /** «ملخص» sheet: two-column label/value headline figures from one-shot DAO reads. */
     private suspend fun summarySheets(): List<XlsxSheet> {
+        val unit = displayUnit()
+        val u = "(${Currency.displayUnitLabel(unit)})"
         val products = db.productDao().getAllOnce()
         val inventory = db.inventoryDao().getAllOnce()
         val customers = db.customerDao().getAllOnce()
@@ -387,10 +552,10 @@ class ExportRepository(
 
         // ONE shared valuation (dev.7): the same pools the Inventory header
         // and the Dashboard sum — variants value themselves, at their own
-        // purchase prices when set.
+        // purchase prices when set (buy pegs resolved at the quote, DB v10).
         val stockValue = stockPools(
             products, db.variantDao().getAllOnce(), inventory
-        ).sumOf { it.costValue }
+        ).sumOf { it.costValue(buyOldRate()) }
         // v1.8.1 shared model (buildCustomerLedger): outstanding debts are
         // the POSITIVE side of the per-customer balances, customer credits
         // the negative side, and «paid» is cash only — the lump مرتجع credit
@@ -420,34 +585,47 @@ class ExportRepository(
         val summaryRows = mutableListOf(
             row("تاريخ التقرير", XlsxCell.Text(Numbers.formatDateTime(System.currentTimeMillis()))),
             row("عدد المنتجات", XlsxCell.Num(products.size.toDouble())),
-            row("قيمة المخزون بسعر الشراء (ل.س)", XlsxCell.Num(stockValue, XlsxNumFormat.MONEY)),
+            row("قيمة المخزون بسعر الشراء $u", XlsxCell.Num(Currency.toDisplay(stockValue, unit), XlsxNumFormat.MONEY)),
             row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
             row("إجمالي الفواتير", XlsxCell.Num(invoices.size.toDouble())),
-            row("إجمالي المبيعات (ل.س)", XlsxCell.Num(invoices.sumOf { it.total }, XlsxNumFormat.MONEY)),
-            row("إجمالي المرتجعات (ل.س)", XlsxCell.Num(returnsTotal, XlsxNumFormat.MONEY)),
+            row("إجمالي المبيعات $u", XlsxCell.Num(Currency.toDisplay(invoices.sumOf { it.total }, unit), XlsxNumFormat.MONEY)),
+            row("إجمالي المرتجعات $u", XlsxCell.Num(Currency.toDisplay(returnsTotal, unit), XlsxNumFormat.MONEY)),
             row(
-                "صافي المبيعات (ل.س)",
-                XlsxCell.Num(invoices.sumOf { it.total } - returnsTotal, XlsxNumFormat.MONEY)
+                "صافي المبيعات $u",
+                XlsxCell.Num(Currency.toDisplay(invoices.sumOf { it.total } - returnsTotal, unit), XlsxNumFormat.MONEY)
             ),
-            row("إجمالي المدفوع نقدًا (ل.س)", XlsxCell.Num(cashCollected, XlsxNumFormat.MONEY)),
-            row("الديون المستحقة الحالية (ل.س)", XlsxCell.Num(outstanding, XlsxNumFormat.MONEY))
+            row("إجمالي المدفوع نقدًا $u", XlsxCell.Num(Currency.toDisplay(cashCollected, unit), XlsxNumFormat.MONEY)),
+            row("الديون المستحقة الحالية $u", XlsxCell.Num(Currency.toDisplay(outstanding, unit), XlsxNumFormat.MONEY))
         )
         if (customerCredits > 0.0) {
-            summaryRows += row("أرصدة دائنة للزبائن (ل.س)", XlsxCell.Num(customerCredits, XlsxNumFormat.MONEY))
+            summaryRows += row("أرصدة دائنة للزبائن $u", XlsxCell.Num(Currency.toDisplay(customerCredits, unit), XlsxNumFormat.MONEY))
         }
         // v1.2-dev.4 (additive rows, appended last): the buying side's
         // headline figures — purchase count, total bought in, and what the
-        // shop still owes its suppliers (Σ stored per-invoice remaining,
-        // the buying side's balance truth).
+        // shop still owes its suppliers. DB v11: the payable figure is the
+        // shared supplier ledger's Σ outstanding (after settlements), not
+        // the frozen Σ stored remaining.
         val purchases = db.purchaseDao().getAllOnce()
+        val supplierPayments = db.supplierPaymentDao().getAllOnce()
+        val purchasesBySupplier = purchases.filter { it.supplierId != null }
+            .groupBy { it.supplierId!! }
+        val paymentsBySupplier = supplierPayments.groupBy { it.supplierId }
+        val supplierOutstanding = purchasesBySupplier.keys.sumOf { supplierId ->
+            buildSupplierLedger(
+                purchasesBySupplier[supplierId].orEmpty(),
+                paymentsBySupplier[supplierId].orEmpty()
+            ).outstanding
+        } + purchases.filter { it.supplierId == null }.sumOf {
+            maxOf(0.0, it.total - it.paid)
+        }
         summaryRows += row("عدد فواتير الشراء", XlsxCell.Num(purchases.size.toDouble()))
         summaryRows += row(
-            "إجمالي المشتريات (ل.س)",
-            XlsxCell.Num(purchases.sumOf { it.total }, XlsxNumFormat.MONEY)
+            "إجمالي المشتريات $u",
+            XlsxCell.Num(Currency.toDisplay(purchases.sumOf { it.total }, unit), XlsxNumFormat.MONEY)
         )
         summaryRows += row(
-            "المستحق الحالي للمورّدين (ل.س)",
-            XlsxCell.Num(purchases.sumOf { it.remaining }, XlsxNumFormat.MONEY)
+            "المستحق الحالي للمورّدين $u",
+            XlsxCell.Num(Currency.toDisplay(supplierOutstanding, unit), XlsxNumFormat.MONEY)
         )
         val sheet = XlsxSheet(
             name = "ملخص",

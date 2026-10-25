@@ -63,6 +63,8 @@ import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.CrashTrap
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -177,6 +179,8 @@ fun CustomerDetailScreen(
         }
     })
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     var showPayDialog by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
@@ -284,7 +288,7 @@ fun CustomerDetailScreen(
                                 color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                             )
                             Text(
-                                Numbers.money(headerLedger.creditAmount) + " ل.س",
+                                Currency.displayMoney(headerLedger.creditAmount, displayUnit),
                                 style = MaterialTheme.typography.displaySmall,
                                 color = MaterialTheme.colorScheme.inversePrimary,
                                 fontWeight = FontWeight.ExtraBold
@@ -296,7 +300,7 @@ fun CustomerDetailScreen(
                                 color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                             )
                             Text(
-                                Numbers.money(state.debtAmount) + " ل.س",
+                                Currency.displayMoney(state.debtAmount, displayUnit),
                                 style = MaterialTheme.typography.displaySmall,
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
                                 fontWeight = FontWeight.ExtraBold
@@ -327,19 +331,19 @@ fun CustomerDetailScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         LedgerStatCard(
                             "إجمالي المشتريات",
-                            Numbers.money(ledger?.totalPurchases ?: 0.0) + " ل.س",
+                            Currency.displayMoney(ledger?.totalPurchases ?: 0.0, displayUnit),
                             Modifier.weight(1f)
                         )
                         LedgerStatCard(
                             "إجمالي المرتجعات",
-                            Numbers.money(ledger?.totalReturns ?: 0.0) + " ل.س",
+                            Currency.displayMoney(ledger?.totalReturns ?: 0.0, displayUnit),
                             Modifier.weight(1f)
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         LedgerStatCard(
                             "إجمالي المدفوع نقدًا",
-                            Numbers.money(ledger?.cashPaid ?: 0.0) + " ل.س",
+                            Currency.displayMoney(ledger?.cashPaid ?: 0.0, displayUnit),
                             Modifier.weight(1f)
                         )
                         LedgerStatCard(
@@ -351,7 +355,7 @@ fun CustomerDetailScreen(
                     if ((ledger?.cashRefunded ?: 0.0) > 0.0) {
                         LedgerStatCard(
                             "المردود نقدًا للزبون",
-                            Numbers.money(ledger?.cashRefunded ?: 0.0) + " ل.س",
+                            Currency.displayMoney(ledger?.cashRefunded ?: 0.0, displayUnit),
                             Modifier.fillMaxWidth()
                         )
                     }
@@ -405,7 +409,7 @@ fun CustomerDetailScreen(
                                     // the shared ledger (after this invoice's
                                     // returns and FIFO-allocated later payments),
                                     // not the sale-time snapshot on the invoice.
-                                    "المجموع ${Numbers.money(invoice.total)} • المدفوع ${Numbers.money(invoice.paid)} • المتبقي ${Numbers.money(state.ledger?.remainingFor(invoice.id) ?: invoice.remaining)} ل.س",
+                                    "المجموع ${Currency.displayMoney(invoice.total, displayUnit)} • المدفوع ${Currency.displayMoney(invoice.paid, displayUnit)} • المتبقي ${Currency.displayMoney(state.ledger?.remainingFor(invoice.id) ?: invoice.remaining, displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -435,7 +439,7 @@ fun CustomerDetailScreen(
                                 )
                             }
                             Text(
-                                Numbers.money(payment.amount) + " ل.س",
+                                Currency.displayMoney(payment.amount, displayUnit),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -457,11 +461,11 @@ fun CustomerDetailScreen(
             title = { Text("تسديد دفعة") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("الدين الحالي: ${Numbers.money(state.debtAmount)} ل.س")
+                    Text("الدين الحالي: ${Currency.displayMoney(state.debtAmount, displayUnit)}")
                     PremiumTextField(
                         value = amountText,
                         onValueChange = { amountText = Numbers.sanitizeDecimal(it); payError = null },
-                        label = "مبلغ الدفعة (ل.س)",
+                        label = "مبلغ الدفعة (${Currency.displayUnitLabel(displayUnit)})",
                         keyboardType = KeyboardType.Decimal
                     )
                     payError?.let {
@@ -471,7 +475,9 @@ fun CustomerDetailScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val amount = Numbers.parseDecimal(amountText)
+                    // v1.3: the field is denominated in the display unit —
+                    // convert back to canonical OLD before validating/storing.
+                    val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
                     when {
                         amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
                         amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"

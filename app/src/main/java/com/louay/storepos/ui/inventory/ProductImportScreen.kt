@@ -61,6 +61,9 @@ import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.WarmCard
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
@@ -150,6 +153,10 @@ fun ProductImportScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // v1.3: preview prices are canonical OLD after parse — render them in
+    // the shop's display denomination like every other figure.
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     var phase by remember { mutableStateOf<ImportPhase>(ImportPhase.Idle) }
     var replaceStock by remember { mutableStateOf(false) }
     var templateBusy by remember { mutableStateOf(false) }
@@ -341,7 +348,7 @@ fun ProductImportScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(preview.rows, key = { it.parsed.rowNumber }) { row ->
-                            ImportPreviewRowCard(row)
+                            ImportPreviewRowCard(row, displayUnit)
                         }
                     }
                     ArtisanBottomBar(Modifier.fillMaxWidth()) {
@@ -408,6 +415,14 @@ fun ProductImportScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (result.pegsSet > 0 || result.pegsCleared > 0) {
+                        Text(
+                            "روابط الدولار: عُيّن ${Numbers.int(result.pegsSet)}، " +
+                                "وأُلغي ${Numbers.int(result.pegsCleared)}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     PrimaryButton(
                         text = "تم",
@@ -464,7 +479,10 @@ fun ProductImportScreen(
 
 /** One preview row: verdict icon in a tonal circle + name + the reason/note line. */
 @Composable
-private fun ImportPreviewRowCard(row: com.louay.storepos.data.repo.ImportPreviewRow) {
+private fun ImportPreviewRowCard(
+    row: com.louay.storepos.data.repo.ImportPreviewRow,
+    displayUnit: DisplayUnit
+) {
     val parsed = row.parsed
     val (icon, verdict) = when (row.action) {
         ImportAction.CREATE -> Icons.Filled.FileUpload to "إنشاء جديد"
@@ -512,7 +530,7 @@ private fun ImportPreviewRowCard(row: com.louay.storepos.data.repo.ImportPreview
                     else -> buildString {
                         append(verdict)
                         parsed.quantity?.let { append(" — الكمية: ${Numbers.qty(it)}") }
-                        parsed.sellPrice?.let { append(" — البيع: ${Numbers.money(it)} ل.س") }
+                        parsed.sellPrice?.let { append(" — البيع: ${Currency.displayMoney(it, displayUnit)}") }
                         parsed.barcode?.let { append(" — $it") }
                         if (row.note.isNotEmpty()) append(" — ${row.note}")
                     }

@@ -137,6 +137,7 @@ import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
+import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.HeldSaleLines
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
@@ -305,13 +306,14 @@ class PosViewModel(
         storeName: String,
         storePhone: String,
         logo: android.graphics.Bitmap? = null,
+        displayUnit: DisplayUnit = DisplayUnit.OLD,
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
             val invoiceData = salesRepository.loadInvoice(invoiceId) ?: return@launch
             ThermalPrinter.printInvoice(
                 context.applicationContext, settings, invoiceData, storeName, storePhone,
-                logo = logo
+                logo = logo, displayUnit = displayUnit
             ).onFailure { e -> onError(e.message ?: "فشلت الطباعة الحرارية") }
         }
     }
@@ -424,7 +426,8 @@ class PosViewModel(
         currency: String = Currencies.SYP,
         rateSellOld: Double? = null,
         rateBuyOld: Double? = null,
-        totalCurrency: Double? = null
+        totalCurrency: Double? = null,
+        buyOldRate: Double? = null
     ) {
         viewModelScope.launch {
             val result = runCatching {
@@ -433,7 +436,8 @@ class PosViewModel(
                     currency = currency,
                     rateSellOld = rateSellOld,
                     rateBuyOld = rateBuyOld,
-                    totalCurrency = totalCurrency
+                    totalCurrency = totalCurrency,
+                    buyOldRate = buyOldRate
                 )
             }
             if (result.isSuccess) clearCart()
@@ -470,6 +474,8 @@ fun PosScreen(
     // USD surface below keys off this one value; null = exactly dev.2.
     val usdEnabled by container.settingsRepository.usdEnabled
         .collectAsStateWithLifecycle(initialValue = false)
+    val displayUnit by container.settingsRepository.displayUnit
+        .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val lastRateQuote by container.settingsRepository.lastRateQuote
         .collectAsStateWithLifecycle(initialValue = null)
     val rateQuote: RateQuote? = if (usdEnabled) lastRateQuote else null
@@ -662,7 +668,7 @@ fun PosScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "شراء ${Numbers.money(rateQuote.buyOld)} • مبيع ${Numbers.money(rateQuote.sellOld)} ل.س",
+                                    "شراء ${Currency.displayMoney(rateQuote.buyOld, displayUnit)} • مبيع ${Currency.displayMoney(rateQuote.sellOld, displayUnit)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -746,6 +752,7 @@ fun PosScreen(
                         PosTile(
                             product = product,
                             rateQuote = rateQuote,
+                            displayUnit = displayUnit,
                             inCartQty = inCartQty,
                             modifier = Modifier.entranceRise(product.id, index, seenTileKeys),
                             onTap = {
@@ -811,6 +818,7 @@ fun PosScreen(
                 itemCount = itemCount,
                 total = total,
                 rateQuote = rateQuote,
+                displayUnit = displayUnit,
                 cartCurrency = cartCurrency,
                 onCurrencyChange = { cartCurrency = it },
                 enabled = cart.isNotEmpty(),
@@ -900,7 +908,7 @@ fun PosScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "السعر: ${Numbers.money(Currency.effectiveSellPrice(product, variant, rateQuote?.sellOld))} ل.س",
+                                    "السعر: ${Currency.displayMoney(Currency.effectiveSellPrice(product, variant, rateQuote?.sellOld), displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -944,6 +952,7 @@ fun PosScreen(
             CheckoutSheetContent(
                 cart = cart,
                 total = total,
+                displayUnit = displayUnit,
                 cartCurrency = cartCurrency,
                 onCartCurrencyChange = { newCurrency ->
                     // A paid amount typed in one currency is meaningless in
@@ -990,9 +999,18 @@ fun PosScreen(
                     val displayTotal = if (inUsd) {
                         Currency.roundUsd(total / sellRate!!)
                     } else total
+                    // paidText is typed in the ENTRY currency: USD when the
+                    // toggle is on $, otherwise the shop's DISPLAY unit.
                     val paidDisplay = when (paymentMode) {
                         PaymentModes.FULL -> displayTotal
                         PaymentModes.PARTIAL -> Numbers.parseDecimal(paidText)
+                        else -> 0.0
+                    }
+                    val paidSyp = when (paymentMode) {
+                        PaymentModes.FULL -> total
+                        PaymentModes.PARTIAL ->
+                            if (inUsd) Currency.usdToSyp(paidDisplay, sellRate!!)
+                            else Currency.fromDisplay(paidDisplay, displayUnit)
                         else -> 0.0
                     }
                     when {
@@ -1005,16 +1023,9 @@ fun PosScreen(
                         }
                         paymentMode != PaymentModes.FULL && selectedCustomer == null ->
                             checkoutError = "اختر زبونًا مسجلًا أولًا — الزبون العابر يدفع كاملًا فقط"
-                        paymentMode == PaymentModes.PARTIAL && (paidDisplay <= 0.0 || paidDisplay >= displayTotal) ->
+                        paymentMode == PaymentModes.PARTIAL && (paidSyp <= 0.0 || paidSyp >= total) ->
                             checkoutError = "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
                         else -> {
-                            val paidSyp = when (paymentMode) {
-                                PaymentModes.FULL -> total
-                                PaymentModes.PARTIAL ->
-                                    if (inUsd) Currency.usdToSyp(paidDisplay, sellRate!!)
-                                    else paidDisplay
-                                else -> 0.0
-                            }
                             busy = true
                             checkoutError = null
                             viewModel.checkout(
@@ -1023,6 +1034,9 @@ fun PosScreen(
                                 rateSellOld = if (inUsd) sellRate else null,
                                 rateBuyOld = if (inUsd) quote?.buyOld else null,
                                 totalCurrency = if (inUsd) displayTotal else null,
+                                // DB v10: the LIVE quote's buy rate (any invoice
+                                // currency) resolves buy-pegged cost snapshots.
+                                buyOldRate = quote?.buyOld,
                                 onResult = { result ->
                                 busy = false
                                 result
@@ -1045,7 +1059,8 @@ fun PosScreen(
                                                 settings = thermalSettings,
                                                 storeName = session?.storeName ?: "",
                                                 storePhone = session?.ownerPhone ?: "",
-                                                logo = logoBitmap
+                                                logo = logoBitmap,
+                                                displayUnit = displayUnit
                                             ) { errorMessage ->
                                                 Toast.makeText(
                                                     context,
@@ -1160,7 +1175,7 @@ fun PosScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        "المجموع عند التعليق: ${Numbers.money(held.totalAtHold)} ل.س",
+                                        "المجموع عند التعليق: ${Currency.displayMoney(held.totalAtHold, displayUnit)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1230,7 +1245,7 @@ fun PosScreen(
             text = {
                 Text(
                     "ستُحذف «${held.label.ifBlank { "بيعة بدون اسم" }}» " +
-                        "(${Numbers.money(held.totalAtHold)} ل.س عند التعليق) نهائيًا."
+                        "(${Currency.displayMoney(held.totalAtHold, displayUnit)} عند التعليق) نهائيًا."
                 )
             },
             confirmButton = {
@@ -1273,6 +1288,7 @@ fun PosScreen(
 private fun PosTile(
     product: ProductWithStock,
     rateQuote: RateQuote? = null,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
     inCartQty: Double,
     onTap: () -> Unit,
     onPlus: () -> Unit,
@@ -1289,9 +1305,9 @@ private fun PosTile(
     // primary price. A pegged product names its USD base instead of a
     // back-computed equivalent.
     val tileSecondary = if (product.usdSellPrice != null && rateQuote != null) {
-        Currency.pegSecondaryLine(tilePrice, product.usdSellPrice)
+        Currency.pegSecondaryLine(tilePrice, product.usdSellPrice, displayUnit)
     } else {
-        Currency.secondaryLine(tilePrice, rateQuote?.sellOld)
+        Currency.secondaryLine(tilePrice, displayUnit, rateQuote?.sellOld)
     }
     WarmCard(
         modifier = modifier,
@@ -1321,7 +1337,7 @@ private fun PosTile(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "${Numbers.money(tilePrice)} ل.س",
+                Currency.displayMoney(tilePrice, displayUnit),
                 style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
                 modifier = Modifier.weight(1f)
             )
@@ -1435,6 +1451,7 @@ private fun CartSummaryBar(
     itemCount: Int,
     total: Double,
     rateQuote: RateQuote? = null,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
     cartCurrency: String = Currencies.SYP,
     onCurrencyChange: (String) -> Unit = {},
     enabled: Boolean,
@@ -1479,9 +1496,9 @@ private fun CartSummaryBar(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
                 )
-                AnimatedCartTotal(total = total)
+                AnimatedCartTotal(total = total, displayUnit = displayUnit)
                 // v1.2-dev.3: the cart total on the other two scales.
-                Currency.secondaryLine(total, rateQuote?.sellOld)?.let { secondary ->
+                Currency.secondaryLine(total, displayUnit, rateQuote?.sellOld)?.let { secondary ->
                     Text(
                         secondary,
                         style = MaterialTheme.typography.labelMedium,
@@ -1508,14 +1525,14 @@ private fun CartSummaryBar(
 
 /** The cart total, rolling to its new figure on every change (v3 motion). */
 @Composable
-private fun AnimatedCartTotal(total: Double) {
+private fun AnimatedCartTotal(total: Double, displayUnit: DisplayUnit = DisplayUnit.NEW) {
     val style = MaterialTheme.typography.headlineMedium.copy(
         fontSize = 28.sp,
         fontWeight = FontWeight.ExtraBold,
         color = MaterialTheme.colorScheme.inverseOnSurface
     )
     if (!LocalAnimationsEnabled.current) {
-        Text("${Numbers.money(total)} ل.س", style = style, maxLines = 1)
+        Text(Currency.displayMoney(total, displayUnit), style = style, maxLines = 1)
         return
     }
     AnimatedContent(
@@ -1526,7 +1543,7 @@ private fun AnimatedCartTotal(total: Double) {
         },
         label = "cartTotal"
     ) { animatedTotal ->
-        Text("${Numbers.money(animatedTotal)} ل.س", style = style, maxLines = 1)
+        Text(Currency.displayMoney(animatedTotal, displayUnit), style = style, maxLines = 1)
     }
 }
 
@@ -1570,6 +1587,7 @@ private fun PosCurrencyChip(cartCurrency: String, onCurrencyChange: (String) -> 
 private fun CheckoutSheetContent(
     cart: List<CartLine>,
     total: Double,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
     cartCurrency: String = Currencies.SYP,
     onCartCurrencyChange: (String) -> Unit = {},
     rateQuote: RateQuote? = null,
@@ -1606,20 +1624,24 @@ private fun CheckoutSheetContent(
     val sellRate = rateQuote?.sellOld
     fun displayMoney(syp: Double): String =
         if (inUsd) Currency.moneyUsdFromSyp(syp, sellRate) ?: ""
-        else Numbers.money(syp) + " ل.س"
+        else Currency.displayMoney(syp, displayUnit)
     // Cents-rounded, mirroring the parent's confirm logic exactly — the
     // sheet's remaining and the stored totalCurrency can never disagree.
     val displayTotal = if (inUsd) {
         Currency.roundUsd(Currency.sypToUsd(total, sellRate) ?: 0.0)
     } else total
+    // paidText is typed in the DISPLAY unit (SYP mode) — convert back to
+    // canonical OLD here so remaining compares canonical to canonical.
     val paidAmount = when (paymentMode) {
         PaymentModes.FULL -> displayTotal
-        PaymentModes.PARTIAL -> Numbers.parseDecimal(paidText)
+        PaymentModes.PARTIAL ->
+            if (inUsd) Numbers.parseDecimal(paidText)
+            else Currency.fromDisplay(Numbers.parseDecimal(paidText), displayUnit)
         else -> 0.0
     }
     val remaining = (displayTotal - paidAmount).coerceAtLeast(0.0)
     val remainingText = if (inUsd) Currency.moneyUsd(remaining)
-    else Numbers.money(remaining) + " ل.س"
+    else Currency.displayMoney(remaining, displayUnit)
 
     Column(
         modifier = Modifier
@@ -1657,8 +1679,8 @@ private fun CheckoutSheetContent(
             )
             if (inUsd) {
                 Text(
-                    "سعر الصرف (مبيع): ${Numbers.money(sellRate ?: 0.0)} ل.س/$ — " +
-                        "المجموع بالليرة: ${Numbers.money(total)} ل.س",
+                    "سعر الصرف (مبيع): ${Currency.displayMoney(sellRate ?: 0.0, displayUnit)}/$ — " +
+                        "المجموع بالليرة: ${Currency.displayMoney(total, displayUnit)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1826,7 +1848,7 @@ private fun CheckoutSheetContent(
             PosFormField(
                 value = paidText,
                 onValueChange = { onPaidTextChange(Numbers.sanitizeDecimal(it)) },
-                label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (ل.س)",
+                label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (${Currency.displayUnitLabel(displayUnit)})",
                 keyboardType = KeyboardType.Decimal
             )
         }
