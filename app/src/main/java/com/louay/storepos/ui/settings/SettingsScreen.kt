@@ -987,6 +987,60 @@ fun SettingsScreen(container: AppContainer) {
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+                    // Battery exemption (v1.3-dev.7, owner): Android does
+                    // not let an app exempt ITSELF — the official system
+                    // dialog is one tap away here, and once granted the
+                    // background uploads stop being frozen by Doze/OEM
+                    // battery managers. Re-read on every resume.
+                    var batteryTick by remember { mutableStateOf(0) }
+                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) batteryTick++
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+                    val ignoringBattery = remember(batteryTick) {
+                        (context.getSystemService(android.content.Context.POWER_SERVICE)
+                            as android.os.PowerManager)
+                            .isIgnoringBatteryOptimizations(context.packageName)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (ignoringBattery) {
+                                "تشغيل الخلفية دون قيود: مفعّل"
+                            } else {
+                                "تشغيل الخلفية دون قيود: غير مفعّل"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!ignoringBattery) {
+                            TextButton(onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            android.provider.Settings
+                                                .ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+                                        ).apply {
+                                            data = Uri.parse("package:" + context.packageName)
+                                        }
+                                    )
+                                }.onFailure {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                android.provider.Settings
+                                                    .ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
+                                            )
+                                        )
+                                    }
+                                }
+                            }) { Text("تفعيل") }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SandButton(
                             text = "ربط تيليجرام",
