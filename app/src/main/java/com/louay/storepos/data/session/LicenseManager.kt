@@ -233,9 +233,11 @@ class LicenseManager(
 
     /**
      * Checks a typed code against the current profile identity. Codes are
-     * tried against three candidate ISSUE months — the effective day's
-     * month and its neighbours — because the generator stamps the month
-     * it runs in, which may sit either side of the buyer's clock. A code
+     * tried against candidate ISSUE months spanning the previous month
+     * through 12 months ahead of the effective day's month: the window
+     * absorbs clock skew between the generator and the buyer's device,
+     * and lets a buyer who prepaid a year enter all 12 codes the same
+     * day (each still redeems exactly once and stacks +30 days). A code
      * whose issue month was already redeemed is [VerifyResult.ALREADY_USED]
      * (each code pays once; re-typing it is not a wrong-code attempt and
      * does not feed the throttle). A fresh match grants 30 days:
@@ -268,11 +270,11 @@ class LicenseManager(
             .split(',')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-        val candidates = listOf(
-            effectiveMonth,
-            effectiveMonth.minusMonths(1),
-            effectiveMonth.plusMonths(1)
-        )
+        // Issue-month window: the previous month through 12 months ahead,
+        // so a buyer who prepaid a year of codes can enter them all today.
+        val candidates = (ISSUE_WINDOW_PAST..ISSUE_WINDOW_FUTURE).map {
+            effectiveMonth.plusMonths(it.toLong())
+        }
         for (month in candidates) {
             if (LicenseCore.matches(rawCode, profile.storeName, profile.ownerPhone, month.toString())) {
                 if (month.toString() in redeemed) return VerifyResult.ALREADY_USED
@@ -322,5 +324,9 @@ class LicenseManager(
 
         /** Days of selling one redeemed code grants, counted from redemption. */
         const val PAID_DAYS: Long = 30L
+
+        /** Issue-month acceptance window, relative to the effective month. */
+        const val ISSUE_WINDOW_PAST: Int = -1
+        const val ISSUE_WINDOW_FUTURE: Int = 12
     }
 }
