@@ -52,6 +52,7 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.local.InvoiceEntity
 import com.louay.storepos.data.local.PaymentEntity
+import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.repo.CustomerLedger
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
@@ -76,9 +77,14 @@ data class CustomerDetailState(
     val customer: CustomerEntity? = null,
     val invoices: List<InvoiceEntity> = emptyList(),
     val payments: List<PaymentEntity> = emptyList(),
+    /** All returns against this customer's invoices (per-invoice paid derivation). */
+    val returns: List<ReturnEntity> = emptyList(),
     /** The shared ledger (v1.8.1) — the ONLY source of balance figures here. */
     val ledger: CustomerLedger? = null
 ) {
+    /** Returns total per invoice id — the invoice-row paid figure's input. */
+    val returnsByInvoice: Map<Long, Double>
+        get() = returns.groupBy { it.invoiceId }.mapValues { e -> e.value.sumOf { it.total } }
     /** Signed balance: positive = debt on the customer, negative = credit in his favour. NEVER clamped. */
     val balance: Double get() = ledger?.balance ?: 0.0
 
@@ -137,6 +143,17 @@ class CustomerDetailViewModel(
                         }
                         .collect { list ->
                             state.value = state.value.copy(payments = list)
+                        }
+                }
+                launch {
+                    salesRepository.observeReturnsByCustomer(customerId)
+                        .catch { e ->
+                            if (e is CancellationException) throw e
+                            CrashTrap.recordNonFatal(e, "customer_returns")
+                            emit(emptyList())
+                        }
+                        .collect { list ->
+                            state.value = state.value.copy(returns = list)
                         }
                 }
                 launch {
@@ -404,12 +421,20 @@ fun CustomerDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                // v1.8.1: المتبقي is the truthful figure from
+                                // the shared ledger (after this invoice's
+                                // returns and FIFO-allocated later payments),
+                                // not the sale-time snapshot on the invoice.
+                                // M2: المدفوع is DERIVED exactly like the
+                                // invoice screen (total − this invoice's
+                                // returns − live remaining) — the stored
+                                // invoice.paid is frozen at sale time and
+                                // stopped footing after later settlements.
+                                val rowRemaining = state.ledger?.remainingFor(invoice.id) ?: invoice.remaining
+                                val rowPaid = invoice.total -
+                                    (state.returnsByInvoice[invoice.id] ?: 0.0) - rowRemaining
                                 Text(
-                                    // v1.8.1: المتبقي is the truthful figure from
-                                    // the shared ledger (after this invoice's
-                                    // returns and FIFO-allocated later payments),
-                                    // not the sale-time snapshot on the invoice.
-                                    "المجموع ${Currency.displayMoney(invoice.total, displayUnit)} • المدفوع ${Currency.displayMoney(invoice.paid, displayUnit)} • المتبقي ${Currency.displayMoney(state.ledger?.remainingFor(invoice.id) ?: invoice.remaining, displayUnit)}",
+                                    "المجموع ${Currency.displayMoney(invoice.total, displayUnit)} • المدفوع ${Currency.displayMoney(rowPaid, displayUnit)} • المتبقي ${Currency.displayMoney(rowRemaining, displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

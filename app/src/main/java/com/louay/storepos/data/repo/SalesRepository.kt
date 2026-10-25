@@ -294,6 +294,9 @@ class SalesRepository(
     fun observeReturnsByInvoice(invoiceId: Long): Flow<List<ReturnEntity>> =
         returnDao.observeByInvoice(invoiceId)
 
+    fun observeReturnsByCustomer(customerId: Long): Flow<List<ReturnEntity>> =
+        returnDao.observeByCustomer(customerId)
+
     suspend fun loadReturns(invoiceId: Long): List<ReturnEntity> =
         returnDao.getByInvoice(invoiceId)
 

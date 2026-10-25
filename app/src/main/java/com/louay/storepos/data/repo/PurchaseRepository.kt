@@ -15,6 +15,7 @@ import com.louay.storepos.data.local.SupplierBalanceRow
 import com.louay.storepos.data.local.SupplierEntity
 import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.local.Units
+import com.louay.storepos.licensing.LicenseCore
 import com.louay.storepos.util.DataChangeBus
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
@@ -26,20 +27,27 @@ import kotlinx.coroutines.flow.combine
  * restock of something the shop has never carried carries the product's
  * definition with it. [PurchaseRepository.createPurchase] creates the
  * product (and its inventory row) inside the purchase transaction, then
- * stocks it in from the same line. [sellPrice] is always SYP (the shop's
- * canonical scale); the line's unit cost is the purchase price.
+ * stocks it in from the same line. [sellPrice] and [purchasePrice] are
+ * always canonical SYP (the shop's canonical scale); the dialog's
+ * purchase price seeds the created line's unit cost, and the product's
+ * purchasePrice then follows the line (last-cost rule).
  * [sellUsdPrice] (DB v10) is the optional USD sell peg, exactly as typed
  * in the product form — the created product follows the dollar on its
- * sell side from birth instead of starting unpegged.
+ * sell side from birth instead of starting unpegged. [purchaseUsdPrice]
+ * (v1.3) is its buy-side twin from the dialog's unified purchase entry.
  */
 data class NewProductSpec(
     val name: String,
     val unit: String,
     val sellPrice: Double,
+    /** Canonical SYP purchase price defined in the dialog (v1.3); seeds the created line's cost. */
+    val purchasePrice: Double,
     val barcode: String? = null,
     val categoryId: Long? = null,
     /** USD sell peg for the created product (DB v10); null = not pegged. */
-    val sellUsdPrice: Double? = null
+    val sellUsdPrice: Double? = null,
+    /** USD buy peg defined in the dialog (v1.3); null = not pegged. */
+    val purchaseUsdPrice: Double? = null
 )
 
 /** One purchase line at entry time (product snapshot + quantity + unit cost). */
@@ -275,8 +283,12 @@ class PurchaseRepository(
                 require(spec.name.isNotBlank()) { "اسم المنتج الجديد مطلوب" }
                 require(spec.unit in Units.ALL) { "وحدة غير صالحة للمنتج الجديد: ${spec.name}" }
                 require(spec.sellPrice >= 0.0) { "سعر بيع غير صالح للمنتج الجديد: ${spec.name}" }
+                require(spec.purchasePrice >= 0.0) { "سعر شراء غير صالح للمنتج الجديد: ${spec.name}" }
                 require(spec.sellUsdPrice == null || spec.sellUsdPrice >= 0.0) {
                     "سعر بيع بالدولار غير صالح للمنتج الجديد: ${spec.name}"
+                }
+                require(spec.purchaseUsdPrice == null || spec.purchaseUsdPrice >= 0.0) {
+                    "سعر شراء بالدولار غير صالح للمنتج الجديد: ${spec.name}"
                 }
                 require(line.variantId == null) { "المنتج الجديد لا يمكن أن يكون متغيرًا" }
             } else {
@@ -315,7 +327,16 @@ class PurchaseRepository(
                 if (snapshotName.isBlank()) snapshotName = supplier.name
                 if (snapshotPhone.isBlank()) snapshotPhone = supplier.phone
             } else if (snapshotName.isNotBlank()) {
-                resolvedSupplierId = supplierDao.insert(
+                // M5: an inline-typed supplier that already exists (same
+                // normalized name + phone) is REUSED — re-typing the same
+                // supplier on every purchase used to mint duplicate rows
+                // and split his balance across them.
+                val existing = supplierDao.getAllOnce().firstOrNull {
+                    it.name.trim() == snapshotName &&
+                        LicenseCore.normalizePhone(it.phone) ==
+                        LicenseCore.normalizePhone(snapshotPhone)
+                }
+                resolvedSupplierId = existing?.id ?: supplierDao.insert(
                     SupplierEntity(name = snapshotName, phone = snapshotPhone)
                 )
             }
@@ -346,10 +367,13 @@ class PurchaseRepository(
                             barcode = spec.barcode?.trim()?.ifBlank { null },
                             categoryId = spec.categoryId,
                             // DB v10: born pegged on BOTH sides — the sell
-                            // peg from the dialog, the buy peg from this
-                            // line's USD-entered cost (null when SYP).
+                            // peg from the dialog; the buy peg from this
+                            // line's USD-entered cost, falling back to the
+                            // dialog's own dollar purchase entry (v1.3) so
+                            // a $ cost typed there pegs the product even
+                            // when the invoice itself is lira-entered.
                             usdSellPrice = spec.sellUsdPrice,
-                            usdBuyPrice = line.unitCostUsd
+                            usdBuyPrice = line.unitCostUsd ?: spec.purchaseUsdPrice
                         )
                     )
                     inventoryDao.upsert(InventoryEntity(productId = newId, quantity = 0.0))

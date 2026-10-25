@@ -80,7 +80,10 @@ import com.louay.storepos.data.repo.PurchaseLine
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.IconActionButton
+import com.louay.storepos.ui.components.PriceEntryMode
+import com.louay.storepos.ui.components.PriceEntryState
 import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.UnifiedPriceField
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.SearchPill
 import com.louay.storepos.ui.components.SectionHeader
@@ -217,8 +220,10 @@ fun PurchaseCreateScreen(
             val bumped = existing.quantity + stepFor(product.unit)
             lines[existingIndex] = existing.copy(qtyText = Numbers.editable(bumped))
         } else {
-            val sypCost = variant?.effectivePurchasePrice(product.purchasePrice)
-                ?: product.purchasePrice
+            // M3: seed from the PEG-RESOLVED cost (DB v10 buy peg at the
+            // live BUY rate) — the raw stored pair ignored the peg, so the
+            // form, this picker and Inventory disagreed on pegged products.
+            val sypCost = Currency.effectivePurchasePrice(product, variant, rateQuote?.buyOld)
             lines += DraftLine(
                 key = nextKey++,
                 productId = product.id,
@@ -253,7 +258,11 @@ fun PurchaseCreateScreen(
                 variantName = null,
                 unit = spec.unit,
                 qtyText = Numbers.editable(stepFor(spec.unit)),
-                costText = "",
+                // v1.3: the line's cost is SEEDED from the purchase price
+                // defined in the dialog (converted into the entry currency
+                // by costPrefill); it stays editable — the line remains
+                // the single truth for what this purchase paid.
+                costText = costPrefill(spec.purchasePrice),
                 newProduct = spec
             )
         }
@@ -323,7 +332,10 @@ fun PurchaseCreateScreen(
         ) {
             // ---------- Currency toggle (exists only with a saved quote) ----------
             if (rateQuote != null) {
-                val currencies = listOf(Currencies.SYP to "ل.س", Currencies.USD to "$ دولار")
+                val currencies = listOf(
+                    Currencies.SYP to Currency.displayUnitLabel(displayUnit),
+                    Currencies.USD to "$ دولار"
+                )
                 SegmentedGroup(
                     options = currencies.map { it.second },
                     selectedIndex = currencies.indexOfFirst { it.first == entryCurrency }.coerceAtLeast(0),
@@ -483,7 +495,7 @@ fun PurchaseCreateScreen(
                                 Text(product.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     "المخزون الحالي: ${Numbers.qty(product.quantity)} ${product.unit} • " +
-                                        "آخر شراء: ${Currency.displayMoney(product.purchasePrice, displayUnit)}",
+                                        "آخر شراء: ${Currency.displayMoney(Currency.effectivePurchasePrice(product, null, rateQuote?.buyOld), displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -668,6 +680,11 @@ fun PurchaseCreateScreen(
                             lines.isEmpty() -> "أضف صنفًا واحدًا على الأقل"
                             lines.any { it.quantity <= 0.0 } -> "كمية كل صنف يجب أن تكون أكبر من صفر"
                             lines.any { it.costText.isBlank() } -> "أدخل سعر شراء كل صنف"
+                            // M5: the inline new-supplier phone gets the
+                            // registry dialog's validation (blank = allowed).
+                            selectedSupplier == null && newSupplierPhone.isNotBlank() &&
+                                !Numbers.isValidPhone(newSupplierPhone) ->
+                                "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
                             paymentMode == PaymentModes.PARTIAL &&
                                 (paidEntry <= 0.0 || paidEntry >= total) ->
                                 "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
@@ -776,6 +793,7 @@ fun PurchaseCreateScreen(
         NewProductDialog(
             categories = categories,
             usdEnabled = usdEnabled,
+            rateQuote = rateQuote,
             displayUnit = displayUnit,
             onDismiss = { showNewProductDialog = false },
             onConfirm = { spec ->
@@ -788,26 +806,31 @@ fun PurchaseCreateScreen(
 
 /**
  * Compact inline definition of a brand-new product (dev.5): name, unit,
- * sell price (always SYP — the canonical scale), optional barcode and
- * optional category. The product is created by the purchase transaction
- * itself; quantity and purchase cost are entered on the resulting line.
- * DB v10: while the USD feature is on, an optional dollar sell price
- * pegs the new product's sell side from birth (its buy peg comes from
- * the line's USD-entered cost, stamped by the repository).
+ * BOTH prices, optional barcode and optional category. The product is
+ * created by the purchase transaction itself; quantity is entered on
+ * the resulting line, whose unit cost is seeded from the purchase price
+ * defined here (and stays editable there).
+ * v1.3 unified entries (owner-confirmed): each price is ONE field with a
+ * [ل.س | $] toggle — never a lira field plus a dollar field. A dollar
+ * entry pegs that side of the product from birth (its canonical SYP
+ * resolved at the captured quote); a lira entry is a plain canonical
+ * price. A create has no stored fallback, so a $ entry with NO saved
+ * quote is blocked, exactly like the product form's create guard.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NewProductDialog(
     categories: List<CategoryEntity>,
     usdEnabled: Boolean,
+    rateQuote: RateQuote? = null,
     displayUnit: DisplayUnit = DisplayUnit.NEW,
     onDismiss: () -> Unit,
     onConfirm: (NewProductSpec) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var unit by remember { mutableStateOf(Units.PIECE) }
-    var sellText by remember { mutableStateOf("") }
-    var sellUsdText by remember { mutableStateOf("") }
+    val purchaseEntry = remember { PriceEntryState() }
+    val sellEntry = remember { PriceEntryState() }
     var barcode by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<Long?>(null) }
     var categoryMenuOpen by remember { mutableStateOf(false) }
@@ -832,20 +855,24 @@ private fun NewProductDialog(
                     onSelect = { index -> unit = Units.ALL[index] },
                     modifier = Modifier.fillMaxWidth()
                 )
-                BuyField(
-                    value = sellText,
-                    onValueChange = { sellText = Numbers.sanitizeDecimal(it); error = null },
-                    label = "سعر البيع (${Currency.displayUnitLabel(displayUnit)})",
-                    keyboardType = KeyboardType.Decimal
+                UnifiedPriceField(
+                    state = purchaseEntry,
+                    label = "سعر الشراء",
+                    usdEnabled = usdEnabled,
+                    rateQuote = rateQuote,
+                    isSell = false,
+                    displayUnit = displayUnit,
+                    onChanged = { error = null }
                 )
-                if (usdEnabled) {
-                    BuyField(
-                        value = sellUsdText,
-                        onValueChange = { sellUsdText = Numbers.sanitizeDecimal(it); error = null },
-                        label = "سعر البيع بالدولار",
-                        keyboardType = KeyboardType.Decimal
-                    )
-                }
+                UnifiedPriceField(
+                    state = sellEntry,
+                    label = "سعر البيع",
+                    usdEnabled = usdEnabled,
+                    rateQuote = rateQuote,
+                    isSell = true,
+                    displayUnit = displayUnit,
+                    onChanged = { error = null }
+                )
                 BuyField(
                     value = barcode,
                     onValueChange = { barcode = it; error = null },
@@ -893,11 +920,25 @@ private fun NewProductDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                val sell = Numbers.parseDecimal(sellText)
+                val buyRateOld = rateQuote?.buyOld
+                val sellRateOld = rateQuote?.sellOld
                 error = when {
                     name.isBlank() -> "اسم المنتج مطلوب"
-                    sellText.isBlank() -> "أدخل سعر بيع المنتج"
-                    sell < 0.0 -> "سعر البيع غير صالح"
+                    // Unified entries (v1.3): each price counts only in
+                    // its chosen mode — typed lira, or a positive peg.
+                    !purchaseEntry.hasValue -> "أدخل سعر شراء المنتج"
+                    !sellEntry.hasValue -> "أدخل سعر بيع المنتج"
+                    // $ mode on a CREATE with no saved quote: the peg
+                    // has nothing to resolve against and no stored
+                    // fallback exists — same guard as the product form.
+                    rateQuote == null &&
+                        (purchaseEntry.mode == PriceEntryMode.USD ||
+                            sellEntry.mode == PriceEntryMode.USD) ->
+                        "أدخل سعر الليرة أو اجلب سعر الصرف"
+                    (purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false) ?: 0.0) < 0.0 ->
+                        "سعر الشراء غير صالح"
+                    (sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true) ?: 0.0) < 0.0 ->
+                        "سعر البيع غير صالح"
                     else -> null
                 }
                 if (error == null) {
@@ -905,11 +946,12 @@ private fun NewProductDialog(
                         NewProductSpec(
                             name = name.trim(),
                             unit = unit,
-                            sellPrice = Currency.fromDisplay(sell, displayUnit),
+                            sellPrice = sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true) ?: 0.0,
+                            purchasePrice = purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false) ?: 0.0,
                             barcode = barcode.trim().ifBlank { null },
                             categoryId = categoryId,
-                            sellUsdPrice = sellUsdText.takeIf { it.isNotBlank() }
-                                ?.let { Numbers.parseDecimal(it) }
+                            sellUsdPrice = sellEntry.resolvedPeg(),
+                            purchaseUsdPrice = purchaseEntry.resolvedPeg()
                         )
                     )
                 }

@@ -28,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +55,11 @@ import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -82,8 +86,23 @@ class CategoriesViewModel(
         viewModelScope.launch { storeRepository.renameCategory(category.copy(name = name)) }
     }
 
+    /**
+     * m1: delete outcomes as one-shot events (the customers-screen shape):
+     * the screen Toasts success ONLY after the repository call completes,
+     * and surfaces failures instead of letting them die inside the launch.
+     */
+    private val _deleteError = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val deleteError: SharedFlow<String> = _deleteError.asSharedFlow()
+
+    private val _deleteSuccess = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val deleteSuccess: SharedFlow<Unit> = _deleteSuccess.asSharedFlow()
+
     fun delete(category: CategoryEntity) {
-        viewModelScope.launch { storeRepository.deleteCategory(category) }
+        viewModelScope.launch {
+            runCatching { storeRepository.deleteCategory(category) }
+                .onSuccess { _deleteSuccess.tryEmit(Unit) }
+                .onFailure { _deleteError.tryEmit(it.message ?: "تعذر الحذف") }
+        }
     }
 }
 
@@ -106,6 +125,19 @@ fun CategoriesScreen(
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    // m1: delete feedback fires only once the repository call settles —
+    // success after completion, the refusal message when it fails.
+    LaunchedEffect(viewModel) {
+        viewModel.deleteSuccess.collect {
+            Toast.makeText(context, "تم حذف الفئة", Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.deleteError.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
 
     var editing by remember { mutableStateOf<CategoryEntity?>(null) }
     var showAdd by remember { mutableStateOf(false) }
@@ -269,7 +301,6 @@ fun CategoriesScreen(
                 TextButton(onClick = {
                     viewModel.delete(category)
                     deleting = null
-                    Toast.makeText(context, "تم حذف الفئة", Toast.LENGTH_SHORT).show()
                 }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {

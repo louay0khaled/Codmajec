@@ -100,6 +100,7 @@ import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.RateQuote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -1519,6 +1520,240 @@ fun SegmentedGroup(
                         interactionSource = interaction,
                         indication = null
                     ) { onSelect(index) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unified price entry (v1.3, owner-confirmed redesign): ONE field per price
+// with a small [ل.س | $] denomination toggle — never two fields (lira +
+// dollar) for the same price. Flipping the toggle converts the typed
+// figure at the live quote, and in $ mode the live lira equivalent sits
+// under the field, so a dollar price's lira value is never hidden.
+// ---------------------------------------------------------------------------
+
+/** The denomination a [PriceEntryState] is currently typed in. */
+enum class PriceEntryMode { SYP, USD }
+
+/**
+ * State of ONE unified price entry: the typed [text] plus its [mode].
+ *
+ * Seeding (edit): a stored USD peg wins — mode $ with the peg as text —
+ * otherwise mode ل.س with the stored SYP shown in the display unit. The
+ * stored SYP is kept as [seededSyp]: a $-mode save with NO quote keeps
+ * it untouched on an edit (a create has none, and its save is blocked by
+ * the caller's guard instead — see [resolvedSyp]).
+ */
+class PriceEntryState {
+    var text by mutableStateOf("")
+    var mode by mutableStateOf(PriceEntryMode.SYP)
+
+    /** The stored canonical SYP captured at [seed] (edit fallback); null on creates. */
+    var seededSyp: Double? = null
+        private set
+
+    fun seed(sypPrice: Double?, usdPeg: Double?, displayUnit: DisplayUnit) {
+        seededSyp = sypPrice
+        if (usdPeg != null) {
+            mode = PriceEntryMode.USD
+            text = Numbers.editable(usdPeg)
+        } else {
+            mode = PriceEntryMode.SYP
+            text = sypPrice?.let { Numbers.editable(Currency.toDisplay(it, displayUnit)) } ?: ""
+        }
+    }
+
+    /** The typed figure in its own mode's denomination (0 when blank). */
+    val value: Double get() = Numbers.parseDecimal(text)
+
+    /** The USD peg this entry represents: only in $ mode with a positive figure. */
+    val usdPeg: Double? get() =
+        if (mode == PriceEntryMode.USD) value.takeIf { it > 0.0 } else null
+
+    /** True when the entry carries a usable price in its chosen mode. */
+    val hasValue: Boolean get() =
+        if (mode == PriceEntryMode.USD) usdPeg != null else text.isNotBlank()
+
+    /**
+     * Flips the denomination, converting the typed figure at [rateOld]
+     * (the side's quote rate) when one exists — typed 14,150 ل.س flips to
+     * «1» $, typed $1 flips back to its display-unit lira equivalent (the
+     * owner's "translate automatically"). With no quote the mode still
+     * flips and the text restarts empty: figures are never converted
+     * without a rate. The SYP → $ direction keeps 4 decimals (the dev.7
+     * prefill discipline: a re-accepted value drifts by under 1 SYP).
+     */
+    fun toggle(rateOld: Double?, displayUnit: DisplayUnit) {
+        val typed = text
+        val rate = rateOld?.takeIf { it > 0.0 }
+        if (mode == PriceEntryMode.SYP) {
+            mode = PriceEntryMode.USD
+            text = if (typed.isNotBlank() && rate != null) {
+                Numbers.editableUsd(
+                    Currency.fromDisplay(Numbers.parseDecimal(typed), displayUnit) / rate
+                )
+            } else ""
+        } else {
+            mode = PriceEntryMode.SYP
+            text = if (typed.isNotBlank() && rate != null) {
+                Numbers.editable(
+                    Currency.toDisplay(Numbers.parseDecimal(typed) * rate, displayUnit)
+                )
+            } else ""
+        }
+    }
+
+    /** The peg to store: [usdPeg] in $ mode, null in ل.س mode (the price is unpegged). */
+    fun resolvedPeg(): Double? = usdPeg
+
+    /**
+     * The canonical OLD-lira SYP to store for this entry:
+     *  - ل.س mode: the typed figure converted from the display unit
+     *    (null when blank).
+     *  - $ mode with a quote: the peg resolved at [rateOld] through the
+     *    peg helpers (rounded to the nearest 10) — the same figure every
+     *    read path computes from the stored pair.
+     *  - $ mode with NO quote: [seededSyp] — an edit keeps its previously
+     *    stored SYP untouched; a create has none (null) and the caller
+     *    blocks the save with «أدخل سعر الليرة أو اجلب سعر الصرف».
+     */
+    fun resolvedSyp(displayUnit: DisplayUnit, rateOld: Double?, isSell: Boolean): Double? {
+        if (mode == PriceEntryMode.SYP) {
+            return if (text.isBlank()) null
+            else Currency.fromDisplay(value, displayUnit)
+        }
+        val peg = usdPeg ?: return null
+        if (rateOld != null && rateOld > 0.0) {
+            return if (isSell) Currency.effectiveSellPrice(0.0, peg, rateOld)
+            else Currency.effectivePurchasePrice(0.0, peg, rateOld)
+        }
+        return seededSyp
+    }
+}
+
+/**
+ * One unified price field (v1.3): label above, then the decimal field
+ * with a compact [ل.س | $] toggle beside it (rendered only while the USD
+ * feature is on; without it the field is a plain lira field), then — in
+ * $ mode with a saved quote — the live lira equivalent «≈ …» under the
+ * field. Styling is the v4 form field (label above, filled sand, 20dp
+ * radius), identical to the screens' local form fields.
+ */
+@Composable
+fun UnifiedPriceField(
+    state: PriceEntryState,
+    label: String,
+    usdEnabled: Boolean,
+    rateQuote: RateQuote?,
+    isSell: Boolean,
+    displayUnit: DisplayUnit,
+    modifier: Modifier = Modifier,
+    onChanged: () -> Unit = {}
+) {
+    val rateOld = if (isSell) rateQuote?.sellOld else rateQuote?.buyOld
+    Column(modifier = modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TextField(
+                value = state.text,
+                onValueChange = {
+                    state.text = Numbers.sanitizeDecimal(it)
+                    onChanged()
+                },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(20.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent,
+                    errorContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            )
+            if (usdEnabled) {
+                PriceModeToggle(
+                    mode = state.mode,
+                    sypLabel = Currency.displayUnitLabel(displayUnit),
+                    onSelect = { newMode ->
+                        if (newMode != state.mode) {
+                            state.toggle(rateOld, displayUnit)
+                            onChanged()
+                        }
+                    }
+                )
+            }
+        }
+        // Live lira equivalent of a dollar price — always visible in $ mode.
+        if (state.mode == PriceEntryMode.USD) {
+            val peg = state.usdPeg
+            if (peg != null && rateOld != null && rateOld > 0.0) {
+                val equivalent = if (isSell) Currency.effectiveSellPrice(0.0, peg, rateOld)
+                else Currency.effectivePurchasePrice(0.0, peg, rateOld)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "≈ ${Currency.displayMoney(equivalent, displayUnit)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/** Compact [ل.س | $] denomination toggle — the SegmentedGroup pattern at field scale. */
+@Composable
+private fun PriceModeToggle(
+    mode: PriceEntryMode,
+    sypLabel: String,
+    onSelect: (PriceEntryMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        listOf(
+            PriceEntryMode.SYP to sypLabel,
+            PriceEntryMode.USD to "$"
+        ).forEach { (option, label) ->
+            val selected = mode == option
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.surface
+                        else Color.Transparent
+                    )
+                    .clickable { onSelect(option) }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

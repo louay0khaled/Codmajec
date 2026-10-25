@@ -88,14 +88,16 @@ import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
+import com.louay.storepos.ui.components.PriceEntryMode
+import com.louay.storepos.ui.components.PriceEntryState
 import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.UnifiedPriceField
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.theme.BalooFamily
-import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
@@ -109,28 +111,24 @@ import kotlinx.coroutines.withContext
  * One editable variant row in the product form (v1.6). Numeric fields are kept
  * as TEXT and normalized with [Numbers.editable] when seeded — the same
  * init-once discipline that fixed the price-zeroing defect applies here.
- * Blank price text means "no override" (the product's price applies).
+ * Prices are unified entries (v1.3): one field per price with a [ل.س | $]
+ * toggle ([PriceEntryState]); a blank entry means "no override" (the
+ * product's price applies), a $-mode entry is this variant's own peg.
  */
 class VariantDraft(
     val id: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     name: String = "",
-    sellText: String = "",
-    purchaseText: String = "",
     barcode: String = "",
-    qtyText: String = "",
-    usdSellText: String = "",
-    usdBuyText: String = ""
+    qtyText: String = ""
 ) {
     var name by mutableStateOf(name)
-    var sellText by mutableStateOf(sellText)
-    var purchaseText by mutableStateOf(purchaseText)
     var barcode by mutableStateOf(barcode)
     var qtyText by mutableStateOf(qtyText)
-    /** USD peg text (dev.6); blank = this variant is not pegged. */
-    var usdSellText by mutableStateOf(usdSellText)
-    /** USD buy peg text (DB v10); blank = this variant's cost is not pegged. */
-    var usdBuyText by mutableStateOf(usdBuyText)
+    /** Unified sell entry (v1.3); blank = no sell override. */
+    val sellEntry = PriceEntryState()
+    /** Unified purchase entry (v1.3); blank = no cost override. */
+    val purchaseEntry = PriceEntryState()
     /**
      * Soft duplicate-barcode warning for THIS draft (never blocks saving):
      * the name of the product that already owns the typed code, mirroring
@@ -138,33 +136,37 @@ class VariantDraft(
      */
     var barcodeOwnerName by mutableStateOf<String?>(null)
 
-    fun toEntity(productId: Long, displayUnit: DisplayUnit): ProductVariantEntity = ProductVariantEntity(
+    fun toEntity(
+        productId: Long,
+        displayUnit: DisplayUnit,
+        sellRateOld: Double?,
+        buyRateOld: Double?
+    ): ProductVariantEntity = ProductVariantEntity(
         id = id,
         productId = productId,
         name = name.trim(),
-        sellPrice = sellText.takeIf { it.isNotBlank() }
-            ?.let { Currency.fromDisplay(Numbers.parseDecimal(it), displayUnit) },
-        purchasePrice = purchaseText.takeIf { it.isNotBlank() }
-            ?.let { Currency.fromDisplay(Numbers.parseDecimal(it), displayUnit) },
+        sellPrice = sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true),
+        purchasePrice = purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false),
         barcode = barcode.trim().ifBlank { null },
         quantity = Numbers.parseDecimal(qtyText),
         createdAt = createdAt,
-        usdSellPrice = usdSellText.takeIf { it.isNotBlank() }?.let { Numbers.parseDecimal(it) },
-        usdBuyPrice = usdBuyText.takeIf { it.isNotBlank() }?.let { Numbers.parseDecimal(it) }
+        usdSellPrice = sellEntry.resolvedPeg(),
+        usdBuyPrice = purchaseEntry.resolvedPeg()
     )
 
     companion object {
-        fun fromEntity(variant: ProductVariantEntity, displayUnit: DisplayUnit): VariantDraft = VariantDraft(
-            id = variant.id,
-            createdAt = variant.createdAt,
-            name = variant.name,
-            sellText = variant.sellPrice?.let { Numbers.editable(Currency.toDisplay(it, displayUnit)) } ?: "",
-            purchaseText = variant.purchasePrice?.let { Numbers.editable(Currency.toDisplay(it, displayUnit)) } ?: "",
-            barcode = variant.barcode ?: "",
-            qtyText = Numbers.editable(variant.quantity),
-            usdSellText = variant.usdSellPrice?.let { Numbers.editable(it) } ?: "",
-            usdBuyText = variant.usdBuyPrice?.let { Numbers.editable(it) } ?: ""
-        )
+        fun fromEntity(variant: ProductVariantEntity, displayUnit: DisplayUnit): VariantDraft {
+            val draft = VariantDraft(
+                id = variant.id,
+                createdAt = variant.createdAt,
+                name = variant.name,
+                barcode = variant.barcode ?: "",
+                qtyText = Numbers.editable(variant.quantity)
+            )
+            draft.sellEntry.seed(variant.sellPrice, variant.usdSellPrice, displayUnit)
+            draft.purchaseEntry.seed(variant.purchasePrice, variant.usdBuyPrice, displayUnit)
+            return draft
+        }
     }
 }
 
@@ -187,12 +189,10 @@ class ProductFormState {
     var barcode by mutableStateOf("")
     var unit by mutableStateOf(Units.PIECE)
     var quantityText by mutableStateOf("")
-    var purchaseText by mutableStateOf("")
-    var sellText by mutableStateOf("")
-    /** USD peg text (dev.6); while non-blank the product's price follows the dollar. */
-    var usdSellText by mutableStateOf("")
-    /** USD buy peg text (DB v10); while non-blank the product's cost follows the dollar. */
-    var usdBuyText by mutableStateOf("")
+    /** Unified purchase entry (v1.3): one field + [ل.س | $] toggle. */
+    val purchaseEntry = PriceEntryState()
+    /** Unified sell entry (v1.3): one field + [ل.س | $] toggle. */
+    val sellEntry = PriceEntryState()
     var imagePath by mutableStateOf<String?>(null)
     /** Chosen category (v1.6); null = «بدون فئة». */
     var categoryId by mutableStateOf<Long?>(null)
@@ -231,10 +231,8 @@ class ProductEditViewModel(
                 form.barcode = product.barcode ?: ""
                 form.unit = product.unit
                 form.quantityText = Numbers.editable(stock)
-                form.purchaseText = Numbers.editable(Currency.toDisplay(product.purchasePrice, displayUnit))
-                form.sellText = Numbers.editable(Currency.toDisplay(product.sellPrice, displayUnit))
-                form.usdSellText = product.usdSellPrice?.let { Numbers.editable(it) } ?: ""
-                form.usdBuyText = product.usdBuyPrice?.let { Numbers.editable(it) } ?: ""
+                form.purchaseEntry.seed(product.purchasePrice, product.usdBuyPrice, displayUnit)
+                form.sellEntry.seed(product.sellPrice, product.usdSellPrice, displayUnit)
                 form.imagePath = product.imagePath
                 form.categoryId = product.categoryId
                 // Variant drafts seeded once, like every other field (v1.6).
@@ -296,9 +294,10 @@ fun ProductEditScreen(
     // Form fields live in the ViewModel (initialized once — see ProductFormState).
     val form = viewModel.form
     val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
-    // USD peg surface (dev.6): the dollar field renders only while the
-    // Settings master switch is on; the live equivalent resolves against
-    // the saved quote, exactly like POS/Inventory.
+    // USD surface (dev.6, unified v1.3): the price entries' [ل.س | $]
+    // toggle renders only while the Settings master switch is on; the
+    // live equivalents resolve against the saved quote, exactly like
+    // POS/Inventory.
     val usdEnabled by container.settingsRepository.usdEnabled
         .collectAsStateWithLifecycle(initialValue = false)
     val lastRateQuote by container.settingsRepository.lastRateQuote
@@ -391,28 +390,18 @@ fun ProductEditScreen(
         barcodeOwnerName = if (owner != null && owner.id != (productId ?: -1L)) owner.name else null
     }
 
-    // The SYP price texts are typed in the form's display unit; every
-    // figure derived below (stored prices, the warning) is canonical OLD.
-    val purchase = Currency.fromDisplay(Numbers.parseDecimal(form.purchaseText), form.displayUnit)
-    val sell = Currency.fromDisplay(Numbers.parseDecimal(form.sellText), form.displayUnit)
-    // USD peg (dev.6): a non-blank dollar field pegs the product — the SYP
-    // sell field then displays the LIVE computed equivalent (resolved via
-    // the one helper) and is driven by the peg, and [storedSell] — the
-    // value saved as the SYP price/fallback — is that same equivalent.
-    val pegUsd = form.usdSellText.takeIf { it.isNotBlank() }
-        ?.let { Numbers.parseDecimal(it) }
-    val effectiveSell = Currency.effectiveSellPrice(sell, pegUsd, rateQuote?.sellOld)
-    val storedSell = if (pegUsd != null) effectiveSell else sell
-    // Buy peg (DB v10): the exact mirror on the cost side — while pegged,
-    // the SYP purchase field displays the LIVE equivalent at the quote's
-    // BUY rate and [storedPurchase] (the saved SYP cost/fallback) is that
-    // same equivalent; unpegged, it is the typed manual purchase price.
-    val pegBuyUsd = form.usdBuyText.takeIf { it.isNotBlank() }
-        ?.let { Numbers.parseDecimal(it) }
-    val effectivePurchase = Currency.effectivePurchasePrice(purchase, pegBuyUsd, rateQuote?.buyOld)
-    val storedPurchase = if (pegBuyUsd != null) effectivePurchase else purchase
-    val showPriceWarning = (pegUsd != null || form.sellText.isNotBlank()) &&
-        (pegBuyUsd != null || form.purchaseText.isNotBlank()) && effectiveSell <= storedPurchase
+    // Unified price entries (v1.3): every figure below resolves from the
+    // two entries — the peg each carries (or null in ل.س mode) and the
+    // canonical OLD-lira SYP to store: the typed lira figure, or the peg
+    // resolved at the quote (rounded to the nearest 10 by the peg
+    // helpers), or — a $-mode edit with no quote — the previously stored
+    // SYP kept untouched by PriceEntryState.resolvedSyp.
+    val pegUsd = form.sellEntry.resolvedPeg()
+    val pegBuyUsd = form.purchaseEntry.resolvedPeg()
+    val storedSell = form.sellEntry.resolvedSyp(form.displayUnit, rateQuote?.sellOld, isSell = true)
+    val storedPurchase = form.purchaseEntry.resolvedSyp(form.displayUnit, rateQuote?.buyOld, isSell = false)
+    val showPriceWarning = form.sellEntry.hasValue && form.purchaseEntry.hasValue &&
+        storedSell != null && storedPurchase != null && storedSell <= storedPurchase
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -608,52 +597,26 @@ fun ProductEditScreen(
 
         EditSection("التسعير") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            EditField(
-                // While buy-pegged, this field is display-only: it shows
-                // the live equivalent of the dollar cost and ignores input.
-                value = if (pegBuyUsd != null) Numbers.editable(Currency.toDisplay(effectivePurchase, form.displayUnit)) else form.purchaseText,
-                onValueChange = {
-                    if (pegBuyUsd == null) {
-                        form.purchaseText = Numbers.sanitizeDecimal(it); error = null
-                    }
-                },
-                label = "سعر الشراء (${Currency.displayUnitLabel(form.displayUnit)})",
-                keyboardType = KeyboardType.Decimal,
-                modifier = Modifier.weight(1f)
-            )
-            EditField(
-                // While pegged, this field is display-only: it shows the
-                // live equivalent of the dollar price and ignores input.
-                value = if (pegUsd != null) Numbers.editable(Currency.toDisplay(effectiveSell, form.displayUnit)) else form.sellText,
-                onValueChange = {
-                    if (pegUsd == null) {
-                        form.sellText = Numbers.sanitizeDecimal(it); error = null
-                    }
-                },
-                label = "سعر البيع (${Currency.displayUnitLabel(form.displayUnit)})",
-                keyboardType = KeyboardType.Decimal,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        if (usdEnabled) {
-            EditField(
-                value = form.usdSellText,
-                onValueChange = { form.usdSellText = Numbers.sanitizeDecimal(it); error = null },
-                label = "السعر بالدولار $",
-                keyboardType = KeyboardType.Decimal,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        if (usdEnabled) {
-            EditField(
-                value = form.usdBuyText,
-                onValueChange = { form.usdBuyText = Numbers.sanitizeDecimal(it); error = null },
-                label = "سعر الشراء بالدولار",
-                keyboardType = KeyboardType.Decimal,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        UnifiedPriceField(
+            state = form.purchaseEntry,
+            label = "سعر الشراء",
+            usdEnabled = usdEnabled,
+            rateQuote = rateQuote,
+            isSell = false,
+            displayUnit = form.displayUnit,
+            modifier = Modifier.fillMaxWidth(),
+            onChanged = { error = null }
+        )
+        UnifiedPriceField(
+            state = form.sellEntry,
+            label = "سعر البيع",
+            usdEnabled = usdEnabled,
+            rateQuote = rateQuote,
+            isSell = true,
+            displayUnit = form.displayUnit,
+            modifier = Modifier.fillMaxWidth(),
+            onChanged = { error = null }
+        )
         if (showPriceWarning) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -708,40 +671,24 @@ fun ProductEditScreen(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EditField(
-                                value = draft.sellText,
-                                onValueChange = { draft.sellText = Numbers.sanitizeDecimal(it) },
-                                label = "سعر البيع (${Currency.displayUnitLabel(form.displayUnit)}، اختياري)",
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.weight(1f)
-                            )
-                            EditField(
-                                value = draft.purchaseText,
-                                onValueChange = { draft.purchaseText = Numbers.sanitizeDecimal(it) },
-                                label = "سعر الشراء (${Currency.displayUnitLabel(form.displayUnit)}، اختياري)",
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (usdEnabled) {
-                            EditField(
-                                value = draft.usdSellText,
-                                onValueChange = { draft.usdSellText = Numbers.sanitizeDecimal(it) },
-                                label = "السعر بالدولار (اختياري)",
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        if (usdEnabled) {
-                            EditField(
-                                value = draft.usdBuyText,
-                                onValueChange = { draft.usdBuyText = Numbers.sanitizeDecimal(it) },
-                                label = "سعر الشراء بالدولار (اختياري)",
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        UnifiedPriceField(
+                            state = draft.purchaseEntry,
+                            label = "سعر الشراء (اختياري)",
+                            usdEnabled = usdEnabled,
+                            rateQuote = rateQuote,
+                            isSell = false,
+                            displayUnit = form.displayUnit,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        UnifiedPriceField(
+                            state = draft.sellEntry,
+                            label = "سعر البيع (اختياري)",
+                            usdEnabled = usdEnabled,
+                            rateQuote = rateQuote,
+                            isSell = true,
+                            displayUnit = form.displayUnit,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -850,35 +797,39 @@ fun ProductEditScreen(
                         when {
                             form.name.isBlank() -> error = "اسم المنتج مطلوب"
                             !hasVariants && form.quantityText.isBlank() -> error = "أدخل الكمية"
-                            // A pegged product needs no typed SYP sell price — the
-                            // dollar field drives it (storedSell above). The buy
-                            // peg mirrors it: no typed SYP purchase price needed.
-                            (pegBuyUsd == null && form.purchaseText.isBlank()) ||
-                                (pegUsd == null && form.sellText.isBlank()) ->
+                            // Unified entries (v1.3): a price counts only in
+                            // its chosen mode — a typed lira figure, or a
+                            // positive dollar peg. A blank (or zero) entry
+                            // in either mode is a missing price.
+                            !form.purchaseEntry.hasValue || !form.sellEntry.hasValue ->
                                 error = "أدخل سعر الشراء وسعر البيع"
-                            // dev.7 audit: peg set + NO rate quote + blank SYP text
-                            // would store sellPrice 0 (the peg cannot resolve and
-                            // there is no fallback) — the product would sell for
-                            // free. Block it: type the lira price as the fallback,
-                            // or fetch the rate first.
-                            pegUsd != null && rateQuote == null && form.sellText.isBlank() ->
+                            // dev.7 guard, kept: CREATE + $ mode + NO rate
+                            // quote — the peg has no stored SYP to fall back
+                            // to and cannot resolve, so the product would
+                            // price at 0. Block it: type the lira price, or
+                            // fetch the rate first. On EDIT the previously
+                            // stored SYP is kept instead (resolvedSyp), so
+                            // no guard is needed there.
+                            !isEdit && rateQuote == null &&
+                                (form.sellEntry.mode == PriceEntryMode.USD ||
+                                    form.purchaseEntry.mode == PriceEntryMode.USD) ->
                                 error = "أدخل سعر الليرة أو اجلب سعر الصرف"
-                            // DB v10 mirror on the cost side: buy peg + NO rate
-                            // quote + blank SYP text would store purchasePrice 0
-                            // (a zero-cost product, pure phantom profit). Blocked
-                            // the same way, with the same message.
-                            pegBuyUsd != null && rateQuote == null && form.purchaseText.isBlank() ->
-                                error = "أدخل سعر الليرة أو اجلب سعر الصرف"
-                            storedPurchase < 0 || storedSell < 0 || (!hasVariants && qty < 0) -> error = "لا يمكن إدخال قيم سالبة"
+                            (storedPurchase ?: 0.0) < 0 || (storedSell ?: 0.0) < 0 ||
+                                (!hasVariants && qty < 0) -> error = "لا يمكن إدخال قيم سالبة"
                             form.variants.any { it.name.isBlank() } -> error = "أدخل اسم كل متغير أو احذفه"
                             else -> scope.launch {
-                                val variantEntities = form.variants.map { it.toEntity(productId ?: 0L, form.displayUnit) }
+                                val variantEntities = form.variants.map {
+                                    it.toEntity(
+                                        productId ?: 0L, form.displayUnit,
+                                        rateQuote?.sellOld, rateQuote?.buyOld
+                                    )
+                                }
                                 if (isEdit) {
                                     val base = form.existing ?: return@launch
                                     viewModel.saveExisting(
                                         base.copy(
                                             name = form.name.trim(), unit = form.unit,
-                                            purchasePrice = storedPurchase, sellPrice = storedSell,
+                                            purchasePrice = storedPurchase ?: 0.0, sellPrice = storedSell ?: 0.0,
                                             imagePath = form.imagePath,
                                             barcode = form.barcode.trim().ifBlank { null },
                                             categoryId = form.categoryId,
@@ -892,7 +843,7 @@ fun ProductEditScreen(
                                     viewModel.saveNew(
                                         ProductEntity(
                                             name = form.name.trim(), unit = form.unit,
-                                            purchasePrice = storedPurchase, sellPrice = storedSell,
+                                            purchasePrice = storedPurchase ?: 0.0, sellPrice = storedSell ?: 0.0,
                                             imagePath = form.imagePath,
                                             barcode = form.barcode.trim().ifBlank { null },
                                             categoryId = form.categoryId,

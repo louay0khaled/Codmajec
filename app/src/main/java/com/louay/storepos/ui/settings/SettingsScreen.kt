@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.activation.ActivationSheet
 import com.louay.storepos.ui.activation.licenseStatusLabel
+import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.data.session.ThermalPrinterSettings
@@ -302,6 +303,9 @@ fun SettingsScreen(container: AppContainer) {
     var ownerPhone by remember { mutableStateOf("") }
     var profileLoaded by remember { mutableStateOf(false) }
     var profileError by remember { mutableStateOf<String?>(null) }
+    // M1: a shop-identity edit that would change the activation identity
+    // (license has history) waits on this confirm dialog before saving.
+    var showProfileIdentityConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(session) {
         val s = session
@@ -337,6 +341,15 @@ fun SettingsScreen(container: AppContainer) {
         // v1.10: name/logo changes are data changes — the auto-backup
         // snapshot (which carries the profile + logo) refreshes too.
         container.dataChangeBus.ping()
+    }
+
+    /** The «بيانات المحل» save itself (profile + shortcut + snackbar). */
+    fun saveShopProfile() {
+        scope.launch {
+            container.sessionRepository.updateProfile(storeName.trim(), ownerPhone)
+            refreshShopShortcut(storeName.trim(), session?.logoPath.orEmpty())
+            snackbar.showSnackbar("تم حفظ بيانات المحل")
+        }
     }
     fun pinShopShortcut() {
         val name = session?.storeName.orEmpty()
@@ -492,10 +505,29 @@ fun SettingsScreen(container: AppContainer) {
                                 storeName.isBlank() -> profileError = "أدخل اسم المحل التجاري"
                                 !Numbers.isValidPhone(ownerPhone) ->
                                     profileError = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
-                                else -> scope.launch {
-                                    container.sessionRepository.updateProfile(storeName.trim(), ownerPhone)
-                                    refreshShopShortcut(storeName.trim(), current?.logoPath.orEmpty())
-                                    snackbar.showSnackbar("تم حفظ بيانات المحل")
+                                else -> {
+                                    // M1: name + phone ARE the activation
+                                    // identity. Once the license has any
+                                    // history (a paid window, an expired
+                                    // one, or a started trial against an
+                                    // existing profile), changing them is
+                                    // confirmed first; a first-time or
+                                    // unchanged save goes straight through.
+                                    val stored = current
+                                    val changed = stored == null ||
+                                        storeName.trim() != stored.storeName.trim() ||
+                                        ownerPhone.trim() != stored.ownerPhone.trim()
+                                    val licenseHasState = when (val s = licenseStatus) {
+                                        is LicenseStatus.Active -> true
+                                        is LicenseStatus.Expired -> true
+                                        is LicenseStatus.Trial -> stored != null &&
+                                            (stored.storeName.isNotBlank() || stored.ownerPhone.isNotBlank())
+                                    }
+                                    if (changed && licenseHasState) {
+                                        showProfileIdentityConfirm = true
+                                    } else {
+                                        saveShopProfile()
+                                    }
                                 }
                             }
                         },
@@ -1345,7 +1377,7 @@ fun SettingsScreen(container: AppContainer) {
             onDismissRequest = { showImportConfirm = false },
             title = { Text("استيراد نسخة احتياطية") },
             text = {
-                Text("سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. هل أنت متأكد؟")
+                Text("سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. وسيتم اعتماد اسم المحل ورقم الهاتف وإعدادات النسخة الاحتياطية كهوية جديدة للتطبيق. هل أنت متأكد؟")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -1370,6 +1402,25 @@ fun SettingsScreen(container: AppContainer) {
             },
             dismissButton = {
                 TextButton(onClick = { showImportConfirm = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showProfileIdentityConfirm) {
+        AlertDialog(
+            onDismissRequest = { showProfileIdentityConfirm = false },
+            title = { Text("تغيير هوية التفعيل") },
+            text = {
+                Text("تغيير اسم المحل أو رقم الهاتف يغيّر هوية التفعيل. أيام اشتراكك الحالية تبقى، لكن أكواد التفعيل القادمة يجب أن تُصدر للاسم والرقم الجديدين بالضبط.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showProfileIdentityConfirm = false
+                    saveShopProfile()
+                }) { Text("تأكيد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileIdentityConfirm = false }) { Text("إلغاء") }
             }
         )
     }

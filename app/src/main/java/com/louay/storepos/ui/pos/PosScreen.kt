@@ -1510,6 +1510,7 @@ private fun CartSummaryBar(
             if (rateQuote != null) {
                 PosCurrencyChip(
                     cartCurrency = cartCurrency,
+                    displayUnit = displayUnit,
                     onCurrencyChange = onCurrencyChange
                 )
                 Spacer(Modifier.size(10.dp))
@@ -1547,9 +1548,13 @@ private fun AnimatedCartTotal(total: Double, displayUnit: DisplayUnit = DisplayU
     }
 }
 
-/** Mini currency toggle living inside the dark bar (ل.س / $). */
+/** Mini currency toggle living inside the dark bar (display-unit word / $). */
 @Composable
-private fun PosCurrencyChip(cartCurrency: String, onCurrencyChange: (String) -> Unit) {
+private fun PosCurrencyChip(
+    cartCurrency: String,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
+    onCurrencyChange: (String) -> Unit
+) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
@@ -1557,7 +1562,10 @@ private fun PosCurrencyChip(cartCurrency: String, onCurrencyChange: (String) -> 
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        listOf(Currencies.SYP to "ل.س", Currencies.USD to "$").forEach { (code, label) ->
+        listOf(
+            Currencies.SYP to Currency.displayUnitLabel(displayUnit),
+            Currencies.USD to "$"
+        ).forEach { (code, label) ->
             val selected = cartCurrency == code
             Box(
                 modifier = Modifier
@@ -1670,7 +1678,10 @@ private fun CheckoutSheetContent(
         // (the parent passes rateQuote = null whenever the master switch
         // is off or no fetch ever succeeded — no quote, no dollar option).
         if (rateQuote != null) {
-            val currencies = listOf(Currencies.SYP to "ل.س", Currencies.USD to "$ دولار")
+            val currencies = listOf(
+                Currencies.SYP to Currency.displayUnitLabel(displayUnit),
+                Currencies.USD to "$ دولار"
+            )
             SegmentedGroup(
                 options = currencies.map { it.second },
                 selectedIndex = currencies.indexOfFirst { it.first == cartCurrency }.coerceAtLeast(0),

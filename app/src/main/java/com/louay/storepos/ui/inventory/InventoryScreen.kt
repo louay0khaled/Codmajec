@@ -78,11 +78,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.ProductWithStock
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
+import com.louay.storepos.data.repo.LowStockEntry
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.data.repo.computeLowStockEntries
+import com.louay.storepos.data.session.SettingsRepository
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
@@ -122,7 +126,8 @@ enum class InventorySort(val label: String) {
 
 class InventoryViewModel(
     storeRepository: StoreRepository,
-    private val exportRepository: ExportRepository
+    private val exportRepository: ExportRepository,
+    settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     suspend fun exportInventory(): ExportedFile = exportRepository.exportInventory()
@@ -166,7 +171,30 @@ class InventoryViewModel(
      */
     fun inventoryCostValue(): Double = stockPools.value.sumOf { it.costValue(buyRate.value) }
     fun inventorySaleValue(): Double = stockPools.value.sumOf { it.saleValue(sellRate.value) }
-    fun lowStockCount(): Int = allProducts.value.count { it.quantity < 5.0 }
+
+    /**
+     * M4: THE shared low-stock model (same single source as the Dashboard):
+     * the persisted settings threshold, and per-POOL entries via
+     * [computeLowStockEntries] — variants counted individually. The old
+     * header count hardcoded 5.0 at product level, so it disagreed with
+     * the Dashboard and the settings threshold alike.
+     */
+    val lowStockThreshold: StateFlow<Double> = settingsRepository.lowStockThreshold
+        .stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5000),
+            SettingsRepository.DEFAULT_LOW_STOCK_THRESHOLD
+        )
+
+    val allVariants: StateFlow<List<ProductVariantEntity>> =
+        storeRepository.observeAllVariants()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val lowStockEntries: StateFlow<List<LowStockEntry>> =
+        combine(allProducts, allVariants, lowStockThreshold) { products, variants, t ->
+            computeLowStockEntries(products, variants, t)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun lowStockCount(): Int = lowStockEntries.value.size
 
     val categories = storeRepository.observeCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -184,8 +212,8 @@ class InventoryViewModel(
     }
 
     val products: StateFlow<List<ProductWithStock>> = combine(
-        allProducts, filters, sellRate
-    ) { all, f, rate ->
+        allProducts, filters, sellRate, allVariants, lowStockThreshold
+    ) { all, f, rate, variants, threshold ->
         var result = all
         if (f.q.isNotBlank()) {
             val qt = f.q.trim()
@@ -196,7 +224,13 @@ class InventoryViewModel(
         }
         if (f.unit != null) result = result.filter { it.unit == f.unit }
         if (f.categoryId != null) result = result.filter { it.categoryId == f.categoryId }
-        if (f.lowOnly) result = result.filter { it.quantity < 5.0 }
+        if (f.lowOnly) {
+            // M4: pool truth from the shared model — a product passes when
+            // ANY of its pools (itself, or any single variant) is low.
+            val lowIds = computeLowStockEntries(all, variants, threshold)
+                .map { it.productId }.toSet()
+            result = result.filter { it.id in lowIds }
+        }
         result = when (f.sortBy) {
             InventorySort.LATEST -> result.sortedByDescending { it.id }
             InventorySort.NAME -> result.sortedBy { it.name }
@@ -223,7 +257,12 @@ fun InventoryScreen(
     onCreatePurchase: () -> Unit = {}
 ) {
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
-        initializer { InventoryViewModel(container.storeRepository, container.exportRepository) }
+        initializer {
+            InventoryViewModel(
+                container.storeRepository, container.exportRepository,
+                container.settingsRepository
+            )
+        }
     })
     val products by viewModel.products.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
@@ -232,6 +271,7 @@ fun InventoryScreen(
     val unitFilter by viewModel.unitFilter.collectAsStateWithLifecycle()
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val lowOnly by viewModel.lowStockOnly.collectAsStateWithLifecycle()
+    val lowThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
     // v1.2-dev.3 — dual currency: the effective quote exists ONLY when the
@@ -430,7 +470,7 @@ fun InventoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 InvChip(
-                    label = "كمية منخفضة (<5)",
+                    label = "كمية منخفضة (<${Numbers.qty(lowThreshold)})",
                     selected = lowOnly,
                     onClick = { viewModel.lowStockOnly.value = !lowOnly }
                 )
@@ -464,6 +504,7 @@ fun InventoryScreen(
                         product,
                         rateQuote = rateQuote,
                         displayUnit = displayUnit,
+                        lowStockThreshold = lowThreshold,
                         categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
@@ -483,6 +524,7 @@ fun InventoryScreen(
                         product,
                         rateQuote = rateQuote,
                         displayUnit = displayUnit,
+                        lowStockThreshold = lowThreshold,
                         categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
@@ -554,6 +596,7 @@ private fun ProductGridCard(
     product: ProductWithStock,
     rateQuote: com.louay.storepos.util.RateQuote? = null,
     displayUnit: DisplayUnit = DisplayUnit.NEW,
+    lowStockThreshold: Double = SettingsRepository.DEFAULT_LOW_STOCK_THRESHOLD,
     categoryName: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -586,7 +629,7 @@ private fun ProductGridCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StockChip(product.quantity, product.unit)
+                StockChip(product.quantity, product.unit, threshold = lowStockThreshold)
                 if (categoryName != null) {
                     Text(
                         categoryName,
@@ -642,6 +685,7 @@ private fun ProductListRow(
     product: ProductWithStock,
     rateQuote: com.louay.storepos.util.RateQuote? = null,
     displayUnit: DisplayUnit = DisplayUnit.NEW,
+    lowStockThreshold: Double = SettingsRepository.DEFAULT_LOW_STOCK_THRESHOLD,
     categoryName: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -675,7 +719,7 @@ private fun ProductListRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StockChip(product.quantity, product.unit)
+                    StockChip(product.quantity, product.unit, threshold = lowStockThreshold)
                     if (categoryName != null) {
                         Text(
                             categoryName,
