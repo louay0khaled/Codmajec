@@ -107,6 +107,22 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_STATUS = intPreferencesKey("auto_backup_status")
         // v1.3-dev.4 — the first-launch backup-folder step has been answered.
         val BACKUP_INTRO_DONE = booleanPreferencesKey("backup_intro_done")
+        // v1.3-dev.5 — Telegram cloud backup (owner architecture د: a
+        // personal bot per shop; opt-in). The token is the OWNER's own bot
+        // token, entered by him on his own device, stored in this
+        // app-private DataStore like every other preference.
+        val CLOUD_ENABLED = booleanPreferencesKey("cloud_enabled")
+        val CLOUD_BOT_TOKEN = stringPreferencesKey("cloud_bot_token")
+        val CLOUD_BOT_USERNAME = stringPreferencesKey("cloud_bot_username")
+        val CLOUD_BOT_NAME = stringPreferencesKey("cloud_bot_name")
+        val CLOUD_CHAT_ID = longPreferencesKey("cloud_chat_id")
+        val CLOUD_OWNER_NAME = stringPreferencesKey("cloud_owner_name")
+        val CLOUD_KEY_SALT = stringPreferencesKey("cloud_key_salt")
+        val CLOUD_KEY_B64 = stringPreferencesKey("cloud_key_b64")
+        val CLOUD_COPIES = stringPreferencesKey("cloud_copies")
+        val CLOUD_LAST_OK_AT = longPreferencesKey("cloud_last_ok_at")
+        val CLOUD_LAST_ERROR = stringPreferencesKey("cloud_last_error")
+        val CLOUD_UPDATES_OFFSET = longPreferencesKey("cloud_updates_offset")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val SOUND_PACK = intPreferencesKey("sound_pack")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
@@ -359,6 +375,131 @@ class SettingsRepository(private val context: Context) {
     /** Marks the first-launch backup-folder step as answered — it never shows again. */
     suspend fun markBackupIntroDone() {
         context.settingsDataStore.edit { prefs -> prefs[Keys.BACKUP_INTRO_DONE] = true }
+    }
+
+    // ------------------------------------------------------------------
+    // v1.3-dev.5 — Telegram cloud backup (owner architecture د)
+    // ------------------------------------------------------------------
+
+    /** Cloud backup master switch — OFF by default (opt-in feature). */
+    val cloudEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_ENABLED] ?: false
+    }
+
+    suspend fun setCloudEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.CLOUD_ENABLED] = enabled }
+    }
+
+    /** The owner's own bot token (entered by him in the linking wizard); "" = none. */
+    val cloudBotToken: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_BOT_TOKEN] ?: ""
+    }
+
+    val cloudBotUsername: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_BOT_USERNAME] ?: ""
+    }
+
+    val cloudBotName: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_BOT_NAME] ?: ""
+    }
+
+    suspend fun setCloudBot(token: String, username: String, name: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_BOT_TOKEN] = token
+            prefs[Keys.CLOUD_BOT_USERNAME] = username
+            prefs[Keys.CLOUD_BOT_NAME] = name
+        }
+    }
+
+    /** The bound private chat with the owner's bot; 0 = not bound. */
+    val cloudChatId: Flow<Long> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_CHAT_ID] ?: 0L
+    }
+
+    /** The owner's Telegram display name, captured at bind time; "" = unbound. */
+    val cloudOwnerName: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_OWNER_NAME] ?: ""
+    }
+
+    suspend fun setCloudChat(chatId: Long, ownerName: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_CHAT_ID] = chatId
+            prefs[Keys.CLOUD_OWNER_NAME] = ownerName
+        }
+    }
+
+    /**
+     * The device-side encryption key material: a Base64 salt + the
+     * PBKDF2-derived AES key (Base64). Storing the DERIVED key (never the
+     * password) is what lets uploads run unattended; the password itself
+     * is the owner's recovery secret for a NEW phone, where the key is
+     * re-derived from the salt embedded in each backup file.
+     */
+    val cloudKeySalt: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_KEY_SALT] ?: ""
+    }
+
+    val cloudKeyB64: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_KEY_B64] ?: ""
+    }
+
+    suspend fun setCloudKey(saltB64: String, keyB64: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_KEY_SALT] = saltB64
+            prefs[Keys.CLOUD_KEY_B64] = keyB64
+        }
+    }
+
+    /** Tracked cloud copies, encoded by CloudBackupManager; "" = none. */
+    val cloudCopies: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_COPIES] ?: ""
+    }
+
+    suspend fun setCloudCopies(encoded: String) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.CLOUD_COPIES] = encoded }
+    }
+
+    /** When the last cloud upload succeeded — 0 = never. */
+    val cloudLastOkAt: Flow<Long> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_LAST_OK_AT] ?: 0L
+    }
+
+    /** Last cloud error line for the Settings status; "" = none. */
+    val cloudLastError: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_LAST_ERROR] ?: ""
+    }
+
+    suspend fun setCloudUploadResult(atMs: Long) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_LAST_OK_AT] = atMs
+            prefs[Keys.CLOUD_LAST_ERROR] = ""
+        }
+    }
+
+    suspend fun setCloudError(message: String) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.CLOUD_LAST_ERROR] = message }
+    }
+
+    /** getUpdates consumption offset for binding / restore polling. */
+    val cloudUpdatesOffset: Flow<Long> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CLOUD_UPDATES_OFFSET] ?: 0L
+    }
+
+    suspend fun setCloudUpdatesOffset(offset: Long) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.CLOUD_UPDATES_OFFSET] = offset }
+    }
+
+    /** Unlinks the bot (token, chat, tracked copies); the key material stays for later re-linking. */
+    suspend fun clearCloudLink() {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CLOUD_BOT_TOKEN] = ""
+            prefs[Keys.CLOUD_BOT_USERNAME] = ""
+            prefs[Keys.CLOUD_BOT_NAME] = ""
+            prefs[Keys.CLOUD_CHAT_ID] = 0L
+            prefs[Keys.CLOUD_OWNER_NAME] = ""
+            prefs[Keys.CLOUD_COPIES] = ""
+            prefs[Keys.CLOUD_LAST_ERROR] = ""
+        }
     }
 
     // ------------------------------------------------------------------

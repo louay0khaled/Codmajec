@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.louay.storepos.data.backup.AutoBackupManager
 import com.louay.storepos.data.backup.BackupRepository
+import com.louay.storepos.data.cloud.CloudBackupManager
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ProductImporter
@@ -72,6 +73,25 @@ class AppContainer(application: Application) {
     /** v1.10: debounced atomic+verified auto-backup (SAF folder + internal copy). */
     val autoBackupManager: AutoBackupManager =
         AutoBackupManager(application, backupRepository, settingsRepository, dataChangeBus, appScope)
+
+    /**
+     * v1.3-dev.5: Telegram cloud backup (owner architecture د — personal
+     * bot per shop; opt-in, OFF by default). Scheduling only — uploads
+     * run in CloudBackupWorker; when disabled or unlinked this manager's
+     * markDirty never produces network traffic.
+     */
+    val cloudBackupManager: CloudBackupManager =
+        CloudBackupManager(application, backupRepository, settingsRepository, appScope)
+
+    init {
+        // The DataChangeBus holds ONE listener and AutoBackupManager's
+        // init claimed it for itself — chain BOTH backup engines here so
+        // every mutation also dirties the cloud schedule.
+        dataChangeBus.listener = {
+            autoBackupManager.markDirty()
+            cloudBackupManager.markDirty()
+        }
+    }
 
     /**
      * Offline subscription licensing: 3-day free trial, then HMAC

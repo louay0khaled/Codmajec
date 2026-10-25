@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fingerprint
@@ -97,6 +98,7 @@ import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.components.LogoImage
+import androidx.compose.material3.OutlinedTextField
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.rememberAppVersionName
@@ -293,6 +295,28 @@ fun SettingsScreen(container: AppContainer) {
     val lastRateSource by container.settingsRepository.lastRateSource
         .collectAsStateWithLifecycle(initialValue = "")
     var rateFetchState by remember { mutableStateOf<RateFetchUiState>(RateFetchUiState.Idle) }
+    // v1.3-dev.5 — Telegram cloud backup state.
+    val cloudEnabled by container.settingsRepository.cloudEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val cloudBotUsername by container.settingsRepository.cloudBotUsername
+        .collectAsStateWithLifecycle(initialValue = "")
+    val cloudOwnerName by container.settingsRepository.cloudOwnerName
+        .collectAsStateWithLifecycle(initialValue = "")
+    val cloudChatId by container.settingsRepository.cloudChatId
+        .collectAsStateWithLifecycle(initialValue = 0L)
+    val cloudKeyB64 by container.settingsRepository.cloudKeyB64
+        .collectAsStateWithLifecycle(initialValue = "")
+    val cloudLastOkAt by container.settingsRepository.cloudLastOkAt
+        .collectAsStateWithLifecycle(initialValue = 0L)
+    val cloudLastError by container.settingsRepository.cloudLastError
+        .collectAsStateWithLifecycle(initialValue = "")
+    var showCloudLink by remember { mutableStateOf(false) }
+    var showCloudRestore by remember { mutableStateOf(false) }
+    var showCloudPasswordChange by remember { mutableStateOf(false) }
+    // Manual-restore detour for encrypted .spcb files picked by hand.
+    var pendingCloudBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var cloudFilePassword by remember { mutableStateOf("") }
+    var cloudFilePasswordError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -910,8 +934,94 @@ fun SettingsScreen(container: AppContainer) {
                             text = "استيراد نسخة",
                             icon = Icons.Filled.Restore,
                             modifier = Modifier.weight(1f),
-                            onClick = { importLauncher.launch(arrayOf("application/json")) }
+                            onClick = { importLauncher.launch(arrayOf("application/json", "application/octet-stream")) }
                         )
+                    }
+                }
+
+                V3SettingsDivider()
+
+                // ---- النسخ الاحتياطي السحابي — تيليجرام (v1.3-dev.5) ----
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    V3BlockTitle("النسخ الاحتياطي السحابي — تيليجرام")
+                    V3SettingsSwitchRow(
+                        icon = Icons.Filled.CloudUpload,
+                        label = "التفعيل",
+                        checked = cloudEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.setCloudEnabled(enabled)
+                            }
+                            if (enabled) container.cloudBackupManager.backupNow()
+                        }
+                    )
+                    val cloudReady = cloudBotUsername.isNotBlank() && cloudChatId != 0L && cloudKeyB64.isNotBlank()
+                    Text(
+                        when {
+                            cloudBotUsername.isBlank() -> "غير مربوط — اربط بوت تيليجرام للبدء"
+                            cloudChatId == 0L -> "البوت محفوظ — أكمل ربط حسابك من المعالج"
+                            cloudKeyB64.isBlank() -> "مربوط — اضبط كلمة مرور النسخ من المعالج"
+                            else -> "مربوط: @$cloudBotUsername · $cloudOwnerName"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (cloudReady) {
+                        Text(
+                            if (cloudLastOkAt > 0L) {
+                                "آخر نسخة سحابية: ${Numbers.formatDateTime(cloudLastOkAt)}"
+                            } else {
+                                "آخر نسخة سحابية: لا يوجد بعد"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (cloudLastError.isNotBlank()) {
+                        Text(
+                            "آخر خطأ: $cloudLastError",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SandButton(
+                            text = "ربط تيليجرام",
+                            icon = Icons.Filled.CloudUpload,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showCloudLink = true }
+                        )
+                        SandButton(
+                            text = "استعادة من تيليجرام",
+                            icon = Icons.Filled.Restore,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showCloudRestore = true }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = {
+                                container.cloudBackupManager.backupNow()
+                                scope.launch { snackbar.showSnackbar("بدأ النسخ السحابي") }
+                            },
+                            enabled = cloudReady
+                        ) { Text("انسخ الآن") }
+                        TextButton(
+                            onClick = { showCloudPasswordChange = true },
+                            enabled = cloudBotUsername.isNotBlank()
+                        ) { Text("تغيير كلمة المرور") }
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    container.settingsRepository.clearCloudLink()
+                                    snackbar.showSnackbar("تم إلغاء الربط")
+                                }
+                            },
+                            enabled = cloudBotUsername.isNotBlank()
+                        ) { Text("إلغاء الربط") }
                     }
                 }
 
@@ -1385,17 +1495,34 @@ fun SettingsScreen(container: AppContainer) {
                     val uri = pendingImportUri
                     if (uri != null) {
                         scope.launch {
-                            runCatching { container.backupRepository.importFrom(uri) }
-                                .onSuccess {
-                                    container.soundManager.play(
-                                        com.louay.storepos.util.SoundEvent.BACKUP_DONE
-                                    )
-                                    // The restored data is itself a change:
-                                    // snapshot it with the auto-backup too.
-                                    container.dataChangeBus.ping()
-                                    snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
-                                }
-                                .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
+                            // Encrypted cloud files (.spcb) picked by hand
+                            // detour through a password prompt first.
+                            val pickedBytes = kotlinx.coroutines.withContext(
+                                kotlinx.coroutines.Dispatchers.IO
+                            ) {
+                                runCatching {
+                                    context.contentResolver.openInputStream(uri)?.readBytes()
+                                }.getOrNull()
+                            }
+                            if (pickedBytes != null &&
+                                com.louay.storepos.data.cloud.CloudCrypto.isCloudBackup(pickedBytes)
+                            ) {
+                                pendingCloudBytes = pickedBytes
+                                cloudFilePassword = ""
+                                cloudFilePasswordError = null
+                            } else {
+                                runCatching { container.backupRepository.importFrom(uri) }
+                                    .onSuccess {
+                                        container.soundManager.play(
+                                            com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                        )
+                                        // The restored data is itself a change:
+                                        // snapshot it with the auto-backup too.
+                                        container.dataChangeBus.ping()
+                                        snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
+                                    }
+                                    .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
+                            }
                         }
                     }
                 }) { Text("نعم، استيراد وحذف الحالي") }
@@ -1424,6 +1551,140 @@ fun SettingsScreen(container: AppContainer) {
             }
         )
     }
+
+    // ---- Telegram cloud backup dialogs (v1.3-dev.5) ----
+    if (showCloudLink) {
+        com.louay.storepos.ui.cloud.CloudLinkDialog(
+            container = container,
+            onDismiss = { showCloudLink = false }
+        )
+    }
+    if (showCloudRestore) {
+        com.louay.storepos.ui.cloud.CloudRestoreDialog(
+            container = container,
+            onDismiss = { showCloudRestore = false },
+            onRestored = {
+                showCloudRestore = false
+                scope.launch { snackbar.showSnackbar("تم استيراد النسخة الاحتياطية") }
+            }
+        )
+    }
+    if (showCloudPasswordChange) {
+        CloudPasswordChangeDialog(
+            onDismiss = { showCloudPasswordChange = false },
+            onSave = { newPassword ->
+                showCloudPasswordChange = false
+                scope.launch {
+                    val salt = com.louay.storepos.data.cloud.CloudCrypto.newSaltB64()
+                    val key = com.louay.storepos.data.cloud.CloudCrypto.deriveKey(newPassword, salt)
+                    container.settingsRepository.setCloudKey(
+                        salt,
+                        com.louay.storepos.data.cloud.CloudCrypto.keyToB64(key)
+                    )
+                    container.cloudBackupManager.backupNow()
+                    snackbar.showSnackbar("تم تغيير كلمة مرور النسخ")
+                }
+            }
+        )
+    }
+    if (pendingCloudBytes != null) {
+        AlertDialog(
+            onDismissRequest = { pendingCloudBytes = null },
+            title = { Text("نسخة سحابية مشفرة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text("هذا الملف نسخة سحابية مشفرة. أدخل كلمة مرور النسخ لفك تشفيره واستيراده.")
+                    OutlinedTextField(
+                        value = cloudFilePassword,
+                        onValueChange = { cloudFilePassword = it; cloudFilePasswordError = null },
+                        label = { Text("كلمة المرور") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    cloudFilePasswordError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val bytes = pendingCloudBytes
+                    if (bytes != null) {
+                        scope.launch {
+                            runCatching {
+                                val plain = com.louay.storepos.data.cloud.CloudCrypto
+                                    .decryptWithPassword(bytes, cloudFilePassword)
+                                container.cloudBackupManager.restoreJson(
+                                    plain.toString(Charsets.UTF_8)
+                                )
+                            }.onSuccess {
+                                pendingCloudBytes = null
+                                container.soundManager.play(
+                                    com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                )
+                                container.dataChangeBus.ping()
+                                snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
+                            }.onFailure {
+                                cloudFilePasswordError = "كلمة المرور غير صحيحة أو الملف تالف"
+                            }
+                        }
+                    }
+                }) { Text("فك التشفير واستيراد") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCloudBytes = null }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+/** Change-password dialog for the cloud backup key (v1.3-dev.5). */
+@Composable
+private fun CloudPasswordChangeDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تغيير كلمة مرور النسخ") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text("النسخ السحابية القادمة تُشفَّر بكلمة المرور الجديدة. النسخ السابقة تبقى بكلمتها القديمة حتى تُستبدل.")
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    label = { Text("كلمة المرور الجديدة") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it; error = null },
+                    label = { Text("تأكيد كلمة المرور") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when {
+                    password.length < 4 -> error = "كلمة المرور قصيرة"
+                    password != confirm -> error = "كلمتا المرور غير متطابقتين"
+                    else -> onSave(password)
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }
 
 /**
