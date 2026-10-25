@@ -5,6 +5,16 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Materialize the fixed debug keystore from its committed base64 form.
+// The push pipeline carries UTF-8 text only, so the binary keystore cannot
+// be committed raw; CI decodes it here at configuration time, before any
+// signing happens. Locally the decoded file already exists and is kept.
+val storeposDebugKeystore = rootProject.file("debug.keystore")
+if (!storeposDebugKeystore.exists()) {
+    val b64Text = rootProject.file("debug.keystore.b64").readText().replace(Regex("\\s"), "")
+    storeposDebugKeystore.writeBytes(java.util.Base64.getDecoder().decode(b64Text))
+}
+
 android {
     namespace = "com.louay.storepos"
     compileSdk = 34
@@ -13,7 +23,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 36
+        versionCode = 37
         // Commercial release "1.2.0" (owner-ordered 2026-10-24): the 1.2
         // round — dual currency with USD-pegged pricing (DB v9), purchase
         // invoices + suppliers, professional sound packs, Warm Artisan
@@ -21,9 +31,25 @@ android {
         // locally with the project keystore; CI artifacts stay unsigned.
         // Commercial numbering restarted at "1.1.1" (owner's explicit
         // decision — not a typo for 1.11.x); versionCode rises monotonically.
-        versionName = "1.3.0-dev.2"
+        versionName = "1.3.0-dev.3"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        // FIXED debug key (base64 form committed at the project root as
+        // debug.keystore.b64, decoded above; standard public Android-debug
+        // credentials — NOT a secret). CI runners generate a
+        // fresh debug keystore on every run, so without this every CI debug
+        // APK carried a different signature and Android refused install-over
+        // updates (the owner had to uninstall before every test build).
+        // Pinning one keystore makes all debug builds share one signature.
+        create("storeposDebug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
         }
     }
 
@@ -41,6 +67,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("storeposDebug")
         }
     }
 
