@@ -224,8 +224,8 @@ class AutoBackupManager(
         /** Status: the folder could not be written (deleted / permission lost) — re-pick it. */
         const val STATUS_FOLDER_PROBLEM = 2
 
-        /** Rotation cap (owner-confirmed): newest 10 timestamped auto-backups. */
-        const val MAX_EXTERNAL_COPIES = 10
+        /** Rotation cap (owner decision 2026-10-25): newest 3 timestamped auto-backups. */
+        const val MAX_EXTERNAL_COPIES = 3
 
         private const val DEBOUNCE_MS = 5_000L
         private const val INTERNAL_DIR = "autobackup"

@@ -77,6 +77,7 @@ import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.NewProductSpec
 import com.louay.storepos.data.repo.PurchaseLine
+import com.louay.storepos.data.repo.PurchaseSellPriceUpdate
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.IconActionButton
@@ -99,6 +100,20 @@ import com.louay.storepos.util.RateQuote
 import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.launch
 
+/**
+ * Add-time snapshot of a line's seeded sell entry (v1.3-dev.4): the text
+ * and mode [PriceEntryState.seed] produced, plus the pool's then-current
+ * effective sell price and peg. The confirm handler compares the live
+ * entry against this snapshot — a difference means the owner edited the
+ * sell price, and only then is a correction applied.
+ */
+private data class SellSeed(
+    val text: String,
+    val mode: PriceEntryMode,
+    val effectiveSyp: Double,
+    val peg: Double?
+)
+
 /** One editable purchase line on the create form (costs are ENTRY-currency text). */
 private data class DraftLine(
     val key: Long,
@@ -110,7 +125,18 @@ private data class DraftLine(
     val qtyText: String,
     val costText: String,
     /** Non-null: the line defines a NEW product inline (dev.5, Part A). */
-    val newProduct: NewProductSpec? = null
+    val newProduct: NewProductSpec? = null,
+    /**
+     * Sell-price editor for the cost-threatens-sell case (v1.3-dev.4):
+     * created and seeded at add-time for EXISTING products only (null on
+     * new-product lines, whose sell price lives in their spec). The line
+     * card renders it only while the line's cost reaches the pool's
+     * current sell price; the state is kept regardless, so an owner edit
+     * still applies on confirm even if the cost later drops back below.
+     */
+    val sellEntry: PriceEntryState? = null,
+    /** The [sellEntry] seed snapshot — the confirm-time «was it edited?» baseline. */
+    val sellSeed: SellSeed? = null
 ) {
     val displayName: String
         get() = if (variantName.isNullOrBlank()) productName else "$productName — $variantName"
@@ -224,6 +250,29 @@ fun PurchaseCreateScreen(
             // live BUY rate) — the raw stored pair ignored the peg, so the
             // form, this picker and Inventory disagreed on pegged products.
             val sypCost = Currency.effectivePurchasePrice(product, variant, rateQuote?.buyOld)
+            // v1.3-dev.4: seed the line's sell-price editor from the pool's
+            // CURRENT price pair — the same pair resolution every read
+            // path uses (Currency.effectiveSellPrice): the variant's own
+            // pair when it carries one, the product's pair whole otherwise.
+            // The editor renders only in the danger case (see the line
+            // card), but it is seeded NOW so its toggle/seed discipline is
+            // identical to every other unified price entry in the app.
+            val sellPair = if (variant != null &&
+                (variant.usdSellPrice != null || variant.sellPrice != null)
+            ) {
+                (variant.sellPrice ?: product.sellPrice) to variant.usdSellPrice
+            } else {
+                product.sellPrice to product.usdSellPrice
+            }
+            val sellEntry = PriceEntryState().apply {
+                seed(sellPair.first, sellPair.second, displayUnit)
+            }
+            val sellSeed = SellSeed(
+                text = sellEntry.text,
+                mode = sellEntry.mode,
+                effectiveSyp = Currency.effectiveSellPrice(product, variant, rateQuote?.sellOld),
+                peg = sellPair.second
+            )
             lines += DraftLine(
                 key = nextKey++,
                 productId = product.id,
@@ -232,7 +281,9 @@ fun PurchaseCreateScreen(
                 variantName = variant?.name,
                 unit = product.unit,
                 qtyText = Numbers.editable(stepFor(product.unit)),
-                costText = costPrefill(sypCost)
+                costText = costPrefill(sypCost),
+                sellEntry = sellEntry,
+                sellSeed = sellSeed
             )
         }
         sounds.play(SoundEvent.ADD_TO_CART)
@@ -574,6 +625,49 @@ fun PurchaseCreateScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
+                            // v1.3-dev.4 danger case (owner's restock
+                            // scenario): this line's unit cost — in SYP,
+                            // after the entry-currency conversion the
+                            // repository will apply — reaches the pool's
+                            // CURRENT effective sell price. Confirming
+                            // as-is would leave the product selling at or
+                            // below cost (the product page's «buy exceeds
+                            // sell» warning), so the sell price is edited
+                            // HERE, on the line, in the same motion. The
+                            // current sell price is resolved live (the
+                            // products/variants flows + the sell rate),
+                            // exactly like every other surface. Normal
+                            // lines never see this field.
+                            val lineSellEntry = line.sellEntry
+                            if (line.newProduct == null && lineSellEntry != null) {
+                                val liveProduct = products.firstOrNull { it.id == line.productId }
+                                val liveVariant = line.variantId?.let { variantId ->
+                                    variants.firstOrNull { it.id == variantId }
+                                }
+                                val currentSellSyp = if (liveProduct != null) {
+                                    Currency.effectiveSellPrice(
+                                        liveProduct, liveVariant, rateQuote?.sellOld
+                                    )
+                                } else {
+                                    line.sellSeed?.effectiveSyp ?: 0.0
+                                }
+                                val lineCostSyp = if (inUsd) {
+                                    line.unitCost * (buyRate ?: 0.0)
+                                } else {
+                                    Currency.fromDisplay(line.unitCost, displayUnit)
+                                }
+                                if (currentSellSyp > 0.0 && lineCostSyp >= currentSellSyp) {
+                                    UnifiedPriceField(
+                                        state = lineSellEntry,
+                                        label = "سعر البيع",
+                                        usdEnabled = usdEnabled,
+                                        rateQuote = rateQuote,
+                                        isSell = true,
+                                        displayUnit = displayUnit,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                             Text(
                                 "مجموع الصنف: " + (
                                     if (inUsd) Currency.moneyUsd(line.lineTotal)
@@ -694,6 +788,48 @@ fun PurchaseCreateScreen(
                         }
                         if (error == null) {
                             busy = true
+                            // v1.3-dev.4: the danger-case sell corrections,
+                            // collected BEFORE the purchase runs and applied
+                            // ONLY on its success. A line contributes when
+                            // its seeded sell entry was actually EDITED
+                            // (text or mode moved off the seed) and the
+                            // resolved pair differs from the pool's seeded
+                            // pair — an untouched entry, a cleared field,
+                            // or a re-typed identical value never writes.
+                            // Visibility is display-only: an edit counts
+                            // even if the cost later dropped back below the
+                            // sell price and hid the field again.
+                            val sellUpdates = lines.mapNotNull { line ->
+                                val entry = line.sellEntry
+                                val seed = line.sellSeed
+                                if (line.newProduct != null || entry == null || seed == null) {
+                                    null
+                                } else {
+                                    val touched = entry.text != seed.text ||
+                                        entry.mode != seed.mode
+                                    val newSyp = if (touched && entry.hasValue) {
+                                        entry.resolvedSyp(
+                                            displayUnit, rateQuote?.sellOld, isSell = true
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    val newPeg = entry.resolvedPeg()
+                                    if (newSyp != null && newSyp >= 0.0 &&
+                                        (kotlin.math.abs(newSyp - seed.effectiveSyp) > 0.001 ||
+                                            newPeg != seed.peg)
+                                    ) {
+                                        PurchaseSellPriceUpdate(
+                                            productId = line.productId,
+                                            variantId = line.variantId,
+                                            sellPrice = newSyp,
+                                            usdSellPrice = newPeg
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                }
+                            }
                             val paidSyp = when (paymentMode) {
                                 PaymentModes.FULL -> 0.0 // repository forces FULL = total itself
                                 PaymentModes.PARTIAL ->
@@ -727,6 +863,19 @@ fun PurchaseCreateScreen(
                                         rateSellOld = if (inUsd) rateQuote?.sellOld else null
                                     )
                                 }.onSuccess { purchaseId ->
+                                    // v1.3-dev.4: the purchase succeeded —
+                                    // only NOW do the sell corrections land,
+                                    // before navigation, so every surface the
+                                    // owner reaches next already reads the
+                                    // new prices. A failure here never
+                                    // unmakes the purchase: it is swallowed
+                                    // and the prices simply stay as they were.
+                                    if (sellUpdates.isNotEmpty()) {
+                                        runCatching {
+                                            container.purchaseRepository
+                                                .applySellPriceUpdates(sellUpdates)
+                                        }
+                                    }
                                     busy = false
                                     sounds.play(SoundEvent.SALE_COMPLETE)
                                     onCreated(purchaseId)

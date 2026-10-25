@@ -105,6 +105,8 @@ class SettingsRepository(private val context: Context) {
         val AUTO_BACKUP_FOLDER_NAME = stringPreferencesKey("auto_backup_folder_name")
         val AUTO_BACKUP_LAST_AT = longPreferencesKey("auto_backup_last_at")
         val AUTO_BACKUP_STATUS = intPreferencesKey("auto_backup_status")
+        // v1.3-dev.4 — the first-launch backup-folder step has been answered.
+        val BACKUP_INTRO_DONE = booleanPreferencesKey("backup_intro_done")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val SOUND_PACK = intPreferencesKey("sound_pack")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
@@ -340,6 +342,23 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoBackupStatus(status: Int) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.AUTO_BACKUP_STATUS] = status }
+    }
+
+    /**
+     * True once the first-launch backup-folder step has been answered —
+     * either way: a folder picked, or «لاحقاً» (v1.3-dev.4, owner: an
+     * owner who works a month without ever seeing the Settings backup
+     * section must not lose everything to an accidental uninstall). The
+     * AppRoot gate ALSO requires «no folder stored», so an owner who
+     * picked one — in Settings or at first launch — never sees the step.
+     */
+    val backupIntroDone: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BACKUP_INTRO_DONE] ?: false
+    }
+
+    /** Marks the first-launch backup-folder step as answered — it never shows again. */
+    suspend fun markBackupIntroDone() {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.BACKUP_INTRO_DONE] = true }
     }
 
     // ------------------------------------------------------------------

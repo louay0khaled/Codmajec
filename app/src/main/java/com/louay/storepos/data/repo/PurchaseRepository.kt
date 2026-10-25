@@ -83,6 +83,24 @@ data class PurchaseLine(
 }
 
 /**
+ * A sell-price correction collected on a purchase line (v1.3-dev.4): when
+ * a restock's new cost reaches the pool's current sell price, the purchase
+ * form surfaces a sell-price editor on the line itself, and an owner edit
+ * there becomes one of these. [sellPrice] is canonical SYP and
+ * [usdSellPrice] the USD peg — the exact pair ProductEdit's save stores
+ * (peg in $ mode, null when the price was entered in lira). Applied via
+ * [PurchaseRepository.applySellPriceUpdates] ONLY after the purchase
+ * itself has succeeded.
+ */
+data class PurchaseSellPriceUpdate(
+    val productId: Long,
+    /** Null = the product's own price pair; non-null = that variant's pair. */
+    val variantId: Long?,
+    val sellPrice: Double,
+    val usdSellPrice: Double?
+)
+
+/**
  * Suppliers and purchase invoices — the buying side of the store (DB v6).
  * The deliberate mirror of [SalesRepository]: where a sale takes stock OUT
  * and records what a customer owes the shop, a purchase puts stock IN and
@@ -471,6 +489,44 @@ class PurchaseRepository(
             }
             purchaseId
         }.also { changed() }
+    }
+
+    /**
+     * Applies the purchase form's sell-price corrections (v1.3-dev.4) —
+     * the sell-side twin of [createPurchase]'s last-cost rule, called by
+     * the form ONLY after the purchase succeeded. Each update rewrites
+     * exactly one pool's (sellPrice, usdSellPrice) pair — the variant's
+     * row for a variant pool, the product's row otherwise — the same
+     * copy-and-update writes ProductEdit's save performs through
+     * StoreRepository.updateProductWithVariants, minus the variant-set
+     * reconciliation (a purchase never adds or removes variants). A pool
+     * that vanished in the meantime is skipped, never an error.
+     */
+    suspend fun applySellPriceUpdates(updates: List<PurchaseSellPriceUpdate>) {
+        if (updates.isEmpty()) return
+        db.withTransaction {
+            for (update in updates) {
+                val variantId = update.variantId
+                if (variantId != null) {
+                    val variant = variantDao.getById(variantId) ?: continue
+                    variantDao.update(
+                        variant.copy(
+                            sellPrice = update.sellPrice,
+                            usdSellPrice = update.usdSellPrice
+                        )
+                    )
+                } else {
+                    val product = productDao.getById(update.productId) ?: continue
+                    productDao.update(
+                        product.copy(
+                            sellPrice = update.sellPrice,
+                            usdSellPrice = update.usdSellPrice
+                        )
+                    )
+                }
+            }
+        }
+        changed()
     }
 
     /** Must only be called inside a transaction: reads and bumps the purchase counter in `settings`. */

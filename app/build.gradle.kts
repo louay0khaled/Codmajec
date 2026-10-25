@@ -25,7 +25,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 37
+        versionCode = 38
         // Commercial release "1.2.0" (owner-ordered 2026-10-24): the 1.2
         // round — dual currency with USD-pegged pricing (DB v9), purchase
         // invoices + suppliers, professional sound packs, Warm Artisan
@@ -33,7 +33,7 @@ android {
         // locally with the project keystore; CI artifacts stay unsigned.
         // Commercial numbering restarted at "1.1.1" (owner's explicit
         // decision — not a typo for 1.11.x); versionCode rises monotonically.
-        versionName = "1.3.0-dev.3"
+        versionName = "1.3.0-dev.4"
         vectorDrawables {
             useSupportLibrary = true
         }
