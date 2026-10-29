@@ -17,6 +17,10 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings_prefs")
 
+/** Local calendar-day stamp ("yyyy-MM-dd") for the AI daily request counter. */
+internal fun aiTodayStamp(): String =
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
 /** App-wide appearance preference, persisted on-device only. */
 enum class ThemeMode { LIGHT, DARK, SYSTEM }
 
@@ -145,6 +149,20 @@ class SettingsRepository(private val context: Context) {
         // absent = NEW (the owner's default).
         val DISPLAY_CURRENCY = stringPreferencesKey("display_currency")
 
+        // AI assistant (Gemini, BYOK — spec 2026-10-30, Wave 1): master
+        // switch, the OWNER's own Gemini API key, the model name, and the
+        // daily request counter (day stamp "yyyy-MM-dd" + count). These
+        // live ONLY in this app-private DataStore: BackupRepository
+        // serializes an explicit whitelist (profile / prefs / license)
+        // and never reads these keys, so the API key can never travel
+        // into a local or Telegram-cloud backup — exactly like the PIN,
+        // which lives in SessionRepository and is likewise never exported.
+        val AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val AI_API_KEY = stringPreferencesKey("ai_api_key")
+        val AI_MODEL = stringPreferencesKey("ai_model")
+        val AI_REQ_DAY = stringPreferencesKey("ai_req_day")
+        val AI_REQ_COUNT = intPreferencesKey("ai_req_count")
+
         // Offline licensing (activation system): trial clock + activated
         // month/identity snapshot + attempt throttle. Logic: LicenseManager.
         val LICENSE_FIRST_RUN_DAY = longPreferencesKey("license_first_run_day")
@@ -176,6 +194,9 @@ class SettingsRepository(private val context: Context) {
     companion object {
         /** The threshold the stock chips have always used (LOW below 5) — the default. */
         const val DEFAULT_LOW_STOCK_THRESHOLD = 5.0
+
+        /** Default Gemini model for the AI assistant: a fast Flash model with full function calling. */
+        const val DEFAULT_AI_MODEL = "gemini-2.5-flash"
 
         /** [lastRateSource] value: the owner pressed «جلب السعر الآن» in Settings. */
         const val RATE_SOURCE_MANUAL = "يدوي"
@@ -699,6 +720,63 @@ class SettingsRepository(private val context: Context) {
             prefs.remove(Keys.USD_SOURCE_URL)
             prefs.remove(Keys.USD_RATE_SOURCE)
         }
+    }
+
+    // ------------------------------------------------------------------
+    // AI assistant (Gemini BYOK) — Wave 1. The key is the owner's own
+    // credential: stored here, used only by GeminiClient, and NEVER
+    // exported (see the Keys comment — backups whitelist their fields).
+    // ------------------------------------------------------------------
+
+    /** Assistant master switch — OFF by default (opt-in layer). */
+    val aiEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AI_ENABLED] ?: false
+    }
+
+    suspend fun setAiEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.AI_ENABLED] = enabled }
+    }
+
+    /** The owner's own Gemini API key; "" = not set up yet. */
+    val aiApiKey: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AI_API_KEY] ?: ""
+    }
+
+    suspend fun setAiApiKey(key: String) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.AI_API_KEY] = key.trim() }
+    }
+
+    /** Chosen Gemini model name; blank/absent resolves to [DEFAULT_AI_MODEL]. */
+    val aiModel: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.AI_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_AI_MODEL
+    }
+
+    suspend fun setAiModel(model: String) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.AI_MODEL] = model.trim() }
+    }
+
+    /** Requests sent to Gemini TODAY (local calendar day); 0 on any other day. */
+    val aiRequestsToday: Flow<Int> = context.settingsDataStore.data.map { prefs ->
+        if (prefs[Keys.AI_REQ_DAY] == aiTodayStamp()) prefs[Keys.AI_REQ_COUNT] ?: 0 else 0
+    }
+
+    /**
+     * Counts one outgoing Gemini request against today's quota display,
+     * rolling the counter over at local midnight. Returns today's total.
+     */
+    suspend fun incrementAiRequestCount(): Int {
+        var total = 0
+        context.settingsDataStore.edit { prefs ->
+            val today = aiTodayStamp()
+            total = if (prefs[Keys.AI_REQ_DAY] == today) {
+                (prefs[Keys.AI_REQ_COUNT] ?: 0) + 1
+            } else {
+                1
+            }
+            prefs[Keys.AI_REQ_DAY] = today
+            prefs[Keys.AI_REQ_COUNT] = total
+        }
+        return total
     }
 
     suspend fun setThermalPrinter(settings: ThermalPrinterSettings) {

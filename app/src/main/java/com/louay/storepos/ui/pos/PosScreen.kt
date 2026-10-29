@@ -452,6 +452,12 @@ fun PosScreen(
     container: AppContainer,
     onCheckoutDone: (Long) -> Unit
 ) {
+    // Responsive pass (2026-10-30): tile columns follow the shared
+    // width model (2 phones / 3 medium / 4+ tablets); tile geometry
+    // itself is unchanged (POS tiles keep the inventory card geometry).
+    val posSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
+    val posWindowWidth = com.louay.storepos.ui.theme.rememberWindowWidthDp()
+    val posColumns = com.louay.storepos.ui.theme.gridColumns(posSizeClass, posWindowWidth)
     val viewModel: PosViewModel = viewModel(factory = viewModelFactory {
         initializer { PosViewModel(container.storeRepository, container.salesRepository) }
     })
@@ -737,7 +743,7 @@ fun PosScreen(
                     modifier = Modifier.weight(1f)
                 )
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    columns = GridCells.Fixed(posColumns),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),

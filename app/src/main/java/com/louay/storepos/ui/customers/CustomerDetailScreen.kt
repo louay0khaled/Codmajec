@@ -234,9 +234,11 @@ fun CustomerDetailScreen(
             return@Column
         }
 
+        // Responsive pass (2026-10-30): detail column centers on tablets.
+        val custDetailSidePad = com.louay.storepos.ui.theme.rememberContentSidePadding()
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
+            contentPadding = PaddingValues(horizontal = custDetailSidePad, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             item {

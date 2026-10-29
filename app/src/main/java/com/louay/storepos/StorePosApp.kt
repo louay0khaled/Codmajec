@@ -83,6 +83,22 @@ class AppContainer(application: Application) {
     val cloudBackupManager: CloudBackupManager =
         CloudBackupManager(application, backupRepository, settingsRepository, appScope)
 
+    /**
+     * AI assistant (Gemini, BYOK — spec 2026-10-30, Wave 1): the client
+     * plus its read-only tool layer. Stateless and offline-safe: nothing
+     * here touches the network until the owner enables the assistant and
+     * sends a chat message, and the owner's own key never leaves
+     * SettingsRepository's DataStore except as the x-goog-api-key header
+     * to Google (it is excluded from every backup by construction).
+     */
+    val geminiClient: com.louay.storepos.data.ai.GeminiClient =
+        com.louay.storepos.data.ai.GeminiClient()
+
+    val aiReadTools: com.louay.storepos.data.ai.AiReadTools =
+        com.louay.storepos.data.ai.AiReadTools(
+            database, salesRepository, purchaseRepository, settingsRepository, sessionRepository
+        )
+
     init {
         // The DataChangeBus holds ONE listener and AutoBackupManager's
         // init claimed it for itself — chain BOTH backup engines here so

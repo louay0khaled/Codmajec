@@ -256,6 +256,11 @@ fun InventoryScreen(
     onImportProducts: () -> Unit,
     onCreatePurchase: () -> Unit = {}
 ) {
+    // Responsive pass (2026-10-30): same shared width model as POS —
+    // 2 columns on phones, 3 medium, 4+ expanded tablets.
+    val invSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
+    val invWindowWidth = com.louay.storepos.ui.theme.rememberWindowWidthDp()
+    val invColumns = com.louay.storepos.ui.theme.gridColumns(invSizeClass, invWindowWidth)
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
         initializer {
             InventoryViewModel(
@@ -489,7 +494,7 @@ fun InventoryScreen(
                 modifier = Modifier.weight(1f)
             )
             gridMode -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Fixed(invColumns),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 84.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

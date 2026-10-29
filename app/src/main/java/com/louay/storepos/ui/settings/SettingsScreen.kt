@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -32,6 +33,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CurrencyExchange
@@ -109,6 +112,7 @@ import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
 import com.louay.storepos.util.ShopShortcut
 import com.louay.storepos.util.ThermalPrinter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class PinAction { SET, CHANGE, REMOVE }
@@ -123,6 +127,14 @@ private sealed interface RateFetchUiState {
     data object Loading : RateFetchUiState
     data class Success(val quote: RateQuote) : RateFetchUiState
     data class Failure(val reason: String) : RateFetchUiState
+}
+
+/** AI assistant «اختبار الاتصال» state (Gemini Wave 1). */
+private sealed interface AiTestUiState {
+    data object Idle : AiTestUiState
+    data object Loading : AiTestUiState
+    data class Success(val reply: String) : AiTestUiState
+    data class Failure(val reason: String) : AiTestUiState
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +322,24 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = 0L)
     val cloudLastError by container.settingsRepository.cloudLastError
         .collectAsStateWithLifecycle(initialValue = "")
+    // AI assistant (Gemini BYOK, Wave 1) — settings state. The key draft
+    // is null while untouched (the field then mirrors the stored key);
+    // «حفظ» writes it and clears the draft. The stored key NEVER leaves
+    // this screen except to GeminiClient — backups whitelist their
+    // fields and cannot see it (see SettingsRepository Keys note).
+    val aiEnabled by container.settingsRepository.aiEnabled
+        .collectAsStateWithLifecycle(initialValue = false)
+    val aiStoredKey by container.settingsRepository.aiApiKey
+        .collectAsStateWithLifecycle(initialValue = "")
+    val aiStoredModel by container.settingsRepository.aiModel
+        .collectAsStateWithLifecycle(initialValue = SettingsRepository.DEFAULT_AI_MODEL)
+    val aiRequestsToday by container.settingsRepository.aiRequestsToday
+        .collectAsStateWithLifecycle(initialValue = 0)
+    var aiKeyDraft by remember { mutableStateOf<String?>(null) }
+    var aiModelDraft by remember { mutableStateOf<String?>(null) }
+    var aiShowAdvanced by remember { mutableStateOf(false) }
+    var aiTestState by remember { mutableStateOf<AiTestUiState>(AiTestUiState.Idle) }
+    var showAiWizard by remember { mutableStateOf(false) }
     var showCloudLink by remember { mutableStateOf(false) }
     var showCloudRestore by remember { mutableStateOf(false) }
     var showCloudPasswordChange by remember { mutableStateOf(false) }
@@ -484,10 +514,15 @@ fun SettingsScreen(container: AppContainer) {
     }
 
     val current = session
-    Box(Modifier.fillMaxSize()) {
+    // Responsive pass (2026-10-30): on medium/expanded windows the whole
+    // settings page reads as ONE centered column (max ~720dp) instead of
+    // stretching edge to edge across a tablet; phones are untouched.
+    val settingsSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .widthIn(max = com.louay.storepos.ui.theme.contentMaxWidth(settingsSizeClass))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg)
@@ -1375,7 +1410,175 @@ fun SettingsScreen(container: AppContainer) {
                 }
             }
 
-            // ================= ٨) حول التطبيق =================
+            // ================= ٨) المساعد الذكي (Gemini — Wave 1) =================
+            // طبقة اختيارية تعمل بمفتاح صاحب المحل نفسه (BYOK): التفعيل،
+            // المفتاح، اختبار اتصال حقيقي، عدّاد طلبات اليوم، ونص الخصوصية.
+            V3SettingsSection("المساعد الذكي") {
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.AutoAwesome,
+                    label = "تفعيل المساعد الذكي",
+                    checked = aiEnabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.settingsRepository.setAiEnabled(enabled) }
+                    }
+                )
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "مساعد محادثة يجيب عن أسئلة محلك من بيانات التطبيق نفسه " +
+                            "(المخزون، الديون، المبيعات، الفواتير). يعمل بمفتاح Gemini " +
+                            "الخاص بك — تنشئه مجانًا من Google AI Studio، ولا يوجد أي " +
+                            "مفتاح مدمج في التطبيق.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PremiumTextField(
+                        value = aiKeyDraft ?: aiStoredKey,
+                        onValueChange = { aiKeyDraft = it },
+                        label = "مفتاح Gemini API",
+                        leadingIcon = Icons.Filled.Key,
+                        isPassword = true,
+                        supportingText = "يبدأ عادة بـ AIza… — الصقه كما هو بدون فراغات"
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryButton(
+                            text = "حفظ المفتاح",
+                            onClick = {
+                                val draft = aiKeyDraft ?: return@PrimaryButton
+                                scope.launch {
+                                    container.settingsRepository.setAiApiKey(draft)
+                                    aiKeyDraft = null
+                                    aiTestState = AiTestUiState.Idle
+                                    snackbar.showSnackbar("تم حفظ مفتاح Gemini")
+                                }
+                            },
+                            enabled = aiKeyDraft != null && aiKeyDraft != aiStoredKey,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SandButton(
+                            text = "شرح إنشاء المفتاح",
+                            onClick = { showAiWizard = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    val aiTesting = aiTestState is AiTestUiState.Loading
+                    PrimaryButton(
+                        text = if (aiTesting) "جارٍ الاختبار…" else "اختبار الاتصال",
+                        onClick = {
+                            aiTestState = AiTestUiState.Loading
+                            scope.launch {
+                                // Test what the owner SEES: an edited-but-
+                                // unsaved key is saved first, then tested.
+                                val draft = aiKeyDraft
+                                if (draft != null && draft != aiStoredKey) {
+                                    container.settingsRepository.setAiApiKey(draft)
+                                    aiKeyDraft = null
+                                }
+                                // Authoritative one-shot read of the stored key.
+                                val key = container.settingsRepository.aiApiKey.first()
+                                val model = aiModelDraft?.trim()?.takeIf { it.isNotBlank() }
+                                    ?: aiStoredModel
+                                if (key.isBlank()) {
+                                    aiTestState = AiTestUiState.Failure(
+                                        "لا يوجد مفتاح بعد — الصق مفتاحك أولًا ثم اختبر الاتصال."
+                                    )
+                                } else {
+                                    runCatching {
+                                        container.geminiClient.testConnection(
+                                            apiKey = key,
+                                            model = model,
+                                            onRequest = {
+                                                container.settingsRepository
+                                                    .incrementAiRequestCount()
+                                            }
+                                        )
+                                    }.onSuccess { reply ->
+                                        aiTestState = AiTestUiState.Success(reply)
+                                    }.onFailure { error ->
+                                        aiTestState = AiTestUiState.Failure(
+                                            error.message ?: "فشل اختبار الاتصال لسبب غير معروف"
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !aiTesting,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    when (val state = aiTestState) {
+                        AiTestUiState.Loading -> Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp))
+                            Spacer(Modifier.width(Spacing.sm))
+                            Text(
+                                "جارٍ الاتصال بـ Gemini…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        is AiTestUiState.Success -> Text(
+                            "مبروك! المفتاح يعمل والمساعد جاهز (ردّ النموذج: «${state.reply}»). " +
+                                "افتح «المساعد الذكي» من القائمة واسأله عن محلك.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        is AiTestUiState.Failure -> SelectionContainer {
+                            Text(
+                                state.reason,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        AiTestUiState.Idle -> Unit
+                    }
+                    Text(
+                        "طلبات اليوم: $aiRequestsToday (تُصفَّر تلقائيًا كل يوم). " +
+                            "الحصة المجانية التقريبية: نموذج Flash-Lite نحو 500 طلب/يوم، " +
+                            "ونموذج Flash نحو 1500 طلب/يوم.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { aiShowAdvanced = !aiShowAdvanced }) {
+                        Text(if (aiShowAdvanced) "إخفاء المتقدم" else "متقدم: اسم النموذج")
+                    }
+                    if (aiShowAdvanced) {
+                        PremiumTextField(
+                            value = aiModelDraft ?: aiStoredModel,
+                            onValueChange = { aiModelDraft = it },
+                            label = "اسم نموذج Gemini",
+                            supportingText = "الافتراضي: ${SettingsRepository.DEFAULT_AI_MODEL}"
+                        )
+                        PrimaryButton(
+                            text = "حفظ النموذج",
+                            onClick = {
+                                val draft = aiModelDraft ?: return@PrimaryButton
+                                scope.launch {
+                                    container.settingsRepository.setAiModel(draft)
+                                    aiModelDraft = null
+                                    snackbar.showSnackbar("تم حفظ اسم النموذج")
+                                }
+                            },
+                            enabled = aiModelDraft != null && aiModelDraft != aiStoredModel,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    // نص الخصوصية (spec §7) — يُعرض كما هو قبل التفعيل وبعده.
+                    Text(
+                        "خصوصية: أسئلتك وإجابات المساعد تمرّ عبر خوادم Google. أسماء الزبائن " +
+                            "والموردين لا تُرسل في الاستعلامات المعتادة إلا إذا ذكرتَ اسمًا في " +
+                            "سؤالك. مفتاحك يبقى على جهازك ولا يدخل أي نسخة احتياطية.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ================= ٩) حول التطبيق =================
             V3SettingsSection("حول التطبيق") {
                 Row(
                     Modifier
@@ -1436,6 +1639,12 @@ fun SettingsScreen(container: AppContainer) {
             manager = container.licenseManager,
             onDismissRequest = { showActivation = false },
             onActivated = { showActivation = false }
+        )
+    }
+
+    if (showAiWizard) {
+        com.louay.storepos.ui.assistant.AiSetupWizardDialog(
+            onDismiss = { showAiWizard = false }
         )
     }
 

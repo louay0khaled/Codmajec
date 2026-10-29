@@ -374,11 +374,14 @@ fun PurchaseCreateScreen(
             )
         }
 
+        // Responsive pass (2026-10-30): the purchase form centers at
+        // the shared content width on tablets.
+        val purchaseSidePad = com.louay.storepos.ui.theme.rememberContentSidePadding()
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = purchaseSidePad, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // ---------- Currency toggle (exists only with a saved quote) ----------

@@ -221,11 +221,13 @@ fun PurchaseDetailScreen(
         // figure for this invoice (after later settlements) — the stored
         // pair remains only the purchase-time record / unregistered case.
         val displayRemaining = ledger?.remainingFor(purchase.id) ?: purchase.remaining
+        // Responsive pass (2026-10-30): receipt column centers on tablets.
+        val detailSidePad = com.louay.storepos.ui.theme.rememberContentSidePadding()
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = Spacing.sm),
+                .padding(horizontal = detailSidePad, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             // ===== Receipt card: header + lines + totals in ONE card =====

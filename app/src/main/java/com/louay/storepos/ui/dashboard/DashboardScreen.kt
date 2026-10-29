@@ -357,6 +357,21 @@ fun DashboardScreen(
     val lowFilter by viewModel.lowStockFilter.collectAsStateWithLifecycle()
     val seenKeys = remember { mutableSetOf<Any>() }
 
+    // Responsive pass (2026-10-30): shared width model — on tablets the
+    // study reads as a centered column (side padding grows with the
+    // window instead of restructuring the root), and below ~360dp the
+    // KPI rows stack instead of squeezing (money strings never clip).
+    val dashSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
+    val dashWindowWidth = com.louay.storepos.ui.theme.rememberWindowWidthDp()
+    val dashSidePad = when (dashSizeClass) {
+        com.louay.storepos.ui.theme.SizeClass.Expanded ->
+            ((dashWindowWidth - 760) / 2).coerceAtLeast(20).dp
+        com.louay.storepos.ui.theme.SizeClass.Medium ->
+            ((dashWindowWidth - 640) / 2).coerceAtLeast(20).dp
+        com.louay.storepos.ui.theme.SizeClass.Compact -> 20.dp
+    }
+    val dashNarrow = dashWindowWidth < 360
+
     val visibleLowStock = remember(lowStockEntries, lowFilter) {
         when (lowFilter) {
             LowStockFilter.ALL -> lowStockEntries
@@ -370,7 +385,7 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = dashSidePad, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         // Shop header (v4 — the F reference): the caramel band with the
@@ -414,15 +429,30 @@ fun DashboardScreen(
                 )
                 MoneyHero(value = todayFigures.revenue, unit = displayUnit)
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DashPeachChip(
-                        label = "المقبوضات",
-                        value = Currency.displayMoney(todayFigures.paymentsCollected, displayUnit)
-                    )
-                    DashPeachChip(
-                        label = "الربح التقديري",
-                        value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
-                    )
+                // Narrow phones: the two no-wrap chips stack vertically
+                // so long money strings can never overflow the card.
+                if (dashWindowWidth < 380) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashPeachChip(
+                            label = "المقبوضات",
+                            value = Currency.displayMoney(todayFigures.paymentsCollected, displayUnit)
+                        )
+                        DashPeachChip(
+                            label = "الربح التقديري",
+                            value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
+                        )
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DashPeachChip(
+                            label = "المقبوضات",
+                            value = Currency.displayMoney(todayFigures.paymentsCollected, displayUnit)
+                        )
+                        DashPeachChip(
+                            label = "الربح التقديري",
+                            value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -458,19 +488,38 @@ fun DashboardScreen(
         // The two debt directions side by side: what customers owe the shop
         // (shared-ledger positive side, on the INVERSE card) vs what the
         // shop owes its suppliers (supplier-ledger outstanding, tonal card).
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DuesCard(
-                title = "ديون لي — على الزبائن",
-                value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
-                icon = Icons.Filled.People,
-                modifier = Modifier.weight(1f)
-            )
-            DuesCard(
-                title = "ديون عليّ — للمورّدين",
-                value = Currency.displayMoney(supplierPayables, displayUnit),
-                icon = Icons.Filled.LocalShipping,
-                modifier = Modifier.weight(1f)
-            )
+        if (dashNarrow) {
+            // ~320dp phones: full-width stacked cards (titleLarge money
+            // in a half-width card would clip on the smallest screens).
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DuesCard(
+                    title = "ديون لي — على الزبائن",
+                    value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
+                    icon = Icons.Filled.People,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                DuesCard(
+                    title = "ديون عليّ — للمورّدين",
+                    value = Currency.displayMoney(supplierPayables, displayUnit),
+                    icon = Icons.Filled.LocalShipping,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DuesCard(
+                    title = "ديون لي — على الزبائن",
+                    value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
+                    icon = Icons.Filled.People,
+                    modifier = Modifier.weight(1f)
+                )
+                DuesCard(
+                    title = "ديون عليّ — للمورّدين",
+                    value = Currency.displayMoney(supplierPayables, displayUnit),
+                    icon = Icons.Filled.LocalShipping,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // -------- Quick actions grid (v3) --------
@@ -480,45 +529,31 @@ fun DashboardScreen(
         // purchase creator directly.
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeader("إجراءات سريعة")
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickActionTile(
-                    icon = Icons.Filled.PointOfSale,
-                    label = "نقطة البيع",
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenPos
-                )
-                QuickActionTile(
-                    icon = Icons.Filled.ShoppingBag,
-                    label = "فاتورة شراء",
-                    modifier = Modifier.weight(1f),
-                    onClick = onCreatePurchase
-                )
-                QuickActionTile(
-                    icon = Icons.Filled.Add,
-                    label = "منتج جديد",
-                    modifier = Modifier.weight(1f),
-                    onClick = onAddProduct
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickActionTile(
-                    icon = Icons.Filled.Receipt,
-                    label = "فاتورة بيع",
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenPos
-                )
-                QuickActionTile(
-                    icon = Icons.Filled.People,
-                    label = "الزبائن والموردون",
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenCustomers
-                )
-                QuickActionTile(
-                    icon = Icons.Filled.ReceiptLong,
-                    label = "الفواتير",
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenInvoices
-                )
+            // Responsive pass: 3-across on normal widths, 2-across on
+            // ~320dp phones so «الزبائن والموردون» never clips its tile.
+            val quickActions = listOf(
+                Triple(Icons.Filled.PointOfSale, "نقطة البيع", onOpenPos),
+                Triple(Icons.Filled.ShoppingBag, "فاتورة شراء", onCreatePurchase),
+                Triple(Icons.Filled.Add, "منتج جديد", onAddProduct),
+                Triple(Icons.Filled.Receipt, "فاتورة بيع", onOpenPos),
+                Triple(Icons.Filled.People, "الزبائن والموردون", onOpenCustomers),
+                Triple(Icons.Filled.ReceiptLong, "الفواتير", onOpenInvoices)
+            )
+            val quickPerRow = if (dashNarrow) 2 else 3
+            quickActions.chunked(quickPerRow).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    rowItems.forEach { (icon, label, action) ->
+                        QuickActionTile(
+                            icon = icon,
+                            label = label,
+                            modifier = Modifier.weight(1f),
+                            onClick = action
+                        )
+                    }
+                    repeat(quickPerRow - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
 

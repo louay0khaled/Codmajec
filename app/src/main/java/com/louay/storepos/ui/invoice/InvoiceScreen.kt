@@ -310,11 +310,13 @@ fun InvoiceScreen(
         // is frozen at sale time and stopped footing after later payments.
         val returnsTotalAll = returns.sumOf { it.total }
         val displayPaid = invoice.total - returnsTotalAll - displayRemaining
+        // Responsive pass (2026-10-30): receipt column centers on tablets.
+        val invoiceSidePad = com.louay.storepos.ui.theme.rememberContentSidePadding()
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = Spacing.sm),
+                .padding(horizontal = invoiceSidePad, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             // ===== Receipt card: header + lines + totals in ONE card =====

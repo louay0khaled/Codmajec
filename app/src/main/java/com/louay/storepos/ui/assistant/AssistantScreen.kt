@@ -1,0 +1,391 @@
+package com.louay.storepos.ui.assistant
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.louay.storepos.AppContainer
+import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.theme.contentMaxWidth
+import com.louay.storepos.ui.theme.rememberSizeClass
+
+/** Suggestion chips shown above the input (spec §8 W1.5). */
+private val SUGGESTIONS = listOf(
+    "شو ناقص عندي اليوم؟",
+    "مين عليه أكتر دين؟",
+    "مبيعات اليوم",
+    "شو آخر فواتير؟",
+    "قديش سعر الدولار اليوم؟"
+)
+
+/**
+ * AI assistant chat (Wave 1): Warm Artisan bubbles over the app
+ * background, a centered max-width column on tablets (Phase 2 rules),
+ * session-only state in [AssistantViewModel]. When the assistant is
+ * off or has no key yet, the screen explains and routes to Settings —
+ * it never dead-ends.
+ */
+@Composable
+fun AssistantScreen(
+    container: AppContainer,
+    onOpenSettings: () -> Unit
+) {
+    val viewModel: AssistantViewModel = viewModel(factory = viewModelFactory {
+        initializer {
+            AssistantViewModel(
+                container.geminiClient,
+                container.aiReadTools,
+                container.settingsRepository
+            )
+        }
+    })
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val sizeClass = rememberSizeClass()
+    val maxWidth = contentMaxWidth(sizeClass)
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = maxWidth)
+                .imePadding()
+        ) {
+            // Header strip: identity + today's usage + clear action.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.screen, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Spacer(Modifier.size(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "المساعد الذكي",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        "طلبات اليوم: ${state.requestsToday} • النموذج: ${state.model}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                if (state.messages.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.clearChat() }) {
+                        Icon(
+                            Icons.Rounded.DeleteSweep,
+                            contentDescription = "مسح المحادثة",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = "إعدادات المساعد",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            when {
+                !state.enabled -> AssistantGate(
+                    title = "المساعد الذكي غير مفعّل",
+                    body = "فعّله من الإعدادات وألصق مفتاح Gemini الخاص بك (تُنشئه مجانًا من " +
+                        "Google AI Studio) ليبدأ المساعد بالإجابة عن أسئلة محلك: المخزون، " +
+                        "الديون، المبيعات والفواتير.",
+                    actionLabel = "فتح إعدادات المساعد",
+                    onAction = onOpenSettings
+                )
+                !state.hasKey -> AssistantGate(
+                    title = "بقي خطوة واحدة: مفتاح Gemini",
+                    body = "المساعد يعمل بمفتاحك الشخصي من Google AI Studio — مجاني وبدون أي " +
+                        "بطاقة بنكية. في الإعدادات ستجد شرحًا مصوّرًا خطوة بخطوة لإنشائه.",
+                    actionLabel = "إعداد المفتاح الآن",
+                    onAction = onOpenSettings
+                )
+                else -> ChatBody(
+                    state = state,
+                    onSend = { viewModel.send(it) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/** Off / no-key explanatory card with a route into Settings. */
+@Composable
+private fun AssistantGate(
+    title: String,
+    body: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(Spacing.screen),
+        verticalArrangement = Arrangement.Center
+    ) {
+        WarmCard(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(text = actionLabel, onClick = onAction)
+        }
+    }
+}
+
+@Composable
+private fun ChatBody(
+    state: AssistantUiState,
+    onSend: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var draft by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+
+    // Keep the newest bubble visible as the conversation grows.
+    LaunchedEffect(state.messages.size, state.sending) {
+        val count = state.messages.size + if (state.sending) 1 else 0
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Spacing.screen, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (state.messages.isEmpty()) {
+                item(key = "ai_welcome") {
+                    WarmCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            "أهلًا فيك 👋",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "اسألني عن محلك: «شو ناقص عندي؟»، «مين عليه أكتر دين؟»، " +
+                                "«قديش بعنا اليوم؟»، «شو سعر كيلو السكر؟»… أجيبك من بيانات " +
+                                "تطبيقك الحقيقية. ملاحظة: في هذه النسخة أقرأ وأجيب فقط — " +
+                                "تنفيذ العمليات (بيع/دفع/تعديل) قادم في تحديث لاحق.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+            itemsIndexed(
+                items = state.messages,
+                key = { index, _ -> "ai_msg_$index" }
+            ) { _, msg ->
+                MessageBubble(msg)
+            }
+            if (state.sending) {
+                item(key = "ai_typing") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(
+                                    "عم فكّر…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Suggestion chips (single line, horizontally scrollable).
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Spacing.screen, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(items = SUGGESTIONS, key = { "ai_chip_$it" }) { suggestion ->
+                SuggestionChip(
+                    onClick = { if (!state.sending) onSend(suggestion) },
+                    label = { Text(suggestion, maxLines = 1) },
+                    enabled = !state.sending
+                )
+            }
+        }
+
+        // Input row: multiline field + send button, keyboard-safe.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.screen, vertical = 10.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(max = 120.dp),
+                placeholder = { Text("اسأل عن محلك…") },
+                shape = RoundedCornerShape(20.dp),
+                maxLines = 4,
+                enabled = !state.sending
+            )
+            Spacer(Modifier.size(8.dp))
+            IconButton(
+                onClick = {
+                    val text = draft
+                    draft = ""
+                    onSend(text)
+                },
+                enabled = draft.isNotBlank() && !state.sending,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (draft.isNotBlank() && !state.sending) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    )
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = "إرسال",
+                    tint = if (draft.isNotBlank() && !state.sending) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+}
+
+/** One bubble: user right (primary), assistant left (surface), errors in red tint. */
+@Composable
+private fun MessageBubble(message: ChatMessage) {
+    val scheme = MaterialTheme.colorScheme
+    val (bg, fg, arrangement) = when {
+        message.isError -> Triple(
+            scheme.errorContainer, scheme.onErrorContainer, Arrangement.Start
+        )
+        message.fromUser -> Triple(scheme.primary, scheme.onPrimary, Arrangement.End)
+        else -> Triple(scheme.surfaceVariant, scheme.onSurfaceVariant, Arrangement.Start)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = arrangement
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .widthIn(max = 520.dp)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 18.dp, topEnd = 18.dp,
+                        bottomStart = if (message.fromUser) 18.dp else 4.dp,
+                        bottomEnd = if (message.fromUser) 4.dp else 18.dp
+                    )
+                )
+                .background(bg)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(
+                message.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = fg
+            )
+        }
+    }
+}

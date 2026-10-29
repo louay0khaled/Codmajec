@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory
@@ -115,6 +116,7 @@ object Routes {
     const val PURCHASE = "purchase/{purchaseId}"
     const val CALCULATOR = "calculator"
     const val SETTINGS = "settings"
+    const val ASSISTANT = "assistant"
     const val PRODUCT_EDIT = "product_edit/{productId}"
     const val PRODUCT_IMPORT = "product_import"
     const val CUSTOMER_DETAIL = "customer/{customerId}"
@@ -137,6 +139,7 @@ private val SECTIONS = listOf(
     Section(Routes.INVENTORY, "المخزون", Icons.Filled.Inventory),
     Section(Routes.CUSTOMERS, "الزبائن والموردون", Icons.Filled.People),
     Section(Routes.INVOICES, "الفواتير", Icons.Filled.ReceiptLong),
+    Section(Routes.ASSISTANT, "المساعد الذكي", Icons.Filled.AutoAwesome),
     Section(Routes.CALCULATOR, "الآلة الحاسبة", Icons.Filled.Calculate),
     Section(Routes.SETTINGS, "الإعدادات", Icons.Filled.Settings)
 )
@@ -149,7 +152,7 @@ private data class SectionGroup(val title: String, val routes: List<String>)
 private val SECTION_GROUPS = listOf(
     SectionGroup("البيع", listOf(Routes.POS, Routes.INVOICES)),
     SectionGroup("المحل", listOf(Routes.INVENTORY, Routes.CUSTOMERS, Routes.DASHBOARD)),
-    SectionGroup("أدوات", listOf(Routes.CALCULATOR, Routes.SETTINGS))
+    SectionGroup("أدوات", listOf(Routes.ASSISTANT, Routes.CALCULATOR, Routes.SETTINGS))
 )
 
 /**
@@ -620,6 +623,12 @@ private fun AppNavHost(
                 container = container,
                 purchaseId = purchaseId,
                 onBack = { navController.popBackStack() }
+            )
+        }
+        composable(Routes.ASSISTANT) {
+            com.louay.storepos.ui.assistant.AssistantScreen(
+                container = container,
+                onOpenSettings = { navController.navigateToSection(Routes.SETTINGS) }
             )
         }
         composable(Routes.CALCULATOR) {

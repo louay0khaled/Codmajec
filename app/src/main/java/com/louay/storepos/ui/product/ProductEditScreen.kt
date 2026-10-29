@@ -403,12 +403,16 @@ fun ProductEditScreen(
     val showPriceWarning = form.sellEntry.hasValue && form.purchaseEntry.hasValue &&
         storedSell != null && storedPurchase != null && storedSell <= storedPurchase
 
+    // Responsive pass (2026-10-30): the form centers at the shared
+    // content width on tablets instead of stretching edge to edge.
+    val editSidePad = com.louay.storepos.ui.theme.rememberContentSidePadding()
+
     Column(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = editSidePad, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
