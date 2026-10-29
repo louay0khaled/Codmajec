@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.RateQuote
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings_prefs")
@@ -195,8 +196,20 @@ class SettingsRepository(private val context: Context) {
         /** The threshold the stock chips have always used (LOW below 5) — the default. */
         const val DEFAULT_LOW_STOCK_THRESHOLD = 5.0
 
-        /** Default Gemini model for the AI assistant: a fast Flash model with full function calling. */
-        const val DEFAULT_AI_MODEL = "gemini-2.5-flash"
+        /**
+         * Default Gemini model for the AI assistant (1.4-dev.2 hotfix):
+         * Google closed the gemini-2.5 family to NEW API keys (fresh
+         * keys get 404 «no longer available to new users»), so the
+         * default is its named replacement for new keys — Flash-Lite
+         * with full function calling and the roomiest free quota
+         * (≈500 requests/day). Stored 2.5 values are migrated to this
+         * at read time AND rewritten once at app start; see [aiModel]
+         * and [migrateAiModelIfNeeded].
+         */
+        const val DEFAULT_AI_MODEL = "gemini-3.5-flash-lite"
+
+        /** Prefix of the retired model family migrated away from in 1.4-dev.2. */
+        const val RETIRED_AI_MODEL_PREFIX = "gemini-2.5"
 
         /** [lastRateSource] value: the owner pressed «جلب السعر الآن» in Settings. */
         const val RATE_SOURCE_MANUAL = "يدوي"
@@ -746,13 +759,40 @@ class SettingsRepository(private val context: Context) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.AI_API_KEY] = key.trim() }
     }
 
-    /** Chosen Gemini model name; blank/absent resolves to [DEFAULT_AI_MODEL]. */
+    /**
+     * Chosen Gemini model name; blank/absent resolves to
+     * [DEFAULT_AI_MODEL]. Any stored gemini-2.5* value also resolves
+     * to the new default (1.4-dev.2: that family is unavailable to new
+     * keys), exactly like [appTheme] resolves retired identity names —
+     * and [migrateAiModelIfNeeded] additionally rewrites the stored
+     * value once at app start so Settings shows the truth.
+     */
     val aiModel: Flow<String> = context.settingsDataStore.data.map { prefs ->
-        prefs[Keys.AI_MODEL]?.takeIf { it.isNotBlank() } ?: DEFAULT_AI_MODEL
+        val stored = prefs[Keys.AI_MODEL]?.takeIf { it.isNotBlank() }
+        when {
+            stored == null -> DEFAULT_AI_MODEL
+            stored.startsWith(RETIRED_AI_MODEL_PREFIX) -> DEFAULT_AI_MODEL
+            else -> stored
+        }
     }
 
     suspend fun setAiModel(model: String) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.AI_MODEL] = model.trim() }
+    }
+
+    /**
+     * One-time silent migration (1.4-dev.2), launched once from
+     * AppContainer: if the STORED model is a retired gemini-2.5*
+     * value, overwrite it with [DEFAULT_AI_MODEL]. Idempotent — after
+     * the rewrite the stored value no longer matches the prefix, so
+     * later launches are a single read and a no-op. A model the owner
+     * deliberately typed (anything not 2.5*) is never touched.
+     */
+    suspend fun migrateAiModelIfNeeded() {
+        val stored = context.settingsDataStore.data.first()[Keys.AI_MODEL] ?: return
+        if (stored.startsWith(RETIRED_AI_MODEL_PREFIX)) {
+            setAiModel(DEFAULT_AI_MODEL)
+        }
     }
 
     /** Requests sent to Gemini TODAY (local calendar day); 0 on any other day. */

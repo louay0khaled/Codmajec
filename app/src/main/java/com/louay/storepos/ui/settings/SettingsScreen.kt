@@ -1494,8 +1494,22 @@ fun SettingsScreen(container: AppContainer) {
                                                     .incrementAiRequestCount()
                                             }
                                         )
-                                    }.onSuccess { reply ->
-                                        aiTestState = AiTestUiState.Success(reply)
+                                    }.onSuccess { outcome ->
+                                        // 1.4-dev.2: the probe reports
+                                        // WHICH model served; if a
+                                        // fallback answered, say so and
+                                        // point at the fix (make it the
+                                        // default in «متقدم»).
+                                        aiTestState = AiTestUiState.Success(
+                                            if (outcome.servedModel == model) {
+                                                outcome.reply
+                                            } else {
+                                                "${outcome.reply} — تنبيه: النموذج «$model» " +
+                                                    "غير متاح لهذا المفتاح الآن، فردّ البديل " +
+                                                    "«${outcome.servedModel}». يُنصح بضبطه " +
+                                                    "افتراضيًا من «متقدم: اسم النموذج» بالأسفل."
+                                            }
+                                        )
                                     }.onFailure { error ->
                                         aiTestState = AiTestUiState.Failure(
                                             error.message ?: "فشل اختبار الاتصال لسبب غير معروف"
@@ -1538,8 +1552,10 @@ fun SettingsScreen(container: AppContainer) {
                     }
                     Text(
                         "طلبات اليوم: $aiRequestsToday (تُصفَّر تلقائيًا كل يوم). " +
-                            "الحصة المجانية التقريبية: نموذج Flash-Lite نحو 500 طلب/يوم، " +
-                            "ونموذج Flash نحو 1500 طلب/يوم.",
+                            "الحصة المجانية: النموذج الافتراضي Flash-Lite نحو 500 طلب/يوم. " +
+                            "أما نماذج Flash الرائدة (مثل 3.8) فحصّتها المجانية صغيرة جدًا " +
+                            "(نحو 20 طلبًا/يوم) وقد تردّ «ضغط عالٍ» في أوقات الذروة — " +
+                            "لذلك Flash-Lite هو الموصى به.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

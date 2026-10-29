@@ -134,6 +134,18 @@ fun AssistantScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
+                    // 1.4-dev.2: shown ONLY when the fallback chain
+                    // served the last answer (selected model closed to
+                    // this key or too busy) — never on a healthy reply.
+                    val served = state.servedModel
+                    if (served != null && served != state.model) {
+                        Text(
+                            "أجاب: $served — حدّث الافتراضي من الإعدادات",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
                 }
                 if (state.messages.isNotEmpty()) {
                     IconButton(onClick = { viewModel.clearChat() }) {

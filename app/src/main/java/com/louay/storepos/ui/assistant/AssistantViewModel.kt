@@ -25,7 +25,15 @@ data class AssistantUiState(
     val model: String = SettingsRepository.DEFAULT_AI_MODEL,
     val requestsToday: Int = 0,
     val messages: List<ChatMessage> = emptyList(),
-    val sending: Boolean = false
+    val sending: Boolean = false,
+    /**
+     * 1.4-dev.2: the model that actually served the last answer when
+     * it DIFFERS from the selected [model] (fallback chain stepped
+     * in); null when the selected model answered — the screen shows
+     * its «أجاب: …» caption only from this field, so a healthy
+     * conversation is never spammed with it.
+     */
+    val servedModel: String? = null
 )
 
 /**
@@ -95,7 +103,7 @@ class AssistantViewModel(
                             text = it.text
                         )
                     }
-                val answer = geminiClient.runConversation(
+                val result = geminiClient.runConversation(
                     apiKey = key,
                     model = model,
                     systemInstruction = tools.systemInstruction(),
@@ -106,8 +114,11 @@ class AssistantViewModel(
                     toolExecutor = { name, args -> tools.execute(name, args) }
                 )
                 _state.value = _state.value.copy(
-                    messages = _state.value.messages + ChatMessage(fromUser = false, text = answer),
-                    sending = false
+                    messages = _state.value.messages +
+                        ChatMessage(fromUser = false, text = result.text),
+                    sending = false,
+                    // Caption-worthy only when a fallback model served.
+                    servedModel = result.servedModel.takeIf { it != model }
                 )
             } catch (e: GeminiClient.GeminiException) {
                 appendError(e.message ?: "حدث خطأ — حاول مجددًا")
@@ -129,6 +140,6 @@ class AssistantViewModel(
     /** Clears the in-memory conversation (nothing was ever persisted). */
     fun clearChat() {
         if (_state.value.sending) return
-        _state.value = _state.value.copy(messages = emptyList())
+        _state.value = _state.value.copy(messages = emptyList(), servedModel = null)
     }
 }

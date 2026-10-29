@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,15 +17,30 @@ import org.json.JSONObject
  * pastes it in Settings); the app ships with NO embedded key, and the
  * key is sent only to generativelanguage.googleapis.com.
  *
- * Wave 1 surface: [testConnection] (one real minimal generateContent
- * call) and [runConversation] — a multi-step function-calling loop
- * (max [MAX_STEPS] HTTP rounds per user command) where the caller
- * supplies the read-tool executor. Write tools do not exist yet.
+ * Wave 1 surface: [testConnection] (catalogue key validation + a real
+ * minimal generateContent probe) and [runConversation] — a multi-step
+ * function-calling loop (max [MAX_STEPS] HTTP rounds per user command)
+ * where the caller supplies the read-tool executor. Write tools do
+ * not exist yet.
+ *
+ * 1.4-dev.2 hotfix — model availability: Google closed the gemini-2.5
+ * family to NEW API keys, and the free flagship models answer 503
+ * «high demand» under load. Every generateContent call therefore goes
+ * through [postWithFallback]: a 503 is retried once on the same model
+ * after a short pause, and a 404/503 moves on to the next model in
+ * [FALLBACK_MODELS]. The result types report WHICH model actually
+ * served so the UI can say so instead of failing silently.
  */
 class GeminiClient {
 
     /** Failure kinds the UI maps to specific Arabic guidance. */
-    enum class Kind { INVALID_KEY, QUOTA, NETWORK, HTTP, BAD_RESPONSE }
+    enum class Kind { INVALID_KEY, QUOTA, NETWORK, HTTP, BAD_RESPONSE, MODEL_UNAVAILABLE, UNAVAILABLE }
+
+    /** [testConnection] success: the probe reply + the model that actually served it. */
+    data class TestOutcome(val reply: String, val servedModel: String)
+
+    /** [runConversation] success: the answer text + the model that actually served it. */
+    data class ConversationResult(val text: String, val servedModel: String)
 
     class GeminiException(val kind: Kind, message: String) : Exception(message)
 
@@ -41,6 +57,24 @@ class GeminiClient {
         const val MAX_STEPS = 6
 
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+        private const val MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+        /**
+         * Ordered fallback chain (1.4-dev.2): models a fresh free key
+         * can actually call, roomiest quota first. The chain always
+         * starts from the owner's selected model; entries already
+         * tried (or duplicated) are skipped.
+         */
+        val FALLBACK_MODELS: List<String> = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-3.8-flash",
+            "gemini-flash-lite-latest"
+        )
+
+        /** Pause before the single same-model retry after a 503. */
+        private const val RETRY_503_DELAY_MS = 4_000L
     }
 
     private fun endpoint(model: String): String =
@@ -69,7 +103,10 @@ class GeminiClient {
         val conn = (URL(endpoint(model)).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            readTimeout = 60_000
+            // 150s (1.4-dev.2): free-tier flagship models queue for
+            // tens of seconds under load — a 60s read timeout made a
+            // slow-but-alive model look unavailable.
+            readTimeout = 150_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("x-goog-api-key", apiKey)
@@ -85,7 +122,7 @@ class GeminiClient {
             }
             val code = conn.responseCode
             val text = readBody(conn)
-            if (code !in 200..299) throw mapHttpError(code, text)
+            if (code !in 200..299) throw mapHttpError(code, text, model)
             runCatching { JSONObject(text) }.getOrElse {
                 throw GeminiException(Kind.BAD_RESPONSE, "وصل ردّ غير مفهوم من Gemini — حاول مجددًا")
             }
@@ -95,7 +132,7 @@ class GeminiClient {
     }
 
     /** Maps an HTTP failure to the Arabic guidance the owner can act on. */
-    private fun mapHttpError(code: Int, body: String): GeminiException {
+    private fun mapHttpError(code: Int, body: String, model: String): GeminiException {
         val apiMessage = runCatching {
             JSONObject(body).optJSONObject("error")?.optString("message").orEmpty()
         }.getOrDefault("")
@@ -118,8 +155,15 @@ class GeminiClient {
                 "المفتاح مرفوض من Google (صلاحيات). تأكد أن المفتاح من Google AI Studio وأنه مفعّل."
             )
             code == 404 -> GeminiException(
-                Kind.HTTP,
-                "النموذج المحدد غير موجود أو غير متاح لهذا المفتاح — جرّب النموذج الافتراضي من الإعدادات."
+                Kind.MODEL_UNAVAILABLE,
+                "النموذج «$model» غير متاح لهذا المفتاح (404) — أغلقت Google " +
+                    "بعض النماذج القديمة أمام المفاتيح الجديدة. جرّب النموذج " +
+                    "الافتراضي من الإعدادات."
+            )
+            code == 503 || apiStatus == "UNAVAILABLE" -> GeminiException(
+                Kind.UNAVAILABLE,
+                "النموذج «$model» مشغول جدًا الآن (503: ضغط عالٍ على خوادم " +
+                    "Google). هذا مؤقت عادةً — حاول بعد قليل."
             )
             else -> GeminiException(
                 Kind.HTTP,
@@ -129,15 +173,116 @@ class GeminiClient {
     }
 
     /**
-     * The Settings «اختبار الاتصال» proof: a REAL minimal generateContent
-     * round-trip with the given key/model. Returns the model's short
-     * reply on success; throws [GeminiException] otherwise.
+     * One generateContent POST with the 1.4-dev.2 availability chain:
+     * starting from [selectedModel], a 503 is retried ONCE on the same
+     * model after [RETRY_503_DELAY_MS]; a 404 (model closed to this
+     * key) or a repeated 503 moves on to the next untried model in
+     * [FALLBACK_MODELS]. Any other failure (bad key, quota, network)
+     * is NOT a model problem and is rethrown at once. Returns the
+     * response plus the model that actually served it.
+     */
+    private suspend fun postWithFallback(
+        apiKey: String,
+        selectedModel: String,
+        body: JSONObject,
+        onRequest: suspend () -> Unit
+    ): Pair<JSONObject, String> {
+        val candidates = LinkedHashSet<String>().apply {
+            add(selectedModel.trim())
+            addAll(FALLBACK_MODELS)
+        }
+        var lastAvailabilityError: GeminiException? = null
+        for (candidate in candidates) {
+            if (candidate.isBlank()) continue
+            var retried503 = false
+            while (true) {
+                try {
+                    return postGenerate(apiKey, candidate, body, onRequest) to candidate
+                } catch (e: GeminiException) {
+                    when (e.kind) {
+                        Kind.UNAVAILABLE -> {
+                            lastAvailabilityError = e
+                            if (!retried503) {
+                                retried503 = true
+                                delay(RETRY_503_DELAY_MS)
+                                continue
+                            }
+                            break // still busy: next candidate
+                        }
+                        Kind.MODEL_UNAVAILABLE -> {
+                            lastAvailabilityError = e
+                            break // closed to this key: next candidate
+                        }
+                        else -> throw e
+                    }
+                }
+            }
+        }
+        throw lastAvailabilityError ?: GeminiException(
+            Kind.MODEL_UNAVAILABLE,
+            "لا نموذج متاح حاليًا لهذا المفتاح — حاول لاحقًا."
+        )
+    }
+
+    /**
+     * GET /v1beta/models with the owner's key: validates the KEY
+     * without invoking (or billing) any model, and returns the model
+     * names this key may call («models/» prefix stripped). Throws
+     * [GeminiException] — INVALID_KEY on 400/401/403 — otherwise.
+     * Deliberately does NOT fire [onRequest]-style counting: listing
+     * the catalogue consumes no generation quota.
+     */
+    private suspend fun fetchModelCatalogue(apiKey: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val conn = (URL(MODELS_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+            try {
+                val code = try {
+                    conn.responseCode
+                } catch (e: IOException) {
+                    throw GeminiException(
+                        Kind.NETWORK,
+                        "تعذّر الاتصال بخوادم Google — تحقق من الإنترنت وحاول مجددًا"
+                    )
+                }
+                val text = readBody(conn)
+                if (code !in 200..299) throw mapHttpError(code, text, "")
+                val models = runCatching { JSONObject(text).optJSONArray("models") }
+                    .getOrNull() ?: return@withContext emptyList()
+                val names = ArrayList<String>()
+                for (i in 0 until models.length()) {
+                    val name = models.optJSONObject(i)?.optString("name").orEmpty()
+                        .removePrefix("models/")
+                    if (name.isNotBlank()) names.add(name)
+                }
+                names
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    /**
+     * The Settings «اختبار الاتصال» proof (1.4-dev.2): FIRST the
+     * catalogue call validates the key itself (model-agnostic), THEN
+     * a real minimal generateContent probe runs on the selected model
+     * with the fallback chain. The two verdicts stay SEPARATE in the
+     * messages: a bad key is reported as a bad key even if every model
+     * would also fail, and a good key with no reachable model is
+     * reported as a model problem — naming catalogue models this key
+     * CAN call. Returns the probe reply + the serving model.
      */
     suspend fun testConnection(
         apiKey: String,
         model: String,
         onRequest: suspend () -> Unit = {}
-    ): String {
+    ): TestOutcome {
+        // Step 1: key validation (throws INVALID_KEY / NETWORK / HTTP).
+        val catalogue = fetchModelCatalogue(apiKey)
+        // Step 2: the probe, with fallback across available models.
         val body = JSONObject().apply {
             put("contents", JSONArray().put(
                 JSONObject()
@@ -146,8 +291,29 @@ class GeminiClient {
             ))
             put("generationConfig", JSONObject().put("maxOutputTokens", 32))
         }
-        val root = postGenerate(apiKey, model, body, onRequest)
-        return extractText(root).ifBlank { "جاهز" }
+        try {
+            val (root, servedModel) = postWithFallback(apiKey, model, body, onRequest)
+            return TestOutcome(extractText(root).ifBlank { "جاهز" }, servedModel)
+        } catch (e: GeminiException) {
+            if (e.kind == Kind.MODEL_UNAVAILABLE || e.kind == Kind.UNAVAILABLE) {
+                // The key is PROVEN valid (step 1 passed) — say exactly
+                // that, and offer real alternatives from the catalogue.
+                val flashModels = catalogue.filter { it.contains("flash", ignoreCase = true) }
+                val suggestions = (flashModels.ifEmpty { catalogue }).take(3)
+                val hint = if (suggestions.isNotEmpty()) {
+                    " النماذج المتاحة لمفتاحك تشمل: ${suggestions.joinToString("، ")} — " +
+                        "ضع أحدها في «متقدم: اسم النموذج»."
+                } else {
+                    ""
+                }
+                throw GeminiException(
+                    e.kind,
+                    "المفتاح صالح ✓ لكن النماذج التي جرّبناها غير متاحة له الآن " +
+                        "(مغلقة أمام مفتاحك أو مشغولة جدًا).$hint"
+                )
+            }
+            throw e
+        }
     }
 
     /** Concatenated text parts of the first candidate ("" when none). */
@@ -173,7 +339,10 @@ class GeminiClient {
      * whose JSON result is fed back verbatim) up to [MAX_STEPS] rounds,
      * then must answer in text. [history] is the prior chat (oldest
      * first, user/model turns); [userText] is the new command. Returns
-     * the final Arabic answer text.
+     * the final Arabic answer text plus the model that actually
+     * served the conversation (1.4-dev.2: after a fallback round, the
+     * rest of the conversation sticks to the serving model instead of
+     * re-probing the unavailable one every round).
      */
     suspend fun runConversation(
         apiKey: String,
@@ -184,7 +353,7 @@ class GeminiClient {
         tools: JSONArray,
         onRequest: suspend () -> Unit = {},
         toolExecutor: suspend (name: String, args: JSONObject) -> JSONObject
-    ): String {
+    ): ConversationResult {
         val contents = JSONArray()
         for (turn in history) {
             contents.put(
@@ -199,6 +368,7 @@ class GeminiClient {
                 .put("parts", JSONArray().put(JSONObject().put("text", userText)))
         )
 
+        var activeModel = model
         var step = 0
         while (true) {
             step++
@@ -209,7 +379,8 @@ class GeminiClient {
                 put("contents", contents)
                 put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
             }
-            val root = postGenerate(apiKey, model, body, onRequest)
+            val (root, servedModel) = postWithFallback(apiKey, activeModel, body, onRequest)
+            activeModel = servedModel
             val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
                 ?: throw GeminiException(Kind.BAD_RESPONSE, "ردّ فارغ من Gemini — حاول مجددًا")
             val content = candidate.optJSONObject("content")
@@ -229,7 +400,7 @@ class GeminiClient {
                 if (text.isBlank()) {
                     throw GeminiException(Kind.BAD_RESPONSE, "لم يصل نصّ في ردّ Gemini — حاول مجددًا")
                 }
-                return text
+                return ConversationResult(text, activeModel)
             }
             if (step >= MAX_STEPS) {
                 throw GeminiException(

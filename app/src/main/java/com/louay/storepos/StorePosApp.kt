@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Manual dependency container (no Hilt — deliberately simple and transparent). */
 class AppContainer(application: Application) {
@@ -107,6 +108,12 @@ class AppContainer(application: Application) {
             autoBackupManager.markDirty()
             cloudBackupManager.markDirty()
         }
+        // 1.4-dev.2 one-time silent migration: a stored gemini-2.5*
+        // assistant model (unavailable to new API keys) is rewritten
+        // to the new default. Fire-and-forget on the app scope; the
+        // aiModel flow already resolves retired values at read time,
+        // so nothing waits on this.
+        appScope.launch { settingsRepository.migrateAiModelIfNeeded() }
     }
 
     /**
