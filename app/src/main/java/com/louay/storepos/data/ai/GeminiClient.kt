@@ -17,11 +17,14 @@ import org.json.JSONObject
  * pastes it in Settings); the app ships with NO embedded key, and the
  * key is sent only to generativelanguage.googleapis.com.
  *
- * Wave 1 surface: [testConnection] (catalogue key validation + a real
- * minimal generateContent probe) and [runConversation] — a multi-step
- * function-calling loop (max [MAX_STEPS] HTTP rounds per user command)
- * where the caller supplies the read-tool executor. Write tools do
- * not exist yet.
+ * Surface: [testConnection] (catalogue key validation + a real
+ * minimal generateContent probe) and the conversation loop —
+ * [runConversation] / [continueWithFunctionResponse] — a multi-step
+ * function-calling loop (max [MAX_STEPS] HTTP rounds per segment)
+ * where the caller supplies the read-tool executor. Wave 2: WRITE
+ * tools are never executed in the loop — the first write call stops
+ * it as an [Outcome.PendingAction] for the confirmation card, and
+ * the loop resumes only with the owner's decision fed back.
  *
  * 1.4-dev.2 hotfix — model availability: Google closed the gemini-2.5
  * family to NEW API keys, and the free flagship models answer 503
@@ -41,6 +44,39 @@ class GeminiClient {
 
     /** [runConversation] success: the answer text + the model that actually served it. */
     data class ConversationResult(val text: String, val servedModel: String)
+
+    /**
+     * The function-calling loop's outcome (Wave 2). A WRITE-tool call
+     * is NEVER executed inside the loop: the first one stops the loop
+     * and surfaces as [PendingAction], carrying everything
+     * [continueWithFunctionResponse] needs to resume after the owner
+     * decides on the confirmation card (نفّذ / عدّل / إلغاء).
+     */
+    sealed class Outcome {
+        /** The model answered in text — the command is complete. */
+        data class TextReply(val text: String, val servedModel: String) : Outcome()
+
+        /**
+         * The model proposed a WRITE tool. [contents] is the live
+         * conversation (… → the model's functionCall turn) that the
+         * resume call appends the decision's functionResponse to.
+         * [deferredResponses] holds the functionResponse parts of any
+         * READ calls the model emitted in the SAME round — they are
+         * prepended to the decision's response part on resume, so the
+         * API always receives every call's response in ONE user turn.
+         * [extraWriteCalls] are further write calls from that same
+         * round: on resume they are answered with a «one action at a
+         * time» note (the model may re-propose them afterwards).
+         */
+        data class PendingAction(
+            val toolName: String,
+            val args: JSONObject,
+            val contents: JSONArray,
+            val deferredResponses: JSONArray,
+            val extraWriteCalls: List<String>,
+            val servedModel: String
+        ) : Outcome()
+    }
 
     class GeminiException(val kind: Kind, message: String) : Exception(message)
 
@@ -337,12 +373,13 @@ class GeminiClient {
      * Runs one user command through the function-calling loop:
      * the model may call read tools (executed locally by [toolExecutor],
      * whose JSON result is fed back verbatim) up to [MAX_STEPS] rounds,
-     * then must answer in text. [history] is the prior chat (oldest
-     * first, user/model turns); [userText] is the new command. Returns
-     * the final Arabic answer text plus the model that actually
-     * served the conversation (1.4-dev.2: after a fallback round, the
-     * rest of the conversation sticks to the serving model instead of
-     * re-probing the unavailable one every round).
+     * then must answer in text. A WRITE-tool call (any name in
+     * [writeTools]) is NEVER executed here — the loop stops and returns
+     * [Outcome.PendingAction] for the confirmation card. [history] is
+     * the prior chat (oldest first, user/model turns); [userText] is
+     * the new command. (1.4-dev.2: after a fallback round, the rest of
+     * the conversation sticks to the serving model instead of
+     * re-probing the unavailable one every round.)
      */
     suspend fun runConversation(
         apiKey: String,
@@ -351,9 +388,10 @@ class GeminiClient {
         history: List<Turn>,
         userText: String,
         tools: JSONArray,
+        writeTools: Set<String> = emptySet(),
         onRequest: suspend () -> Unit = {},
         toolExecutor: suspend (name: String, args: JSONObject) -> JSONObject
-    ): ConversationResult {
+    ): Outcome {
         val contents = JSONArray()
         for (turn in history) {
             contents.put(
@@ -367,7 +405,75 @@ class GeminiClient {
                 .put("role", Turn.ROLE_USER)
                 .put("parts", JSONArray().put(JSONObject().put("text", userText)))
         )
+        return loop(apiKey, model, systemInstruction, contents, tools, writeTools, onRequest, toolExecutor)
+    }
 
+    /**
+     * Resumes a conversation paused at [Outcome.PendingAction] once the
+     * owner decided on the confirmation card: appends ONE user turn
+     * carrying the pending round's deferred read responses, the decision
+     * [response] for [pending]'s tool (success figures, {cancelled:true},
+     * {user_wants_to_modify:true} or an {error}) and a «one action at a
+     * time» note for any extra write calls — then continues the same
+     * loop (further read calls fine; another write proposal returns
+     * another [Outcome.PendingAction]).
+     */
+    suspend fun continueWithFunctionResponse(
+        apiKey: String,
+        model: String,
+        systemInstruction: String,
+        pending: Outcome.PendingAction,
+        response: JSONObject,
+        tools: JSONArray,
+        writeTools: Set<String> = emptySet(),
+        onRequest: suspend () -> Unit = {},
+        toolExecutor: suspend (name: String, args: JSONObject) -> JSONObject
+    ): Outcome {
+        val parts = JSONArray()
+        for (i in 0 until pending.deferredResponses.length()) {
+            parts.put(pending.deferredResponses.get(i))
+        }
+        parts.put(
+            JSONObject().put(
+                "functionResponse",
+                JSONObject().put("name", pending.toolName).put("response", response)
+            )
+        )
+        for (extra in pending.extraWriteCalls) {
+            parts.put(
+                JSONObject().put(
+                    "functionResponse",
+                    JSONObject().put("name", extra).put(
+                        "response",
+                        JSONObject()
+                            .put("deferred", true)
+                            .put(
+                                "note",
+                                "يُقترح إجراء واحد فقط في كل مرة — أعد اقتراح هذا الإجراء " +
+                                    "بعد حسم الإجراء الحالي إن كان ما زال مطلوبًا."
+                            )
+                    )
+                )
+            )
+        }
+        pending.contents.put(JSONObject().put("role", Turn.ROLE_USER).put("parts", parts))
+        return loop(
+            apiKey, pending.servedModel.ifBlank { model }, systemInstruction,
+            pending.contents, tools, writeTools, onRequest, toolExecutor
+        )
+    }
+
+    /** The shared round loop behind [runConversation] and [continueWithFunctionResponse]. */
+    private suspend fun loop(
+        apiKey: String,
+        model: String,
+        systemInstruction: String,
+        contents: JSONArray,
+        tools: JSONArray,
+        writeTools: Set<String>,
+        onRequest: suspend () -> Unit,
+        toolExecutor: suspend (name: String, args: JSONObject) -> JSONObject
+    ): Outcome {
         var activeModel = model
         var step = 0
         while (true) {
@@ -400,7 +506,41 @@ class GeminiClient {
                 if (text.isBlank()) {
                     throw GeminiException(Kind.BAD_RESPONSE, "لم يصل نصّ في ردّ Gemini — حاول مجددًا")
                 }
-                return ConversationResult(text, activeModel)
+                return Outcome.TextReply(text, activeModel)
+            }
+
+            val writeCall = calls.firstOrNull { it.first in writeTools }
+            if (writeCall != null) {
+                // A proposal is not an execution: surface it even at the
+                // step cap (the resume gets its own fresh round budget).
+                // Read calls from the same round are executed NOW and
+                // their responses ride along as deferred parts.
+                contents.put(content)
+                val deferred = JSONArray()
+                for ((name, args) in calls) {
+                    if (name == writeCall.first || name in writeTools) continue
+                    val result = runCatching { toolExecutor(name, args) }.getOrElse { e ->
+                        JSONObject()
+                            .put("error", e.message ?: "فشل تنفيذ الأداة")
+                            .put("tool", name)
+                    }
+                    deferred.put(
+                        JSONObject().put(
+                            "functionResponse",
+                            JSONObject().put("name", name).put("response", result)
+                        )
+                    )
+                }
+                return Outcome.PendingAction(
+                    toolName = writeCall.first,
+                    args = writeCall.second,
+                    contents = contents,
+                    deferredResponses = deferred,
+                    extraWriteCalls = calls
+                        .filter { it.first in writeTools && it.first != writeCall.first }
+                        .map { it.first },
+                    servedModel = activeModel
+                )
             }
             if (step >= MAX_STEPS) {
                 throw GeminiException(

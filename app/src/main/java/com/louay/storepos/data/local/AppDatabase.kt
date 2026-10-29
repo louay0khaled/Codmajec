@@ -24,9 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SupplierEntity::class,
         PurchaseInvoiceEntity::class,
         PurchaseItemEntity::class,
-        SupplierPaymentEntity::class
+        SupplierPaymentEntity::class,
+        AiActionEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -46,6 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun purchaseDao(): PurchaseDao
     abstract fun purchaseItemDao(): PurchaseItemDao
     abstract fun supplierPaymentDao(): SupplierPaymentDao
+    abstract fun aiActionDao(): AiActionDao
 
     companion object {
         @Volatile
@@ -337,6 +339,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v11 → v12 (AI assistant Wave 2): the audit log — the new
+         * `ai_actions` table (table #17), one row per confirmed /
+         * cancelled / failed assistant write action (spec §5). The
+         * CREATE TABLE mirrors exactly what Room generates for
+         * [AiActionEntity] on a fresh v12 install — same column order
+         * (entity field order), types and nullability; the entity
+         * declares no @ColumnInfo defaults, so the SQL carries no
+         * DEFAULT clauses. Pure table creation: no existing data moves,
+         * and every pre-existing shop simply starts with an empty log.
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ai_actions` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`createdAtMs` INTEGER NOT NULL, " +
+                        "`commandText` TEXT NOT NULL, " +
+                        "`toolName` TEXT NOT NULL, " +
+                        "`argsJson` TEXT NOT NULL, " +
+                        "`resultSummary` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "`reversibleJson` TEXT, " +
+                        "`relatedId` INTEGER)"
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
@@ -345,7 +375,7 @@ abstract class AppDatabase : RoomDatabase() {
             ).addMigrations(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                 MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9,
-                MIGRATION_9_10, MIGRATION_10_11
+                MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12
             )
                 .build().also { instance = it }
         }

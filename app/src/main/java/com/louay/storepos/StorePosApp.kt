@@ -97,7 +97,21 @@ class AppContainer(application: Application) {
 
     val aiReadTools: com.louay.storepos.data.ai.AiReadTools =
         com.louay.storepos.data.ai.AiReadTools(
-            database, salesRepository, purchaseRepository, settingsRepository, sessionRepository
+            database, salesRepository, purchaseRepository, settingsRepository, sessionRepository,
+            storeRepository
+        )
+
+    /**
+     * AI assistant Wave 2: the write-tool layer (proposals + executors).
+     * Holds the application context for the thermal printer and the
+     * invoice PDF generator — the exact InvoiceScreen output paths.
+     * Nothing executes without the owner's confirmation-card tap, which
+     * the chat ViewModel owns.
+     */
+    val aiWriteTools: com.louay.storepos.data.ai.AiWriteTools =
+        com.louay.storepos.data.ai.AiWriteTools(
+            application, database, salesRepository, settingsRepository, sessionRepository,
+            pdfGenerator, imageStore
         )
 
     init {

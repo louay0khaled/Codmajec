@@ -548,6 +548,27 @@ interface HeldSaleDao {
     suspend fun getAllOnce(): List<HeldSaleEntity>
 }
 
+/**
+ * AI-assistant audit log (DB v12) — see [AiActionEntity]. Append-only in
+ * this wave (the Wave-4 «أفعال المساعد» screen reads it and flips a row
+ * to UNDONE); no update/delete is exposed yet on purpose.
+ */
+@Dao
+interface AiActionDao {
+    @Insert
+    suspend fun insert(action: AiActionEntity): Long
+
+    @Insert
+    suspend fun insertAll(actions: List<AiActionEntity>): List<Long>
+
+    @Query("SELECT * FROM ai_actions ORDER BY id DESC")
+    fun observeAll(): Flow<List<AiActionEntity>>
+
+    /** Backup order (oldest first, matching every other table's export). */
+    @Query("SELECT * FROM ai_actions ORDER BY id ASC")
+    suspend fun getAllOnce(): List<AiActionEntity>
+}
+
 @Dao
 interface SettingDao {
     @Query("SELECT value FROM settings WHERE key = :key")

@@ -352,6 +352,40 @@ data class SettingEntity(
     val value: String
 )
 
+/** Lifecycle states of one AI-assistant action in the audit log (DB v12). */
+object AiActionStatus {
+    const val EXECUTED = "EXECUTED"
+    const val CANCELLED = "CANCELLED"
+    const val FAILED = "FAILED"
+    const val UNDONE = "UNDONE"
+}
+
+/**
+ * One AI-assistant WRITE action in the audit log (DB v12 — table #17,
+ * AI assistant spec §5). Written for every confirmed, cancelled or failed
+ * write-tool proposal the assistant made: [commandText] is the owner's
+ * original chat message, [argsJson] the model's proposed arguments
+ * VERBATIM (never the app-computed figures — prices and canonical amounts
+ * are the app's, and the card/result carry them), [resultSummary] the
+ * human Arabic outcome line, and [reversibleJson] the prior values / ids
+ * a later undo (Wave 4) needs, null when the tool defines no undo.
+ * [relatedId] points at the created/affected row (invoice id for a sale
+ * or a print, return-row id for a return). The log ENTERS backups
+ * (accountability) — unlike the chat itself, which is never persisted.
+ */
+@Entity(tableName = "ai_actions")
+data class AiActionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val commandText: String,
+    val toolName: String,
+    val argsJson: String,
+    val resultSummary: String = "",
+    val status: String,
+    val reversibleJson: String? = null,
+    val relatedId: Long? = null
+)
+
 /**
  * One refund event against an existing invoice (v1.5, DB v2 — table #9).
  * [itemsJson] is an org.json array of {productId, name, qty, price} snapshots taken

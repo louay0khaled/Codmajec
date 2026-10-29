@@ -1,5 +1,7 @@
 package com.louay.storepos.ui.assistant
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,7 +53,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.ai.UiAction
 import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.SecondaryButton
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.theme.contentMaxWidth
@@ -82,11 +87,34 @@ fun AssistantScreen(
             AssistantViewModel(
                 container.geminiClient,
                 container.aiReadTools,
+                container.aiWriteTools,
                 container.settingsRepository
             )
         }
     })
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Wave 2 presentation intents: a confirmed print prepared its PDF /
+    // WhatsApp target in the executor, but only a screen can launch the
+    // share sheet / WhatsApp — the same intents InvoiceScreen fires.
+    LaunchedEffect(viewModel) {
+        viewModel.uiEvents.collect { action ->
+            when (action) {
+                is UiAction.SharePdf -> runCatching {
+                    val intent = container.pdfGenerator.shareIntent(action.file)
+                    context.startActivity(Intent.createChooser(intent, "مشاركة الفاتورة"))
+                }.onFailure {
+                    Toast.makeText(context, "تعذر فتح المشاركة", Toast.LENGTH_SHORT).show()
+                }
+                is UiAction.OpenWhatsApp -> runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, action.uri))
+                }.onFailure {
+                    Toast.makeText(context, "تعذر فتح واتساب", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
     val sizeClass = rememberSizeClass()
     val maxWidth = contentMaxWidth(sizeClass)
 
@@ -184,6 +212,9 @@ fun AssistantScreen(
                 else -> ChatBody(
                     state = state,
                     onSend = { viewModel.send(it) },
+                    onConfirmCard = { viewModel.confirmCard() },
+                    onModifyCard = { viewModel.modifyCard() },
+                    onCancelCard = { viewModel.cancelCard() },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -223,6 +254,9 @@ private fun AssistantGate(
 private fun ChatBody(
     state: AssistantUiState,
     onSend: (String) -> Unit,
+    onConfirmCard: () -> Unit,
+    onModifyCard: () -> Unit,
+    onCancelCard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var draft by remember { mutableStateOf("") }
@@ -254,9 +288,10 @@ private fun ChatBody(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "اسألني عن محلك: «شو ناقص عندي؟»، «مين عليه أكتر دين؟»، " +
-                                "«قديش بعنا اليوم؟»، «شو سعر كيلو السكر؟»… أجيبك من بيانات " +
-                                "تطبيقك الحقيقية. ملاحظة: في هذه النسخة أقرأ وأجيب فقط — " +
-                                "تنفيذ العمليات (بيع/دفع/تعديل) قادم في تحديث لاحق.",
+                                "«قديش بعنا اليوم؟»، «شو قيمة مخزوني؟»… أو اطلب تنفيذًا: " +
+                                "«بيع محمد 2 كيلو سكر على الدين»، «سدّد 50 ألف من دين أبو سامر»، " +
+                                "«اطبع آخر فاتورة». كل تنفيذ يعرض عليك بطاقة تأكيد بالأرقام " +
+                                "الدقيقة قبل أن يحدث — لا شيء يُنفَّذ بلا ضغطتك على «نفّذ».",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -264,9 +299,22 @@ private fun ChatBody(
             }
             itemsIndexed(
                 items = state.messages,
-                key = { index, _ -> "ai_msg_$index" }
+                // Stable per-message ids (the ViewModel's counter): card
+                // items mutate in place (PENDING → EXECUTED …) and must
+                // keep their key across those state copies.
+                key = { _, msg -> "ai_msg_${msg.id}" }
             ) { _, msg ->
-                MessageBubble(msg)
+                val card = msg.card
+                if (card != null) {
+                    ConfirmationCard(
+                        card = card,
+                        onConfirm = onConfirmCard,
+                        onModify = onModifyCard,
+                        onCancel = onCancelCard
+                    )
+                } else {
+                    MessageBubble(msg)
+                }
             }
             if (state.sending) {
                 item(key = "ai_typing") {
@@ -360,6 +408,95 @@ private fun ChatBody(
                     }
                 )
             }
+        }
+    }
+}
+
+/**
+ * The Wave-2 confirmation card (spec §5): app-computed human lines
+ * (what / to whom / items / totals / payment / effect) with the three
+ * decisions — نفّذ / عدّل / إلغاء — while PENDING; afterwards it
+ * collapses to its status line («✓ نُفّذت — فاتورة INV-0017 …»).
+ */
+@Composable
+private fun ConfirmationCard(
+    card: ChatCard,
+    onConfirm: () -> Unit,
+    onModify: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    WarmCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            card.content.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        for (line in card.content.lines) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    line.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    line.value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        val effect = card.content.effectLine
+        if (effect != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                effect,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.primary
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        when (card.status) {
+            CardStatus.PENDING -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PrimaryButton(
+                    text = "نفّذ",
+                    onClick = onConfirm,
+                    modifier = Modifier.weight(1f)
+                )
+                SecondaryButton(text = "عدّل", onClick = onModify)
+                SecondaryButton(text = "إلغاء", onClick = onCancel)
+            }
+            CardStatus.EXECUTING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "عم تُنفّذ…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant
+                )
+            }
+            else -> Text(
+                card.statusLine ?: "",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = when (card.status) {
+                    CardStatus.EXECUTED -> scheme.primary
+                    CardStatus.FAILED -> scheme.error
+                    else -> scheme.onSurfaceVariant
+                }
+            )
         }
     }
 }

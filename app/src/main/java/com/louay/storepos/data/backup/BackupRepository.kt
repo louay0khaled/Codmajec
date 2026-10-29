@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.room.withTransaction
+import com.louay.storepos.data.local.AiActionEntity
 import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.local.CustomerEntity
@@ -272,6 +273,24 @@ class BackupRepository(
                     put("id", h.id); put("createdAt", h.createdAt); put("label", h.label)
                     put("customerId", h.customerId ?: JSONObject.NULL)
                     put("linesJson", h.linesJson); put("totalAtHold", h.totalAtHold)
+                })
+            }
+        })
+        // DB v12 (AI assistant Wave 2): the assistant's audit log travels
+        // too — accountability must survive a phone switch exactly like
+        // the money tables (spec §5). The CHAT itself never travels (it
+        // is never persisted at all). Additive root key in the
+        // suppliers/held_sales tradition: the format version stays 4,
+        // and backups written before v12 simply have no such key.
+        root.put("ai_actions", JSONArray().apply {
+            db.aiActionDao().getAllOnce().forEach { a ->
+                put(JSONObject().apply {
+                    put("id", a.id); put("createdAtMs", a.createdAtMs)
+                    put("commandText", a.commandText); put("toolName", a.toolName)
+                    put("argsJson", a.argsJson); put("resultSummary", a.resultSummary)
+                    put("status", a.status)
+                    put("reversibleJson", a.reversibleJson ?: JSONObject.NULL)
+                    put("relatedId", a.relatedId ?: JSONObject.NULL)
                 })
             }
         })
@@ -698,6 +717,26 @@ class BackupRepository(
             }
         }
 
+        // AI-assistant audit log (DB v12 files only — older backups have
+        // no key and restore with an empty ai_actions table).
+        val newAiActions = ArrayList<AiActionEntity>()
+        root.optJSONArray("ai_actions")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                newAiActions += AiActionEntity(
+                    id = o.getLong("id"),
+                    createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                    commandText = o.optString("commandText", ""),
+                    toolName = o.optString("toolName", ""),
+                    argsJson = o.optString("argsJson", ""),
+                    resultSummary = o.optString("resultSummary", ""),
+                    status = o.optString("status", ""),
+                    reversibleJson = if (o.isNull("reversibleJson")) null else o.optString("reversibleJson"),
+                    relatedId = if (o.isNull("relatedId")) null else o.getLong("relatedId")
+                )
+            }
+        }
+
         // ---- Phase 2: wipe + insert, atomically ----
         // The file has fully proven parseable by now; only here is the
         // live database touched, and the clear runs INSIDE the same
@@ -723,6 +762,7 @@ class BackupRepository(
             if (newDebts.isNotEmpty()) db.debtDao().insertAll(newDebts)
             if (newReturns.isNotEmpty()) db.returnDao().insertAll(newReturns)
             if (newHeldSales.isNotEmpty()) db.heldSaleDao().insertAll(newHeldSales)
+            if (newAiActions.isNotEmpty()) db.aiActionDao().insertAll(newAiActions)
         }
 
         // Shop identity + key preferences (backups written before this
