@@ -533,7 +533,7 @@ class AiWriteTools(
                     "ويُسجَّل في التدقيق). مرّر القيمة الجديدة كنص بصيغتها المخزّنة: displayCurrency: NEW أو OLD؛ " +
                     "usdEnabled وautoPrintAfterSale وsoundsMaster وmotionEnabled وrateAutoRefresh: true أو false؛ " +
                     "lowStockThreshold: رقم (مثال 5)؛ printerWidth: 58 أو 80؛ soundPack: 0 (احترافية هادئة) أو 1 " +
-                    "(كاشير كلاسيكية)؛ themeMode: LIGHT أو DARK أو SYSTEM. أي مفتاح خارج هذه القائمة مرفوض — " +
+                    "(كاشير كلاسيكية) أو 2 (واقعية)؛ themeMode: LIGHT أو DARK أو SYSTEM. أي مفتاح خارج هذه القائمة مرفوض — " +
                     "وإعدادات الأمان والترخيص والنسخ السحابي واسم المحل لا توجد لها أداة أصلًا (يدويًا فقط).",
                 params(
                     JSONObject()
@@ -1707,7 +1707,7 @@ class AiWriteTools(
     }
 
     private fun soundPackLabel(pack: Int): String =
-        if (pack == 1) "كاشير كلاسيكية" else "احترافية هادئة"
+        com.louay.storepos.util.SoundManager.PACK_LABELS.getOrElse(pack) { "احترافية هادئة" }
 
     private fun printerWidthLabel(dots: Int): String = when (dots) {
         com.louay.storepos.data.session.ThermalPrinterSettings.WIDTH_80MM -> "80 مم"
@@ -1793,8 +1793,8 @@ class AiWriteTools(
             }
             "soundPack" -> {
                 val newValue = value.toIntOrNull()
-                if (newValue == null || newValue !in 0..1) {
-                    return bad("قيمة soundPack يجب أن تكون 0 (احترافية هادئة) أو 1 (كاشير كلاسيكية).")
+                if (newValue == null || newValue !in 0..2) {
+                    return bad("قيمة soundPack يجب أن تكون 0 (احترافية هادئة) أو 1 (كاشير كلاسيكية) أو 2 (واقعية).")
                 }
                 val oldValue = settingsRepository.soundPack.first()
                 SettingChange(
@@ -1903,11 +1903,16 @@ class AiWriteTools(
         )
         val invoice = db.invoiceDao().getById(invoiceId)
             ?: throw IllegalStateException("أُنشئت البيعة لكن تعذّرت قراءة فاتورتها")
+        // 1.4-dev.7 surface unification: the reported remaining is the
+        // shared ledger's PINNED figure for THIS invoice (its own
+        // sale-time payment stays on it), never the stored sale-time
+        // column — the same figure the invoice screen and prints show.
+        val ledgerAfter = p.customer?.let { salesRepository.loadCustomerLedger(it.id) }
+        val liveRemaining = ledgerAfter?.remainingFor(invoiceId) ?: invoice.remaining
         val summary = buildString {
             append("فاتورة ${invoice.serial} بمجموع ${Currency.displayMoney(invoice.total, unit)}")
-            if (invoice.remaining > 0.0 && p.customer != null) {
-                val balanceAfter = salesRepository.loadCustomerLedger(p.customer.id).balance
-                append(" — دين «${p.customer.name}» الآن ${Currency.displayMoney(balanceAfter, unit)}")
+            if (liveRemaining > 0.0 && p.customer != null) {
+                append(" — دين «${p.customer.name}» الآن ${Currency.displayMoney(ledgerAfter!!.balance, unit)}")
             }
         }
         val modelResult = JSONObject()
@@ -1916,12 +1921,12 @@ class AiWriteTools(
             .put("serial", invoice.serial)
             .put("total", moneyJson(invoice.total, unit))
             .put("paid", moneyJson(invoice.paid, unit))
-            .put("remaining", moneyJson(invoice.remaining, unit))
+            .put("remaining", moneyJson(liveRemaining, unit))
         if (p.customer != null) {
             modelResult.put("customerName", p.customer.name)
             modelResult.put(
                 "customerBalanceAfter",
-                moneyJson(salesRepository.loadCustomerLedger(p.customer.id).balance, unit)
+                moneyJson(ledgerAfter!!.balance, unit)
             )
         }
         return Execution(
@@ -1995,7 +2000,7 @@ class AiWriteTools(
             ?: throw IllegalStateException("الفاتورة غير موجودة")
         val invoice = data.invoice
         // The InvoiceScreen figures, derived identically: truthful live
-        // remaining (ledger FIFO for a registered customer, else
+        // remaining (the ledger's PINNED figure for a registered customer, else
         // total − paid − returns) and the derived display-paid
         // (total − returns − remaining) every output of that screen uses.
         val returnsTotal = salesRepository.loadReturns(p.invoiceId).sumOf { it.total }
@@ -2188,7 +2193,14 @@ class AiWriteTools(
         )
         val purchase = db.purchaseDao().getById(purchaseId)
             ?: throw IllegalStateException("أُنشئت فاتورة الشراء لكن تعذّرت قراءتها")
-        val balanceAfter = purchaseRepository.loadSupplierLedger(p.supplier.id).rawBalance
+        val supplierLedger = purchaseRepository.loadSupplierLedger(p.supplier.id)
+        val balanceAfter = supplierLedger.rawBalance
+        // 1.4-dev.7 surface unification: the reported remaining is the
+        // supplier ledger's PINNED figure for THIS purchase, matching
+        // the purchase detail screen — not the stored purchase-time
+        // column (identical at creation unless the supplier carried a
+        // settlement pool, in which case the ledger figure is truth).
+        val livePurchaseRemaining = supplierLedger.remainingFor(purchaseId)
         val summary = buildString {
             append("فاتورة شراء ${purchase.serial} بمجموع ${Currency.displayMoney(purchase.total, unit)}")
             if (balanceAfter > 0.0) {
@@ -2209,7 +2221,7 @@ class AiWriteTools(
                 .put("supplierName", p.supplier.name)
                 .put("total", moneyJson(purchase.total, unit))
                 .put("paid", moneyJson(purchase.paid, unit))
-                .put("remaining", moneyJson(purchase.remaining, unit))
+                .put("remaining", moneyJson(livePurchaseRemaining, unit))
                 .put("supplierBalanceAfter", moneyJson(balanceAfter, unit))
         )
     }

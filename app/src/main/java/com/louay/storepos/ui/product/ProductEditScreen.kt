@@ -1016,7 +1016,7 @@ private fun EditTonalButton(
     val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
-        modifier = modifier.height(48.dp).animatedPress(interaction, pressedScale = 0.96f),
+        modifier = modifier.height(48.dp).animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Button),
         interactionSource = interaction,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(

@@ -488,7 +488,7 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
                 if (selected) MaterialTheme.colorScheme.primaryContainer
                 else Color.Transparent
             )
-            .animatedPress(interaction, pressedScale = 0.98f)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Card)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically

@@ -425,7 +425,7 @@ fun CustomerDetailScreen(
                                 }
                                 // v1.8.1: المتبقي is the truthful figure from
                                 // the shared ledger (after this invoice's
-                                // returns and FIFO-allocated later payments),
+                                // returns and later payments, PINNED model),
                                 // not the sale-time snapshot on the invoice.
                                 // M2: المدفوع is DERIVED exactly like the
                                 // invoice screen (total − this invoice's

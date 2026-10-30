@@ -77,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -312,9 +313,24 @@ class PosViewModel(
     ) {
         viewModelScope.launch {
             val invoiceData = salesRepository.loadInvoice(invoiceId) ?: return@launch
+            // 1.4-dev.7 surface unification: the receipt carries the
+            // shared ledger's PINNED remaining for this invoice (a
+            // customer carrying floatable credit can have part of a
+            // fresh credit invoice covered by the pool) plus the derived
+            // display-paid — the same figures InvoiceScreen shows a
+            // moment later. A fresh invoice has no returns yet.
+            val customerId = invoiceData.invoice.customerId
+            val liveRemaining = if (customerId != null) {
+                salesRepository.loadCustomerLedger(customerId).remainingFor(invoiceId)
+            } else {
+                invoiceData.invoice.remaining
+            }
             ThermalPrinter.printInvoice(
                 context.applicationContext, settings, invoiceData, storeName, storePhone,
-                logo = logo, displayUnit = displayUnit
+                remainingOverride = liveRemaining,
+                logo = logo,
+                paidOverride = invoiceData.invoice.total - liveRemaining,
+                displayUnit = displayUnit
             ).onFailure { e -> onError(e.message ?: "فشلت الطباعة الحرارية") }
         }
     }
@@ -1493,10 +1509,16 @@ private fun CartSummaryBar(
         }
         // The attached bar itself.
         ArtisanBottomBar(Modifier.fillMaxWidth()) {
+            // 1.4-dev.7 micro-motion: the cart icon pulses whenever the
+            // item count changes — the add-to-cart confirmation beat
+            // (rememberPulseScale honors the motion master switch).
+            val cartPulse = com.louay.storepos.ui.components.rememberPulseScale(itemCount)
             Icon(
                 Icons.Filled.ShoppingCart, contentDescription = null,
                 tint = MaterialTheme.colorScheme.inverseOnSurface,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier
+                    .size(26.dp)
+                    .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
             )
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
@@ -1578,21 +1600,24 @@ private fun PosCurrencyChip(
             val selected = cartCurrency == code
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
+                    .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
+                    .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
                     .background(
                         if (selected) MaterialTheme.colorScheme.inverseOnSurface
                         else Color.Transparent
                     )
                     .clickable { onCurrencyChange(code) }
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                    .padding(horizontal = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = com.louay.storepos.ui.components.ChipTextStyle,
                     fontWeight = FontWeight.Bold,
                     color = if (selected) MaterialTheme.colorScheme.inverseSurface
-                    else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
+                    else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -2011,7 +2036,7 @@ private fun PosStepperButton(
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = 0.92f),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Icon),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = description, modifier = Modifier.size(18.dp))
@@ -2024,7 +2049,9 @@ private fun PosCategoryPill(label: String, selected: Boolean, onClick: () -> Uni
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .height(com.louay.storepos.ui.components.ChipTokens.Height)
+            .widthIn(max = 200.dp)
+            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
             .background(
                 if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceContainer
@@ -2034,17 +2061,18 @@ private fun PosCategoryPill(label: String, selected: Boolean, onClick: () -> Uni
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = 0.94f)
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip)
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge,
+            style = com.louay.storepos.ui.components.ChipTextStyle,
             fontWeight = FontWeight.Bold,
             color = if (selected) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
     }
 }
@@ -2096,19 +2124,20 @@ private fun PosSegmentedPills(
                         enabled = optionEnabled,
                         onClick = { onSelect(index) }
                     )
-                    .animatedPress(interaction, pressedScale = 0.95f),
+                    .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Button),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = com.louay.storepos.ui.components.ChipTextStyle,
                     fontWeight = FontWeight.Bold,
                     color = when {
                         selected -> MaterialTheme.colorScheme.primary
                         optionEnabled -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                     },
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

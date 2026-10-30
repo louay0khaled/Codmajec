@@ -10,7 +10,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The operation-sound taxonomy. Every event maps to one file in each of
- * the two bundled sound packs (see [SoundManager]); the owner picks a
+ * the three bundled sound packs (see [SoundManager]); the owner picks a
  * PACK in Settings («الأصوات») instead of per-event variants.
  */
 enum class SoundEvent(val label: String) {
@@ -28,14 +28,19 @@ enum class SoundEvent(val label: String) {
 
 /**
  * Operation sounds (v1.2). A SoundPool preloaded with REAL audio files
- * shipped in `res/raw` — two professionally designed packs of
- * Kenney CC0 recordings, loudness-normalized to −14 LUFS (see
- * `app/SOUNDS_SOURCES.md` for per-file sources and licensing). This
- * replaces the v1.10 runtime-synthesized tones, which the owner judged
- * «تافهة».
+ * — three packs of CC0 recordings, loudness-normalized to −14 LUFS
+ * (see `app/SOUNDS_SOURCES.md` for per-file sources and licensing).
+ * This replaces the v1.10 runtime-synthesized tones, which the owner
+ * judged «تافهة».
  *
- * Pack A (index 0, «احترافية هادئة») = `R.raw.snd_a_*`;
- * Pack B (index 1, «كاشير كلاسيكية») = `R.raw.snd_b_*`.
+ * Pack A (index 0, «احترافية هادئة») = `R.raw.snd_a_*` (Kenney, res/raw);
+ * Pack B (index 1, «كاشير كلاسيكية») = `R.raw.snd_b_*` (Kenney, res/raw);
+ * Pack C (index 2, «واقعية», 1.4-dev.7) = `R.raw.snd_c_*` — REAL
+ * recorded sounds (scanner beep, register drawer + coins, printer
+ * burst, crumple, latch…) from CC0/public-domain sources, shipped as
+ * base64 text under app/sounds-b64 and decoded at build time into a
+ * generated res dir (see app/build.gradle.kts), because the push
+ * pipeline carries UTF-8 text only.
  * The files are referenced by explicit R ids below, so they are part of
  * the compiled resource table and R8 cannot shrink them away.
  *
@@ -70,7 +75,7 @@ class SoundManager(
     @Volatile
     private var masterOn = true
 
-    /** Currently selected pack (0 = A «احترافية هادئة», 1 = B «كاشير»). */
+    /** Currently selected pack (0 = A, 1 = B, 2 = C «واقعية»). */
     @Volatile
     private var currentPack = 0
 
@@ -96,23 +101,23 @@ class SoundManager(
 
     companion object {
         /** Number of bundled packs; indexes match SettingsRepository.soundPack. */
-        const val PACK_COUNT = 2
+        const val PACK_COUNT = 3
 
         /** Arabic pack names in Settings order. */
-        val PACK_LABELS = listOf("احترافية هادئة", "كاشير كلاسيكية")
+        val PACK_LABELS = listOf("احترافية هادئة", "كاشير كلاسيكية", "واقعية")
 
-        /** Explicit R.raw ids per event, in pack order (A, B). */
+        /** Explicit R.raw ids per event, in pack order (A, B, C). */
         private val PACK_RESOURCES: Map<SoundEvent, List<Int>> = mapOf(
-            SoundEvent.CLICK to listOf(R.raw.snd_a_click, R.raw.snd_b_click),
-            SoundEvent.ADD_TO_CART to listOf(R.raw.snd_a_add_to_cart, R.raw.snd_b_add_to_cart),
-            SoundEvent.SALE_COMPLETE to listOf(R.raw.snd_a_sale_complete, R.raw.snd_b_sale_complete),
-            SoundEvent.PAYMENT to listOf(R.raw.snd_a_payment, R.raw.snd_b_payment),
-            SoundEvent.DELETE to listOf(R.raw.snd_a_delete, R.raw.snd_b_delete),
-            SoundEvent.ERROR to listOf(R.raw.snd_a_error, R.raw.snd_b_error),
-            SoundEvent.SCAN to listOf(R.raw.snd_a_scan, R.raw.snd_b_scan),
-            SoundEvent.PRINT to listOf(R.raw.snd_a_print, R.raw.snd_b_print),
-            SoundEvent.BACKUP_DONE to listOf(R.raw.snd_a_backup_done, R.raw.snd_b_backup_done),
-            SoundEvent.UNLOCK to listOf(R.raw.snd_a_unlock, R.raw.snd_b_unlock)
+            SoundEvent.CLICK to listOf(R.raw.snd_a_click, R.raw.snd_b_click, R.raw.snd_c_click),
+            SoundEvent.ADD_TO_CART to listOf(R.raw.snd_a_add_to_cart, R.raw.snd_b_add_to_cart, R.raw.snd_c_add_to_cart),
+            SoundEvent.SALE_COMPLETE to listOf(R.raw.snd_a_sale_complete, R.raw.snd_b_sale_complete, R.raw.snd_c_sale_complete),
+            SoundEvent.PAYMENT to listOf(R.raw.snd_a_payment, R.raw.snd_b_payment, R.raw.snd_c_payment),
+            SoundEvent.DELETE to listOf(R.raw.snd_a_delete, R.raw.snd_b_delete, R.raw.snd_c_delete),
+            SoundEvent.ERROR to listOf(R.raw.snd_a_error, R.raw.snd_b_error, R.raw.snd_c_error),
+            SoundEvent.SCAN to listOf(R.raw.snd_a_scan, R.raw.snd_b_scan, R.raw.snd_c_scan),
+            SoundEvent.PRINT to listOf(R.raw.snd_a_print, R.raw.snd_b_print, R.raw.snd_c_print),
+            SoundEvent.BACKUP_DONE to listOf(R.raw.snd_a_backup_done, R.raw.snd_b_backup_done, R.raw.snd_c_backup_done),
+            SoundEvent.UNLOCK to listOf(R.raw.snd_a_unlock, R.raw.snd_b_unlock, R.raw.snd_c_unlock)
         )
     }
 }

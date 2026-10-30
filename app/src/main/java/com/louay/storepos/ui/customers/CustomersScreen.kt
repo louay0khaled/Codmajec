@@ -247,13 +247,15 @@ private fun KindChip(supplier: Boolean) {
     else MaterialTheme.colorScheme.onPrimaryContainer
     Box(
         modifier = Modifier
-            .clip(CircleShape)
+            .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
+            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
             .background(container)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = com.louay.storepos.ui.components.ChipTokens.HorizontalPaddingCompact),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             if (supplier) "مورّد" else "زبون",
-            style = MaterialTheme.typography.labelSmall,
+            style = com.louay.storepos.ui.components.ChipTextStyle,
             fontWeight = FontWeight.Bold,
             color = content,
             maxLines = 1,

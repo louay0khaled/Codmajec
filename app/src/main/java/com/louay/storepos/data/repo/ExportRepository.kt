@@ -293,7 +293,7 @@ class ExportRepository(
         val returns = db.returnDao().getAllOnce()
         val serialById = invoices.associate { it.id to it.serial }
         // v1.8.1: «المتبقي» is the truthful shared-model figure (after returns
-        // and FIFO-allocated later payments), not the sale-time snapshot.
+        // and later payments under the PINNED model), not the sale-time snapshot.
         val remainingByInvoice = computeInvoiceRemainingMap(invoices, payments, returns)
 
         // dev.7 audit: «المدفوع» is the DERIVED display-paid (total −
@@ -396,7 +396,7 @@ class ExportRepository(
      * Sheet builder for المشتريات: invoice register + line-items register +
      * the supplier ledger sheets, mirroring the sales sheets. DB v11:
      * balances come from the ONE shared supplier ledger
-     * (buildSupplierLedger) — per-invoice remaining is the live FIFO
+     * (buildSupplierLedger) — per-invoice remaining is the live PINNED
      * figure after the supplier's settlements, and «المدفوع» derives as
      * total − live remaining (the stored pair is the purchase-time record
      * only). The currency columns are appended additively exactly like

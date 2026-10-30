@@ -10,7 +10,9 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material.icons.filled.FileDownload
@@ -242,6 +246,92 @@ private fun V3SettingsSwitchRow(
     }
 }
 
+/** Vivid picker hue per identity (the swatch shows the HUE, both modes). */
+private fun themeSwatchColor(theme: com.louay.storepos.data.session.AppTheme): Color = when (theme) {
+    com.louay.storepos.data.session.AppTheme.WARM_ARTISAN -> Color(0xFFA34D1E)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_RED -> Color(0xFFD32F2F)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_ORANGE -> Color(0xFFF07D00)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_YELLOW -> Color(0xFFF2C618)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_GREEN -> Color(0xFF43A047)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_BLUE -> Color(0xFF1E88E5)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_INDIGO -> Color(0xFF3949AB)
+    com.louay.storepos.data.session.AppTheme.RAINBOW_VIOLET -> Color(0xFF8E24AA)
+}
+
+private fun themeArabicName(theme: com.louay.storepos.data.session.AppTheme): String = when (theme) {
+    com.louay.storepos.data.session.AppTheme.WARM_ARTISAN -> "دافئ حرفي"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_RED -> "أحمر"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_ORANGE -> "برتقالي"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_YELLOW -> "أصفر"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_GREEN -> "أخضر"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_BLUE -> "أزرق"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_INDIGO -> "نيلي"
+    com.louay.storepos.data.session.AppTheme.RAINBOW_VIOLET -> "بنفسجي"
+}
+
+/**
+ * One cell of the «لون التطبيق» grid (1.4-dev.7): a 44dp hue disc — ringed
+ * in the theme's own color when selected, check-marked — over its Arabic
+ * name. The base identity's cell carries the «الأساسي» marker.
+ */
+@Composable
+private fun ThemeSwatchCell(
+    theme: com.louay.storepos.data.session.AppTheme,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val hue = themeSwatchColor(theme)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .then(
+                    if (selected) Modifier.border(2.5.dp, hue, CircleShape)
+                    else Modifier
+                )
+                .padding(4.dp)
+                .clip(CircleShape)
+                .background(hue),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "مختار",
+                    tint = if (theme == com.louay.storepos.data.session.AppTheme.RAINBOW_YELLOW) {
+                        Color(0xFF2E2300)
+                    } else {
+                        Color.White
+                    },
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Text(
+            themeArabicName(theme),
+            style = com.louay.storepos.ui.components.ChipTextStyle,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+        if (theme == com.louay.storepos.data.session.AppTheme.WARM_ARTISAN) {
+            Text(
+                "الأساسي",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 /** In-card subhead for a block inside a grouped section card (Baloo, v4). */
 @Composable
 private fun V3BlockTitle(text: String) {
@@ -269,6 +359,9 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
     val themeMode by container.settingsRepository.themeMode
         .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+    // 1.4-dev.7 — chosen identity: base WARM_ARTISAN + 7 rainbow accents.
+    val appTheme by container.settingsRepository.appTheme
+        .collectAsStateWithLifecycle(initialValue = com.louay.storepos.data.session.AppTheme.WARM_ARTISAN)
     val securityEnabled by container.settingsRepository.securityEnabled
         .collectAsStateWithLifecycle(initialValue = false)
     val biometricEnabled by container.settingsRepository.biometricEnabled
@@ -284,7 +377,7 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = 0)
     val soundEnabled by container.settingsRepository.soundEnabled
         .collectAsStateWithLifecycle(initialValue = true)
-    // v1.2 — chosen sound pack (0 = «احترافية هادئة», 1 = «كاشير كلاسيكية»).
+    // v1.2 — chosen sound pack (0 = «احترافية هادئة», 1 = «كاشير كلاسيكية», 2 = «واقعية»).
     val soundPack by container.settingsRepository.soundPack
         .collectAsStateWithLifecycle(initialValue = 0)
     val animationsEnabled by container.settingsRepository.animationsEnabled
@@ -750,6 +843,41 @@ fun SettingsScreen(container: AppContainer) {
 
                 V3SettingsDivider()
 
+                // لون التطبيق (1.4-dev.7): الثيم الأساسي «دافئ حرفي» +
+                // سبعة ألوان قوس قزح إضافية — اللون يلوّن التطبيق فقط،
+                // والمستندات (PDF/حرارية/Excel) تبقى بهوية الأساسي دائمًا.
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
+                    V3BlockTitle("لون التطبيق")
+                    com.louay.storepos.data.session.AppTheme.entries.chunked(4).forEach { rowThemes ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            rowThemes.forEach { theme ->
+                                ThemeSwatchCell(
+                                    theme = theme,
+                                    selected = appTheme == theme,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        scope.launch { container.settingsRepository.setAppTheme(theme) }
+                                    }
+                                )
+                            }
+                            repeat(4 - rowThemes.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    Text(
+                        "الثيم الأساسي هو «دافئ حرفي»؛ بقية الألوان إضافات تلوّن واجهة التطبيق فقط — الفواتير والمستندات تبقى بالهوية الأساسية.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                V3SettingsDivider()
+
                 // مفتاح الحركات الرئيسي (مع المظهر).
                 V3SettingsSwitchRow(
                     icon = Icons.Filled.Animation,
@@ -848,7 +976,12 @@ fun SettingsScreen(container: AppContainer) {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         V3BlockTitle("حزمة الأصوات")
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        // 1.4-dev.7: THREE packs now — the row scrolls
+                        // horizontally so no chip clips at fontScale 1.3.
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
                             com.louay.storepos.util.SoundManager.PACK_LABELS.forEachIndexed { index, label ->
                                 FilterChip(
                                     selected = soundPack == index,
@@ -857,7 +990,14 @@ fun SettingsScreen(container: AppContainer) {
                                             container.settingsRepository.setSoundPack(index)
                                         }
                                     },
-                                    label = { Text(label) },
+                                    modifier = Modifier.height(com.louay.storepos.ui.components.ChipTokens.Height),
+                                    label = {
+                                        Text(
+                                            label,
+                                            style = com.louay.storepos.ui.components.ChipTextStyle,
+                                            maxLines = 1
+                                        )
+                                    },
                                     colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                         labelColor = MaterialTheme.colorScheme.onSurface,

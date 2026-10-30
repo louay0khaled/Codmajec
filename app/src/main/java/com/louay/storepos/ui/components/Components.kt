@@ -146,7 +146,7 @@ fun WarmCard(
     val shape = RoundedCornerShape(28.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed = if (onClick != null) {
-        modifier.animatedPress(interaction, pressedScale = 0.98f)
+        modifier.animatedPress(interaction, pressedScale = PressSpec.Card)
     } else {
         modifier
     }
@@ -202,7 +202,7 @@ fun PremiumCard(
         val interaction = remember { MutableInteractionSource() }
         Card(
             modifier = modifier
-                .animatedPress(interaction, pressedScale = 0.97f)
+                .animatedPress(interaction, pressedScale = PressSpec.Card)
                 .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary),
             shape = shape, colors = colors, elevation = elevation,
             onClick = onClick, interactionSource = interaction
@@ -236,6 +236,47 @@ object Spacing {
     /** The standard gap between sections (24dp — same step as [lg]). */
     val section = 24.dp
 }
+
+/**
+ * Chip tokens (1.4-dev.7 chips pass — «الشرائح وتصميمها وقياساتها
+ * وظهور النص فيها»): ONE anatomy for every chip/pill/badge in the app,
+ * replacing the per-screen copies that had drifted apart (17sp
+ * labelLarge text squeezed into content-sized pills of random heights).
+ *
+ * Heights are FIXED, never content-driven: [Height] for standalone and
+ * interactive chips (category pills, money/balance chips, filter chips,
+ * suggestion chips), [HeightCompact] for non-interactive badges riding
+ * inside rows and tiles (stock/status/kind badges). Radius is always
+ * the full pill ([Shape]); horizontal padding 12dp / 9dp compact.
+ *
+ * Text is [ChipTextStyle] — the dev.6-proven recipe built from scratch
+ * (NOT a copied type role): 13sp whose 19sp line box (1.46em) contains
+ * Thmanyah's full 1.25em intrinsic em box with slack, platform font
+ * padding OFF, em box centered and trimmed. At fontScale 1.3 the line
+ * box grows to 24.7dp — still inside even the compact 28dp height — so
+ * chip text can never clip or overflow at either scale.
+ */
+object ChipTokens {
+    val Height = 36.dp
+    val HeightCompact = 28.dp
+    val HorizontalPadding = 12.dp
+    val HorizontalPaddingCompact = 9.dp
+    val Shape: Shape = CircleShape
+}
+
+/** The one text style for chip content — see [ChipTokens]. */
+val ChipTextStyle = TextStyle(
+    fontFamily = ThmanyahFamily,
+    fontWeight = FontWeight.Medium,
+    fontSize = 13.sp,
+    lineHeight = 19.sp,
+    letterSpacing = 0.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both
+    )
+)
 
 /**
  * Section title (v4): ONE treatment for every screen's group headings —
@@ -290,13 +331,15 @@ fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
     }
     Row(
         modifier = Modifier
-            .clip(CircleShape)
+            .height(ChipTokens.Height)
+            .clip(ChipTokens.Shape)
             .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .padding(horizontal = ChipTokens.HorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelLarge,
+            style = ChipTextStyle,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -425,7 +468,7 @@ fun GradientButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .animatedPress(interaction, pressedScale = 0.96f)
+            .animatedPress(interaction, pressedScale = PressSpec.Button)
             .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f)
             .height(56.dp),
         interactionSource = interaction,
@@ -460,7 +503,7 @@ fun PrimaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .animatedPress(interaction, pressedScale = 0.96f)
+            .animatedPress(interaction, pressedScale = PressSpec.Button)
             .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f)
             .height(56.dp),
         interactionSource = interaction,
@@ -495,7 +538,7 @@ fun SecondaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier
-            .animatedPress(interaction, pressedScale = 0.96f)
+            .animatedPress(interaction, pressedScale = PressSpec.Button)
             .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.primary)
             .height(52.dp),
         interactionSource = interaction,
@@ -531,7 +574,7 @@ fun SandButton(
         enabled = enabled,
         modifier = modifier
             .height(48.dp)
-            .animatedPress(interaction, pressedScale = 0.96f),
+            .animatedPress(interaction, pressedScale = PressSpec.Button),
         interactionSource = interaction,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
@@ -572,7 +615,7 @@ fun TonalButton(
         enabled = enabled,
         modifier = modifier
             .height(48.dp)
-            .animatedPress(interaction, pressedScale = 0.96f),
+            .animatedPress(interaction, pressedScale = PressSpec.Button),
         interactionSource = interaction,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
@@ -606,10 +649,12 @@ fun TertiaryTextButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val interaction = remember { MutableInteractionSource() }
     TextButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.animatedPress(interaction, pressedScale = PressSpec.Button),
         enabled = enabled,
+        interactionSource = interaction,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -631,7 +676,7 @@ fun GhostDangerButton(
         enabled = enabled,
         modifier = modifier
             .height(48.dp)
-            .animatedPress(interaction, pressedScale = 0.96f),
+            .animatedPress(interaction, pressedScale = PressSpec.Button),
         interactionSource = interaction,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
@@ -672,7 +717,7 @@ fun IconActionButton(
                 if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceContainer
             )
-            .animatedPress(interaction, pressedScale = 0.92f)
+            .animatedPress(interaction, pressedScale = PressSpec.Icon)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -707,7 +752,7 @@ fun AddButton(
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
-            .animatedPress(interaction, pressedScale = 0.9f)
+            .animatedPress(interaction, pressedScale = PressSpec.Icon)
             .warmShadow(6.dp, shape, MaterialTheme.colorScheme.primary)
             .size(42.dp)
             .clip(shape)
@@ -772,7 +817,7 @@ private fun StepperButton(icon: ImageVector, onClick: () -> Unit, enabled: Boole
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .animatedPress(interaction, pressedScale = 0.9f)
+            .animatedPress(interaction, pressedScale = PressSpec.Icon)
             .warmShadow(4.dp, CircleShape, MaterialTheme.colorScheme.primary)
             .size(40.dp)
             .clip(CircleShape)
@@ -1005,16 +1050,17 @@ fun StatusBadge(quantity: Double, threshold: Double = 5.0) {
     }
     Row(
         modifier = Modifier
-            .clip(CircleShape)
+            .height(ChipTokens.HeightCompact)
+            .clip(ChipTokens.Shape)
             .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = ChipTokens.HorizontalPaddingCompact),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge,
+            style = ChipTextStyle,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -1033,9 +1079,10 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
     }
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .height(ChipTokens.HeightCompact)
+            .clip(ChipTokens.Shape)
             .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = ChipTokens.HorizontalPaddingCompact),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // maxLines = 1 + softWrap = false is a hard guarantee, not a hope: the
@@ -1043,7 +1090,7 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
         // (v1.8 — the squeezed-chip defect in the owner's 1.7.2 screenshot).
         Text(
             "${Numbers.qty(quantity)} $unit",
-            style = MaterialTheme.typography.labelLarge,
+            style = ChipTextStyle,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -1147,6 +1194,9 @@ fun ProductImage(
  */
 @Composable
 fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modifier {
+    // 1.4-dev.7: the motion master switch means NO motion — no
+    // exceptions: entrances render static when it is off.
+    if (!LocalAnimationsEnabled.current) return this
     val firstComposition = remember(itemKey) { !seen.contains(itemKey) }
     if (!firstComposition || index >= 12) {
         if (firstComposition) seen += itemKey
@@ -1167,6 +1217,16 @@ fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modi
 /** Soft pulsing placeholder used while lists load (v4: sand tier, tile radius). */
 @Composable
 fun ShimmerBox(modifier: Modifier = Modifier) {
+    // Static mid-alpha when the motion master switch is off (1.4-dev.7):
+    // the master switch means no motion anywhere, placeholders included.
+    if (!LocalAnimationsEnabled.current) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "shimmer")
     val alpha by transition.animateFloat(
         initialValue = 0.35f,
@@ -1562,7 +1622,7 @@ fun SegmentedGroup(
                         if (selected) MaterialTheme.colorScheme.surface
                         else Color.Transparent
                     )
-                    .animatedPress(interaction, pressedScale = 0.96f)
+                    .animatedPress(interaction, pressedScale = PressSpec.Button)
                     .clickable(
                         interactionSource = interaction,
                         indication = null
@@ -1571,8 +1631,8 @@ fun SegmentedGroup(
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    style = ChipTextStyle,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1794,19 +1854,20 @@ private fun PriceModeToggle(
             val selected = mode == option
             Box(
                 modifier = Modifier
+                    .height(ChipTokens.HeightCompact)
                     .clip(CircleShape)
                     .background(
                         if (selected) MaterialTheme.colorScheme.surface
                         else Color.Transparent
                     )
                     .clickable { onSelect(option) }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    style = ChipTextStyle,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     color = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1915,7 +1976,7 @@ fun TonalCard(
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Card(
-            modifier = modifier.animatedPress(interaction, pressedScale = 0.98f),
+            modifier = modifier.animatedPress(interaction, pressedScale = PressSpec.Card),
             shape = shape, colors = colors, elevation = elevation,
             onClick = onClick, interactionSource = interaction
         ) { content() }
@@ -1975,14 +2036,15 @@ fun StatTile(
 private fun SoftTintChip(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .height(ChipTokens.Height)
+            .clip(ChipTokens.Shape)
             .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .padding(horizontal = ChipTokens.HorizontalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.labelLarge,
+            style = ChipTextStyle,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -2023,16 +2085,17 @@ fun StockPill(quantity: Double, modifier: Modifier = Modifier, threshold: Double
     }
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .height(ChipTokens.HeightCompact)
+            .clip(ChipTokens.Shape)
             .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = ChipTokens.HorizontalPaddingCompact),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
         Text(
             "$label • ${Numbers.qty(quantity)}",
-            style = MaterialTheme.typography.labelLarge,
+            style = ChipTextStyle,
             color = color,
             fontWeight = FontWeight.Bold,
             maxLines = 1,

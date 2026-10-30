@@ -367,7 +367,7 @@ private fun OnboardingCtaButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .animatedPress(interaction, pressedScale = 0.96f)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Button)
             .warmShadow(
                 6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f
             )

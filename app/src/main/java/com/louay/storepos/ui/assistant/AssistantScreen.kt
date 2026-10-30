@@ -25,10 +25,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,7 +143,7 @@ fun AssistantScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Rounded.AutoAwesome,
+                        Icons.Filled.AutoAwesome,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -178,7 +178,7 @@ fun AssistantScreen(
                 if (state.messages.isNotEmpty()) {
                     IconButton(onClick = { viewModel.clearChat() }) {
                         Icon(
-                            Icons.Rounded.DeleteSweep,
+                            Icons.Filled.DeleteSweep,
                             contentDescription = "مسح المحادثة",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -186,7 +186,7 @@ fun AssistantScreen(
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
-                        Icons.Rounded.Settings,
+                        Icons.Filled.Settings,
                         contentDescription = "إعدادات المساعد",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -357,7 +357,17 @@ private fun ChatBody(
             items(items = SUGGESTIONS, key = { "ai_chip_$it" }) { suggestion ->
                 SuggestionChip(
                     onClick = { if (!state.sending) onSend(suggestion) },
-                    label = { Text(suggestion, maxLines = 1) },
+                    label = {
+                        Text(
+                            suggestion,
+                            style = com.louay.storepos.ui.components.ChipTextStyle,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                        .widthIn(max = 260.dp),
                     enabled = !state.sending
                 )
             }
@@ -401,7 +411,7 @@ private fun ChatBody(
                     )
             ) {
                 Icon(
-                    Icons.AutoMirrored.Rounded.Send,
+                    Icons.AutoMirrored.Filled.Send,
                     contentDescription = "إرسال",
                     tint = if (draft.isNotBlank() && !state.sending) {
                         MaterialTheme.colorScheme.onPrimary

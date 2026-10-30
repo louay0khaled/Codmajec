@@ -56,3 +56,32 @@ Originals in each ZIP under `Audio/`. Total: **77,479 B** for 10 files.
 - **Pack A · SCAN:** Interface Sounds contains no true beep; its `tick_*` files are ~0.02 s clicks. `bong_001` (0.12 s soft resonant tone) is the closest beep-like, premium-feeling option in-pack. Fallback if it tests poorly on device: reuse Pack B's trimmed `tone1` beep in Pack A too.
 - **Pack B · UNLOCK:** `phaserUp1` is a rising sweep that reads “opening”, but it leans sci-fi. More neutral fallback in the same packs: UI Audio `mouserelease1.ogg`.
 - **Pack A · PRINT:** `scroll_001` is a 1.0 s paper whoosh — evocative of paper feeding through a printer, and the longest file in either pack (still only 12.6 KB).
+
+---
+
+## Pack C — «واقعية» (1.4-dev.7): REAL recordings, Wikimedia Commons CC0 / Public Domain
+
+Added by owner order («غيّر أصوات التطبيق، ابحث عن أصوات واقعية»). Every file is a REAL
+recording (no synthesized tones), verified per-file via the Commons API
+(`imageinfo` extmetadata — `LicenseShortName` = CC0 or Public domain, checked 2026-10-30).
+Production (ffmpeg, uniform): segment trim → loudnorm (I = −14, TP = −1, LRA = 11 — the
+same recipe as packs A/B) → 30–60 ms fade-out → OGG Vorbis mono 44.1 kHz q4.
+Shipped as base64 text under `app/sounds-b64/` (UTF-8-only push pipeline — the fonts
+route), decoded at Gradle configuration time into a generated `raw/` res dir.
+
+| Event | Output | What it actually is | Source page | Author | License | Trim | Final |
+|---|---|---|---|---|---|---|---|
+| CLICK | snd_c_click.ogg | Holga 120S camera shutter click (real mechanical click) | https://commons.wikimedia.org/wiki/File:Holga_shuttersound.ogg | Doitashimashite | Public domain | 0.79–1.05 s, 30 ms fade | 0.27 s, 6,419 B |
+| ADD_TO_CART | snd_c_add_to_cart.ogg | Softcover books dropped on a floor (soft drop foley) | https://commons.wikimedia.org/wiki/File:Softcover_books_dropped.ogg | stilgar (PDSounds) | Public domain | 0.05–0.55 s, 50 ms fade | 0.50 s, 8,469 B |
+| SCAN | snd_c_scan.ogg | Single real supermarket checkout scanner beep (~2.1–2.4 kHz) from a field recording | https://commons.wikimedia.org/wiki/File:Supermarket_prize_scan_packing_bought_stuff_people.ogg | natalie (PDSounds) | Public domain | beep at 20.465–20.785 s, 50 ms fade (faint shop ambience under the beep — it is a field recording) | 0.33 s, 6,856 B |
+| PAYMENT | snd_c_payment.ogg | Coins dropped into a metallic moneybox | https://commons.wikimedia.org/wiki/File:Coins_dropped_in_metallic_moneybox.ogg | ezwa (PDSounds) | Public domain | 1.24–1.86 s, 50 ms fade | 0.62 s, 9,918 B |
+| SALE_COMPLETE | snd_c_sale_complete.ogg | Real mechanical cash register: keys/drawer + bell (cha-ching) | https://commons.wikimedia.org/wiki/File:Cash_register.ogg | unnamed ("Me") | Public domain (Commons API verified; the file's credit line references SoundBible, which released this recording into the public domain — swap this one file if zero SoundBible lineage is ever preferred) | 0.24–1.80 s, 60 ms fade | 1.56 s, 13,877 B |
+| PRINT | snd_c_print.ogg | Star LC-10 dot-matrix printer printing | https://commons.wikimedia.org/wiki/File:Star-LC-10-printer-01.ogg | Priwo | Public domain | 1.72–2.52 s, 60 ms fade | 0.80 s, 9,860 B |
+| DELETE | snd_c_delete.ogg | Food-wrapper (foil/plastic) crumpling | https://commons.wikimedia.org/wiki/File:Food_wrapper_crumpling.ogg | stilgar (PDSounds) | Public domain | 2.42–3.30 s, 60 ms fade | 0.88 s, 12,281 B |
+| ERROR | snd_c_error.ogg | Real electronic buzzer (Raspberry Pi buzz-wire tutorial), 2.8 kHz low-pass to mute harshness | https://commons.wikimedia.org/wiki/File:Buzzer.wav | David Pride | CC0 | 0.05–0.80 s, 50 ms fade | 0.75 s, 7,153 B |
+| UNLOCK | snd_c_unlock.ogg | Rusty metal door clasp/latch worked by hand (slight authentic squeak) | https://commons.wikimedia.org/wiki/File:Rusty_metal_door_clasp_02.ogg | stephan (PDSounds) | Public domain | 12.13–12.63 s, 50 ms fade | 0.50 s, 8,895 B |
+| BACKUP_DONE | snd_c_backup_done.ogg | Real bicycle bell strike + decay (Zoom H2 recording) | https://commons.wikimedia.org/wiki/File:Bell-ring.flac | qubodup | CC0 | 0.00–1.15 s, 60 ms fade | 1.15 s, 13,061 B |
+
+Rejected during sourcing: Commons "Buzzer.ogg" for ERROR — its own description admits it is a
+vocal imitation looped, not a real buzzer. Kenney "Impact Sounds" (CC0) was held as fallback
+and not needed. Originals + full production notes: `~/workspace/projects/codmajec-sounds/pack_c/`.

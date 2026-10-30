@@ -32,6 +32,33 @@ val LocalAnimationsEnabled = compositionLocalOf { true }
 val LocalSoundEffects = staticCompositionLocalOf<(SoundEvent) -> Unit> { {} }
 
 /**
+ * THE one press spec (1.4-dev.7 motion pass): every button, icon
+ * button, chip and clickable card in the app presses with THIS spring
+ * and one of THESE scales — the per-call-site improvisations
+ * (0.90/0.92/0.94/0.96/0.97/0.98 for the same kinds of element) are
+ * retired. The spring is the v3 physical settle (damping 0.8 inside
+ * the 0.75–0.85 band, stiffness 550 inside the 400–600 band, ~200ms).
+ * The master switch ([LocalAnimationsEnabled]) degrades EVERY wrapper
+ * in this file to a static no-op — no exceptions.
+ */
+object PressSpec {
+    const val DampingRatio = 0.8f
+    const val Stiffness = 550f
+
+    /** Full-size buttons (primary/secondary/sand/danger/text). */
+    const val Button = 0.96f
+
+    /** Chips and category pills. */
+    const val Chip = 0.94f
+
+    /** Icon buttons, steppers, small circular actions. */
+    const val Icon = 0.88f
+
+    /** Clickable cards (a whisper — cards are big). */
+    const val Card = 0.98f
+}
+
+/**
  * Bouncy press feedback: while [interactionSource] is pressed, the
  * content scales down to [pressedScale] and springs back — a soft,
  * physical tap feel (fast: the spring settles in ~200ms). A no-op scale
@@ -41,16 +68,16 @@ val LocalSoundEffects = staticCompositionLocalOf<(SoundEvent) -> Unit> { {} }
 @Composable
 fun Modifier.animatedPress(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.9f
+    pressedScale: Float = PressSpec.Icon
 ): Modifier {
     val animationsOn = LocalAnimationsEnabled.current
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (animationsOn && pressed) pressedScale else 1f,
-        // v3 press spring (design spec): a physical, barely-bouncy settle —
-        // dampingRatio 0.8 inside the spec's 0.75–0.85 band, stiffness 550
-        // inside its 400–600 band.
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 550f),
+        animationSpec = spring(
+            dampingRatio = PressSpec.DampingRatio,
+            stiffness = PressSpec.Stiffness
+        ),
         label = "pressScale"
     )
     return if (animationsOn) {

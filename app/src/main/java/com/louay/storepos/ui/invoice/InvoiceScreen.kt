@@ -94,7 +94,7 @@ class InvoiceViewModel(
 
     /**
      * Truthful remaining of THIS invoice under the shared ledger (v1.8.1):
-     * for a registered customer, the ledger's FIFO figure (returns + later
+     * for a registered customer, the ledger's PINNED figure (returns + later
      * payments applied); for a walk-in, total − paid − its returns. Null
      * until computed — the screen falls back to the sale-time snapshot.
      */

@@ -36,10 +36,11 @@ import com.louay.storepos.data.local.SupplierPaymentEntity
 
 /**
  * One supplier's complete ledger position under the shared model.
- * [invoiceRemaining] is the DISPLAY remaining per purchase invoice (FIFO,
- * see [buildSupplierLedger]) — each entry is already clamped at 0; any
- * excess settlement lives here at supplier level as [creditAmount],
- * never inside an invoice.
+ * [invoiceRemaining] is the DISPLAY remaining per purchase invoice
+ * (PINNED model, see [buildSupplierLedger]: purchase-time payments
+ * never migrate between invoices) — each entry is already clamped at
+ * 0; any excess settlement lives here at supplier level as
+ * [creditAmount], never inside an invoice.
  */
 data class SupplierLedger(
     /** Σ purchase invoice totals (إجمالي المشتريات). */
@@ -67,13 +68,24 @@ data class SupplierLedger(
 /**
  * Builds the ledger for ONE supplier from their own rows (any order).
  *
- * Per-invoice remaining (display-only truth), the mirror of the customer
- * FIFO: each invoice starts owed at (total − paid-at-purchase); the
- * supplier's settlements form ONE pool allocated oldest-first —
- * alloc_i = min(pool, owed_i), remaining_i = owed_i − alloc_i. Any pool
- * left over after the last invoice is the supplier-level [creditAmount];
- * it is never pushed into an invoice as a negative remaining. The
- * identity Σ remaining == outstanding holds by construction:
+ * Per-invoice remaining (display-only truth) — the PINNED model
+ * (1.4-dev.7), the deliberate mirror of [buildCustomerLedger]:
+ * purchase-time money is pinned to its own purchase invoice BY
+ * CONSTRUCTION — it lives in the invoice's own `paid` column (coerced
+ * to [0, total] at creation in PurchaseRepository.createPurchase) and
+ * no payment row is ever written for it, so it can never migrate to an
+ * older purchase the way pooled customer cash once did. Each invoice
+ * starts owed at owed_i = max(0, total_i − paid_i); the supplier's
+ * settlements (supplier_payments — supplier-level money, never
+ * invoice-linked) form ONE pool allocated FIFO by (createdAt, id) ONLY
+ * over invoices with unmet owed: alloc_i = min(pool, owed_i),
+ * remaining_i = owed_i − alloc_i. An invoice paid in full at purchase
+ * (paid == total) therefore ALWAYS displays remaining 0. Any pool left
+ * over after the last invoice is the supplier-level [creditAmount]; it
+ * is never pushed into an invoice as a negative remaining. The
+ * supplier BALANCE formula is untouched by the pinning
+ * (rawBalance = (Σ totals − Σ paid-at-purchase) − Σ settlements), and
+ * the identity Σ remaining == outstanding holds by construction:
  * Σ owed − min(settlements, Σ owed) == max(0, Σ owed − settlements).
  */
 fun buildSupplierLedger(

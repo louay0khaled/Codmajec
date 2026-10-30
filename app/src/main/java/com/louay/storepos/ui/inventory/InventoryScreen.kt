@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -607,7 +608,7 @@ fun InventoryScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 20.dp, bottom = 100.dp)
-                    .animatedPress(fabInteraction, pressedScale = 0.94f)
+                    .animatedPress(fabInteraction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip)
             )
         }
     }
@@ -842,7 +843,9 @@ private fun InvChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .height(com.louay.storepos.ui.components.ChipTokens.Height)
+            .widthIn(max = 200.dp)
+            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
             .background(
                 if (selected) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceContainer
@@ -852,17 +855,18 @@ private fun InvChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = 0.94f)
-            .padding(horizontal = 15.dp, vertical = 9.dp),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip)
+            .padding(horizontal = 15.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge,
+            style = com.louay.storepos.ui.components.ChipTextStyle,
             fontWeight = FontWeight.Bold,
             color = if (selected) MaterialTheme.colorScheme.onPrimary
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
     }
 }

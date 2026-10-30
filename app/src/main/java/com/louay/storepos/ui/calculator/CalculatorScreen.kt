@@ -293,7 +293,7 @@ private fun EqualsPill(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .animatedPress(interaction, pressedScale = 0.97f)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Card)
             .warmShadow(
                 6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f
             )
@@ -338,7 +338,7 @@ private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
             .aspectRatio(1f)
             .clip(CircleShape)
             .background(colors.first)
-            .animatedPress(interaction, pressedScale = 0.92f)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Icon)
             .clickable(interactionSource = interaction, indication = null) {
                 sounds(SoundEvent.CLICK)
                 def.action()

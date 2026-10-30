@@ -53,9 +53,10 @@ fun PaymentEntity.isReturnCredit(): Boolean = note.startsWith(RETURN_CREDIT_NOTE
 
 /**
  * One customer's complete ledger position under the shared model.
- * [invoiceRemaining] is the DISPLAY remaining per invoice (FIFO, see
- * [buildCustomerLedger]) — each entry is already clamped at 0; any excess
- * lives here at customer level as [creditAmount], never inside an invoice.
+ * [invoiceRemaining] is the DISPLAY remaining per invoice (PINNED model,
+ * see [buildCustomerLedger]: sale-time payments never migrate between
+ * invoices) — each entry is already clamped at 0; any excess lives here
+ * at customer level as [creditAmount], never inside an invoice.
  */
 data class CustomerLedger(
     /** Σ invoice totals (المشتريات). */
@@ -85,21 +86,48 @@ data class CustomerLedger(
 /**
  * Builds the ledger for ONE customer from their own rows (any order).
  *
- * Per-invoice remaining (display-only truth) — the NET model (dev.7 audit):
- *   netTotal(invoice) = invoice.total − Σ returns against this invoice
- *   pool              = cashPaid − cashRefunded   (ALL the customer's cash,
- *                        sale-time payments included — they are payment rows)
- *   allocate FIFO by invoice date: alloc_i = min(pool, netTotal_i),
- *   remaining_i = netTotal_i − alloc_i.
- * A return kept as credit shrinks its own invoice's netTotal while the cash
- * that paid for it stays in the pool, so the excess flows FIFO into LATER
- * invoices automatically — the credit is absorbed by the next invoice with
- * no separate apply-credit flow anywhere in the app. (The pre-dev.7 model
- * subtracted sale-time invoice.paid from the pool BEFORE allocating, which
- * stranded exactly that excess: the customer header said 20 owed while the
- * invoice card still said 50.) The identity Σ remaining == max(0, balance)
- * holds by construction: Σ netTotal − min(pool, Σ netTotal) ==
- * max(0, (purchases − returns) − (cashPaid − cashRefunded)).
+ * Per-invoice remaining (display-only truth) — the PINNED model
+ * (1.4-dev.7, the owner's law «كل شي لحال» — each invoice stands alone):
+ *
+ *   netTotal_i    = max(0, invoice.total − Σ returns against this invoice)
+ *   ownPayments_i = Σ CASH payments whose invoiceId == i (the sale-time
+ *                   «دفعة عند البيع» row checkout writes, plus any payment
+ *                   recorded against that invoice; the lump مرتجع credit
+ *                   rows are excluded — they are not cash)
+ *   ownExcess_i   = max(0, ownPayments_i − netTotal_i) — sale-time money
+ *                   left uncovered when a return shrank the invoice below
+ *                   what was paid for it; ONLY this excess floats.
+ *   pool          = max(0, Σ unlinked cash payments (invoiceId == null)
+ *                   − cashRefunded + Σ ownExcess)
+ *   remaining_i   = netTotal_i − ownPayments_i − alloc_i, where the pool
+ *                   is allocated FIFO by (createdAt, id) ONLY over
+ *                   invoices with unmet net (netTotal_i − ownPayments_i
+ *                   > 0): alloc_i = min(pool, netTotal_i − ownPayments_i).
+ *
+ * Sale-time money is PINNED to its own invoice and NEVER migrates: an
+ * invoice whose ownPayments ≥ netTotal ALWAYS displays remaining 0 —
+ * even when the customer still owes on older invoices. (The model this
+ * replaces pooled ALL cash and allocated it FIFO oldest-first, so 30,000
+ * paid in full at the till for a NEW invoice was displayed as settling
+ * the OLD 50,000 invoice, and the new invoice — paid in full — showed a
+ * phantom remaining of 30,000. That was the owner's 1.4-dev.7 bug.)
+ *
+ * The customer BALANCE formula is untouched by the pinning:
+ *   balance = totalPurchases − totalReturns − cashPaid + cashRefunded.
+ *
+ * Identity: Σ remaining == max(0, balance) whenever
+ * pool_uncapped = unlinked − cashRefunded + Σ ownExcess ≥ 0, because
+ * Σ unmet − Σ ownExcess == Σ netTotal − Σ ownPayments, so
+ * balance == Σ unmet − pool_uncapped and
+ * Σ remaining == Σ unmet − min(pool, Σ unmet).
+ * Documented edge: when cashRefunded EXCEEDS the floatable cash
+ * (unlinked + Σ ownExcess) — reachable only from legacy/restored data
+ * where cash was handed back against sale-pinned money of an invoice
+ * whose net did not shrink by the same amount — the pool floors at 0
+ * and Σ remaining understates max(0, balance) by exactly that
+ * shortfall. The header balance stays the signed truth, no invoice
+ * ever shows a negative or a migrated remainder, and the same floor
+ * existed in the pre-pinning model — accepted and unchanged.
  */
 fun buildCustomerLedger(
     invoices: List<InvoiceEntity>,
@@ -109,18 +137,37 @@ fun buildCustomerLedger(
     val totalPurchases = invoices.sumOf { it.total }
     val totalReturns = returns.sumOf { it.total }
     val cashRefunded = returns.sumOf { it.cashRefunded }
-    val cashPaid = payments.filterNot { it.isReturnCredit() }.sumOf { it.amount }
+    val cashPayments = payments.filterNot { it.isReturnCredit() }
+    val cashPaid = cashPayments.sumOf { it.amount }
 
-    // FIFO allocation of the customer's net cash over NET invoice totals,
-    // oldest invoice first.
     val returnsByInvoice = returns.groupBy { it.invoiceId }
         .mapValues { entry -> entry.value.sumOf { it.total } }
-    var pool = cashPaid - cashRefunded
+    // Sale-time cash is pinned per invoice (invoiceId == i); only the
+    // unlinked settlements and the per-invoice excesses float in the pool.
+    val ownPaymentsByInvoice = cashPayments.filter { it.invoiceId != null }
+        .groupBy { it.invoiceId!! }
+        .mapValues { entry -> entry.value.sumOf { it.amount } }
+    val ordered = invoices.sortedWith(compareBy({ it.createdAt }, { it.id }))
+    val netTotalByInvoice = ordered.associate { invoice ->
+        invoice.id to maxOf(0.0, invoice.total - (returnsByInvoice[invoice.id] ?: 0.0))
+    }
+    var pool = cashPayments.filter { it.invoiceId == null }.sumOf { it.amount } -
+        cashRefunded +
+        ordered.sumOf { invoice ->
+            maxOf(
+                0.0,
+                (ownPaymentsByInvoice[invoice.id] ?: 0.0) - netTotalByInvoice.getValue(invoice.id)
+            )
+        }
+    pool = maxOf(0.0, pool)
     val remaining = LinkedHashMap<Long, Double>()
-    for (invoice in invoices.sortedWith(compareBy({ it.createdAt }, { it.id }))) {
-        val netTotal = maxOf(0.0, invoice.total - (returnsByInvoice[invoice.id] ?: 0.0))
-        val allocated = minOf(maxOf(pool, 0.0), netTotal)
-        remaining[invoice.id] = netTotal - allocated
+    for (invoice in ordered) {
+        val unmet = maxOf(
+            0.0,
+            netTotalByInvoice.getValue(invoice.id) - (ownPaymentsByInvoice[invoice.id] ?: 0.0)
+        )
+        val allocated = minOf(pool, unmet)
+        remaining[invoice.id] = unmet - allocated
         pool -= allocated
     }
 

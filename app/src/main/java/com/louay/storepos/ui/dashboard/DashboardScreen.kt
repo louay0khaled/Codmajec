@@ -769,15 +769,19 @@ fun DashboardScreen(
             if (lowStockEntries.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
+                        .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
                         .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = com.louay.storepos.ui.components.ChipTokens.HorizontalPaddingCompact),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         "${Numbers.int(lowStockEntries.size)} صنف",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = com.louay.storepos.ui.components.ChipTextStyle,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onErrorContainer
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -1035,21 +1039,22 @@ private fun FigureRow(label: String, value: String, valueColor: Color? = null) {
 private fun DashPeachChip(label: String, value: String) {
     Row(
         modifier = Modifier
-            .clip(CircleShape)
+            .height(com.louay.storepos.ui.components.ChipTokens.Height)
+            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = com.louay.storepos.ui.components.ChipTokens.HorizontalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             "$label ",
-            style = MaterialTheme.typography.labelLarge,
+            style = com.louay.storepos.ui.components.ChipTextStyle,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1,
             softWrap = false
         )
         Text(
             value,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            style = com.louay.storepos.ui.components.ChipTextStyle,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1,

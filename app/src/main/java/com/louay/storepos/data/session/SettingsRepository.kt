@@ -29,13 +29,21 @@ enum class ThemeMode { LIGHT, DARK, SYSTEM }
  * Visual identity. Orthogonal to [ThemeMode]: the mode decides light/day vs
  * dark/night, the identity decides the palette.
  *
- * The product ships exactly ONE identity now — WARM_ARTISAN («دافئ حرفي»,
- * design v4). The eight v1.9 brand identities (APPLE, WHATSAPP, TELEGRAM,
- * SPOTIFY, NETFLIX, INSTAGRAM, X_TWITTER, YOUTUBE) were deleted by owner
- * order; the [appTheme] reader maps ANY stored legacy name to WARM_ARTISAN,
- * so an upgraded install can never crash on a retired string.
+ * WARM_ARTISAN («دافئ حرفي», design v4) is the product's BASE identity and
+ * stays the default forever. 1.4-dev.7 adds seven ADDITIVE rainbow accents
+ * beside it (owner-ordered, «إضافة للثيم الأساسي وليس استبدالًا له»):
+ * RAINBOW_RED / ORANGE / YELLOW / GREEN / BLUE / INDIGO / VIOLET. Each one
+ * re-hues only the accent family (primary/secondary/tertiary + containers)
+ * over the same warm-neutral surfaces — see ui.theme.Theme.kt. The eight
+ * v1.9 brand identities (APPLE, WHATSAPP, …) stay deleted; the [appTheme]
+ * reader maps ANY unknown stored name to WARM_ARTISAN, so an upgraded
+ * install can never crash on a retired string.
  */
-enum class AppTheme { WARM_ARTISAN }
+enum class AppTheme {
+    WARM_ARTISAN,
+    RAINBOW_RED, RAINBOW_ORANGE, RAINBOW_YELLOW, RAINBOW_GREEN,
+    RAINBOW_BLUE, RAINBOW_INDIGO, RAINBOW_VIOLET
+}
 
 /**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
@@ -231,16 +239,22 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
-     * Chosen visual identity. The product ships a single identity —
-     * WARM_ARTISAN — so every stored value (and the absence of one)
-     * resolves to it. The stored name is still read: installs upgraded
-     * from the v1.9 brand-identity lineup carry one of those retired
-     * names, and they land on WARM_ARTISAN safely, never a crash.
+     * Chosen visual identity: the base WARM_ARTISAN plus the seven
+     * 1.4-dev.7 rainbow accents — every stored enum name round-trips.
+     * Installs upgraded from the v1.9 brand-identity lineup carry one of
+     * those retired names; they (and null / anything unknown) land on
+     * WARM_ARTISAN safely, never a crash.
      */
     val appTheme: Flow<AppTheme> = context.settingsDataStore.data.map { prefs ->
         when (prefs[Keys.APP_THEME]) {
-            "WARM_ARTISAN" -> AppTheme.WARM_ARTISAN
-            // Retired v1.9 identities, older legacy names, null, unknown.
+            "RAINBOW_RED" -> AppTheme.RAINBOW_RED
+            "RAINBOW_ORANGE" -> AppTheme.RAINBOW_ORANGE
+            "RAINBOW_YELLOW" -> AppTheme.RAINBOW_YELLOW
+            "RAINBOW_GREEN" -> AppTheme.RAINBOW_GREEN
+            "RAINBOW_BLUE" -> AppTheme.RAINBOW_BLUE
+            "RAINBOW_INDIGO" -> AppTheme.RAINBOW_INDIGO
+            "RAINBOW_VIOLET" -> AppTheme.RAINBOW_VIOLET
+            // "WARM_ARTISAN", retired v1.9 identities, null, unknown.
             else -> AppTheme.WARM_ARTISAN
         }
     }
@@ -551,8 +565,10 @@ class SettingsRepository(private val context: Context) {
 
     /**
      * Chosen sound pack (v1.2): 0 = «احترافية هادئة» (pack A),
-     * 1 = «كاشير كلاسيكية» (pack B). Absent = 0. One pack applies to
-     * every event — this replaces the v1.10 per-event synth variants.
+     * 1 = «كاشير كلاسيكية» (pack B), 2 = «واقعية» (pack C, 1.4-dev.7 —
+     * real CC0 recordings). Absent = 0. One pack applies to every
+     * event — this replaces the v1.10 per-event synth variants.
+     * SoundManager coerces any out-of-range stored value into range.
      */
     val soundPack: Flow<Int> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.SOUND_PACK] ?: 0

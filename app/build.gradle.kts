@@ -43,6 +43,26 @@ listOf(
     }
 }
 
+// Materialize the Pack C «واقعية» sounds (1.4-dev.7): REAL CC0
+// recordings (see app/SOUNDS_SOURCES.md, Pack C table). Same route as
+// the fonts above — the push pipeline carries UTF-8 text only, so the
+// OGG binaries are committed as .b64 text under app/sounds-b64/ and
+// decoded here at configuration time into a generated res dir (added
+// to the main source set below), so R.raw.snd_c_* exist for
+// SoundManager. Packs A/B keep their committed res/raw binaries.
+val packCSoundsResDir = layout.buildDirectory.dir("generated/packCSounds/res").get().asFile
+listOf(
+    "click", "add_to_cart", "sale_complete", "payment", "delete",
+    "error", "scan", "print", "backup_done", "unlock"
+).forEach { soundName ->
+    val outFile = File(packCSoundsResDir, "raw/snd_c_$soundName.ogg")
+    if (!outFile.exists() || outFile.length() == 0L) {
+        outFile.parentFile.mkdirs()
+        val b64Text = file("sounds-b64/snd_c_$soundName.b64").readText().replace(Regex("\\s"), "")
+        outFile.writeBytes(Base64.getDecoder().decode(b64Text))
+    }
+}
+
 android {
     namespace = "com.louay.storepos"
     compileSdk = 34
@@ -59,7 +79,7 @@ android {
         // locally with the project keystore; CI artifacts stay unsigned.
         // Commercial numbering restarted at "1.1.1" (owner's explicit
         // decision — not a typo for 1.11.x); versionCode rises monotonically.
-        versionName = "1.3.0"
+        versionName = "1.4-dev.7"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -134,6 +154,8 @@ android {
             // The decoded Thmanyah fonts (see the configuration-time
             // block at the top of this file) join the bundled res.
             res.srcDir(layout.buildDirectory.dir("generated/thmanyahFonts/res"))
+            // The decoded Pack C sounds join the same way (1.4-dev.7).
+            res.srcDir(layout.buildDirectory.dir("generated/packCSounds/res"))
         }
     }
     packaging {

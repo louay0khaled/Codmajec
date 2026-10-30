@@ -89,6 +89,9 @@ fun isGlassTheme(): Boolean = LocalHazeState.current != null
 @Composable
 fun GlassBackdrop(state: HazeState, modifier: Modifier = Modifier) {
     val dark = LocalDarkTheme.current
+    // 1.4-dev.7: the 24s drift is motion — the owner's master switch
+    // freezes the backdrop to its single static gradient, no exceptions.
+    val animationsOn = com.louay.storepos.ui.components.LocalAnimationsEnabled.current
     val identity = BrandIdentities.getValue(LocalAppTheme.current)
     val base = if (dark) identity.dark else identity.light
     val transition = rememberInfiniteTransition(label = "glassBackdrop")
@@ -112,11 +115,13 @@ fun GlassBackdrop(state: HazeState, modifier: Modifier = Modifier) {
                 .fillMaxSize()
                 .background(Brush.linearGradient(colors))
         )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .alpha(drift)
-                .background(Brush.linearGradient(colors.reversed()))
-        )
+        if (animationsOn) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .alpha(drift)
+                    .background(Brush.linearGradient(colors.reversed()))
+            )
+        }
     }
 }
