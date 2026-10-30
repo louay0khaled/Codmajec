@@ -17,6 +17,29 @@ if (!storeposDebugKeystore.exists()) {
     storeposDebugKeystore.writeBytes(Base64.getDecoder().decode(b64Text))
 }
 
+// Materialize the Thmanyah Serif Display fonts (1.4-dev.4 — the owner's
+// Thmanyah-only type rule enters the app). Same base64 route as the
+// debug keystore above: the push pipeline carries UTF-8 text only, so
+// the four OTF binaries are committed as .b64 text under app/fonts-b64/
+// and decoded here at configuration time into a generated res dir
+// (added to the main source set below), so R.font.thmanyah_serif_*
+// exist for Compose and for the raster/PDF renderers. Decoded sizes:
+// light 240436, regular 246668, medium 249124, black 247992 bytes.
+val thmanyahFontsResDir = layout.buildDirectory.dir("generated/thmanyahFonts/res").get().asFile
+listOf(
+    "thmanyah_serif_light",
+    "thmanyah_serif_regular",
+    "thmanyah_serif_medium",
+    "thmanyah_serif_black"
+).forEach { fontName ->
+    val outFile = File(thmanyahFontsResDir, "font/$fontName.otf")
+    if (!outFile.exists() || outFile.length() == 0L) {
+        outFile.parentFile.mkdirs()
+        val b64Text = file("fonts-b64/$fontName.b64").readText().replace(Regex("\\s"), "")
+        outFile.writeBytes(Base64.getDecoder().decode(b64Text))
+    }
+}
+
 android {
     namespace = "com.louay.storepos"
     compileSdk = 34
@@ -82,6 +105,13 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    sourceSets {
+        getByName("main") {
+            // The decoded Thmanyah fonts (see the configuration-time
+            // block at the top of this file) join the bundled res.
+            res.srcDir(layout.buildDirectory.dir("generated/thmanyahFonts/res"))
+        }
     }
     packaging {
         resources {

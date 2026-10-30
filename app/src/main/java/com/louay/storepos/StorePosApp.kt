@@ -111,7 +111,7 @@ class AppContainer(application: Application) {
     val aiWriteTools: com.louay.storepos.data.ai.AiWriteTools =
         com.louay.storepos.data.ai.AiWriteTools(
             application, database, salesRepository, settingsRepository, sessionRepository,
-            pdfGenerator, imageStore
+            pdfGenerator, imageStore, storeRepository, purchaseRepository
         )
 
     init {

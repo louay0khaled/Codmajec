@@ -32,7 +32,11 @@ object ThermalInvoiceRenderer {
         logo: Bitmap? = null,
         paidOverride: Double? = null,
         returnsTotal: Double = 0.0,
-        displayUnit: DisplayUnit = DisplayUnit.OLD
+        displayUnit: DisplayUnit = DisplayUnit.OLD,
+        // Thmanyah faces from the caller (util.AppFonts via
+        // ThermalPrinter); null keeps the platform defaults.
+        regularTypeface: Typeface? = null,
+        blackTypeface: Typeface? = null
     ): Bitmap {
         val invoice = data.invoice
         // v1.8.1 outputs audit: «المتبقي» prints the truthful shared-ledger
@@ -56,7 +60,8 @@ object ThermalInvoiceRenderer {
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (white) Color.WHITE else Color.BLACK
                 textSize = size * s
-                if (bold) typeface = Typeface.DEFAULT_BOLD
+                typeface = if (bold) blackTypeface ?: Typeface.DEFAULT_BOLD
+                else regularTypeface ?: Typeface.DEFAULT
             }
         val storePaint = textPaint(30f, bold = true, white = true)
         val bandSubPaint = textPaint(19f, white = true)
@@ -228,7 +233,12 @@ object ThermalInvoiceRenderer {
     }
 
     /** Small self-test receipt (Settings → «طباعة تجريبية»). */
-    fun renderTest(storeName: String, widthDots: Int): Bitmap {
+    fun renderTest(
+        storeName: String,
+        widthDots: Int,
+        regularTypeface: Typeface? = null,
+        blackTypeface: Typeface? = null
+    ): Bitmap {
         val s = widthDots / 384f
         val pad = (12 * s).toInt()
         val contentW = widthDots - 2 * pad
@@ -240,7 +250,8 @@ object ThermalInvoiceRenderer {
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (white) Color.WHITE else Color.BLACK
                 textSize = size * s
-                if (bold) typeface = Typeface.DEFAULT_BOLD
+                typeface = if (bold) blackTypeface ?: Typeface.DEFAULT_BOLD
+                else regularTypeface ?: Typeface.DEFAULT
             }
         var y = 0f
         fun centered(text: String, p: TextPaint) {

@@ -179,7 +179,7 @@ val BrandIdentities: Map<AppTheme, BrandIdentity> = mapOf(
     )
 )
 
-// Typography lives in Type.kt (Baloo display + Tajawal text, the v4 scale)
+// Typography lives in Type.kt (Thmanyah Serif Display only, the v4 scale)
 // and the shape scale in Shape.kt.
 
 // ---------------------------------------------------------------- Locals

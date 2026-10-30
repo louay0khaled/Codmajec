@@ -9,98 +9,107 @@ import androidx.compose.ui.unit.sp
 import com.louay.storepos.R
 
 /**
- * Design v4 type system — «دافئ حرفي» (Warm Artisan, spec 2026-10-24).
+ * Type system — Thmanyah Serif Display ONLY (1.4-dev.4).
  *
- * TWO bundled families split the voice of the app:
- * - [BalooFamily] (Baloo Bhaijaan 2, OFL — SemiBold/Bold/ExtraBold) is the
- *   DISPLAY voice: rounded, friendly, warm. It carries the display roles,
- *   the headlines, titleLarge, ALL money figures, section headers and the
- *   button labels (labelLarge). Its digits are Latin — the
- *   English-numerals rule survives untouched.
- * - [TajawalFamily] (the v3 typeface, four weights) is the TEXT voice:
- *   body copy, the medium/small titles, fields, lists and the small
- *   labels — the quiet working text under Baloo's headlines.
+ * The owner's standing rule («لا أريد أي استخدام لخطوط أخرى، أريد فقط
+ * خطوط ثمانية») enters the app in this round: the previous two bundled
+ * families — Baloo Bhaijaan 2 (the display voice) and Tajawal (the text
+ * voice) — are retired, and EVERY role below speaks Thmanyah Serif
+ * Display. The font binaries are the owner's own OTFs, materialized at
+ * build time from app/fonts-b64 (see app/build.gradle.kts), so
+ * R.font.thmanyah_serif_* resolve like any bundled font.
  *
- * The scale is the v3 Expressive ramp (40/32 display, 24/20 headline,
- * 17/15 title, 15/13 body, 13/12 label) with display-role weights shifted
- * one notch up — heroes are ExtraBold now.
+ * Weight mapping against the four real files (Light/Regular/Medium/
+ * Black): Bold, Black and ExtraBold all resolve to the real Black
+ * file — emphasis NEVER comes from synthetic (faux) bold; SemiBold
+ * rides the Medium file. The v4 scale itself (40/32 display, 24/20
+ * headline, 17/15 title, 15/13 body, 13/12 label) is unchanged, and
+ * the family's Latin digits keep the English-numerals rule intact.
+ *
+ * [BalooFamily] and [TajawalFamily] remain as names ONLY, aliased to
+ * [ThmanyahFamily]: dozens of call sites pin `.copy(fontFamily =
+ * BalooFamily)` for emphasis, and aliasing unifies every one of them
+ * onto Thmanyah without touching those files.
  */
-val BalooFamily = FontFamily(
-    Font(R.font.baloo_semibold, FontWeight.SemiBold),
-    Font(R.font.baloo_bold, FontWeight.Bold),
-    Font(R.font.baloo_extrabold, FontWeight.ExtraBold)
+val ThmanyahFamily = FontFamily(
+    Font(R.font.thmanyah_serif_light, FontWeight.Light),
+    Font(R.font.thmanyah_serif_regular, FontWeight.Normal),
+    Font(R.font.thmanyah_serif_medium, FontWeight.Medium),
+    Font(R.font.thmanyah_serif_medium, FontWeight.SemiBold),
+    Font(R.font.thmanyah_serif_black, FontWeight.Bold),
+    Font(R.font.thmanyah_serif_black, FontWeight.ExtraBold),
+    Font(R.font.thmanyah_serif_black, FontWeight.Black)
 )
 
-val TajawalFamily = FontFamily(
-    Font(R.font.tajawal_regular, FontWeight.Normal),
-    Font(R.font.tajawal_medium, FontWeight.Medium),
-    Font(R.font.tajawal_bold, FontWeight.Bold),
-    Font(R.font.tajawal_extrabold, FontWeight.ExtraBold)
-)
+/** Retired display voice (Baloo Bhaijaan 2) — now an alias of [ThmanyahFamily]. */
+val BalooFamily: FontFamily = ThmanyahFamily
+
+/** Retired text voice (Tajawal) — now an alias of [ThmanyahFamily]. */
+val TajawalFamily: FontFamily = ThmanyahFamily
 
 val StorePosTypography = Typography(
-    // Money display roles: hero figures and totals — Baloo, one notch up.
+    // Money display roles: hero figures and totals — one notch up.
     displayLarge = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.ExtraBold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.ExtraBold,
         fontSize = 40.sp, lineHeight = 48.sp
     ),
     displayMedium = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.ExtraBold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.ExtraBold,
         fontSize = 32.sp, lineHeight = 40.sp
     ),
     displaySmall = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 28.sp, lineHeight = 36.sp
     ),
     // Screen large titles (in-content, never cramped in a top bar).
     headlineLarge = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 24.sp, lineHeight = 32.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 24.sp, lineHeight = 32.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 20.sp, lineHeight = 28.sp
     ),
     titleLarge = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 17.sp, lineHeight = 24.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Medium,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Medium,
         fontSize = 17.sp, lineHeight = 24.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 15.sp, lineHeight = 21.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Normal,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Normal,
         fontSize = 15.sp, lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Normal,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Normal,
         fontSize = 15.sp, lineHeight = 22.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Normal,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Normal,
         fontSize = 13.sp, lineHeight = 19.sp
     ),
-    // The button-label role — Baloo Bold 17sp (spec §5: the amber pill's voice).
+    // The button-label role — the amber pill's voice.
     labelLarge = TextStyle(
-        fontFamily = BalooFamily, fontWeight = FontWeight.Bold,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 17.sp, lineHeight = 22.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Medium,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Medium,
         fontSize = 13.sp, lineHeight = 18.sp
     ),
     // Caption role.
     labelSmall = TextStyle(
-        fontFamily = TajawalFamily, fontWeight = FontWeight.Medium,
+        fontFamily = ThmanyahFamily, fontWeight = FontWeight.Medium,
         fontSize = 12.sp, lineHeight = 16.sp
     )
 )

@@ -637,10 +637,12 @@ fun PosScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // v4 header (the F reference): the caramel band with the
-            // floating paper shop card over it — shop name in Baloo, the
-            // date as its caption, and (with a live quote) the rate as a
-            // peach chip. The POS VM exposes no today's-sales figure, so
-            // the card carries name + rate chip instead of inventing data.
+            // floating paper shop card over it — shop name as the title,
+            // the date as its caption, and (with a live quote) the rate
+            // as small plain text at the card's top-left (dev.4 — the
+            // peach chip was retired by owner order). The POS VM exposes
+            // no today's-sales figure, so the card carries name + rate
+            // instead of inventing data.
             Box(Modifier.fillMaxWidth()) {
                 ArtisanHeaderBand(Modifier.fillMaxWidth())
                 WarmCard(
@@ -666,21 +668,18 @@ fun PosScreen(
                             )
                         }
                         if (rateQuote != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "شراء ${Currency.displayMoney(rateQuote.buyOld, displayUnit)} • مبيع ${Currency.displayMoney(rateQuote.sellOld, displayUnit)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1
-                                )
-                            }
+                            // dev.4 (owner: the rate pill was «كبير ومزعج»):
+                            // no chip, no background — one small plain
+                            // line at the header's top corner. In this
+                            // RTL Row the weighted name column pushes it
+                            // to the visual LEFT edge, top-aligned.
+                            Text(
+                                "شراء ${Currency.displayNumber(rateQuote.buyOld, displayUnit)} • مبيع ${Currency.displayNumber(rateQuote.sellOld, displayUnit)} ${Currency.displayUnitLabel(displayUnit)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.align(Alignment.Top)
+                            )
                         }
                     }
                 }

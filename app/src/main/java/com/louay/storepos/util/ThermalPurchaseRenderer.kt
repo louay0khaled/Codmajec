@@ -30,7 +30,11 @@ object ThermalPurchaseRenderer {
         widthDots: Int,
         logo: Bitmap? = null,
         remainingOverride: Double? = null,
-        displayUnit: DisplayUnit = DisplayUnit.OLD
+        displayUnit: DisplayUnit = DisplayUnit.OLD,
+        // Thmanyah faces from the caller (util.AppFonts via
+        // ThermalPrinter); null keeps the platform defaults.
+        regularTypeface: Typeface? = null,
+        blackTypeface: Typeface? = null
     ): Bitmap {
         val purchase = data.purchase
         // DB v11: «المتبقي» prints the truthful shared-ledger figure the
@@ -55,7 +59,8 @@ object ThermalPurchaseRenderer {
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (white) Color.WHITE else Color.BLACK
                 textSize = size * s
-                if (bold) typeface = Typeface.DEFAULT_BOLD
+                typeface = if (bold) blackTypeface ?: Typeface.DEFAULT_BOLD
+                else regularTypeface ?: Typeface.DEFAULT
             }
         val storePaint = textPaint(30f, bold = true, white = true)
         val bandSubPaint = textPaint(19f, white = true)
