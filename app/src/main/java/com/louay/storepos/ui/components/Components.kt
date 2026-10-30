@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,6 +91,7 @@ import androidx.compose.ui.unit.sp
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.ui.theme.AccentAmber
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.BrandIdentities
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalDarkTheme
@@ -1423,13 +1425,44 @@ fun SearchPill(
     placeholder: String = "بحث",
     onScan: (() -> Unit)? = null
 ) {
+    // dev.5 — Thmanyah hint garble fix. This was the ONLY text input in
+    // the app that passed NO textStyle to the field and NO style to its
+    // placeholder while pinning an EXACT height(52.dp): the hint then
+    // rendered in the ambient default style (platform font padding in,
+    // line height derived from Thmanyah's tall intrinsic metrics —
+    // ascent 1000 / descent −250 on a 1000 upm em, measured from the
+    // bundled OTF) inside a height-clipped decoration box, and the
+    // Arabic line rendered doubled/overlapping mid-string on device.
+    // Every clean Thmanyah surface instead goes through a
+    // StorePosTypography role with an explicit lineHeight. So: pin ONE
+    // explicit style to BOTH the input text and the placeholder (the
+    // placeholder is drawn in the same box), trim the font's excess
+    // padding via LineHeightStyle, and use a MINIMUM height so the
+    // line is never clipped by the pill. Pill shape/icons unchanged.
+    val searchTextStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontFamily = ThmanyahFamily,
+        letterSpacing = 0.sp,
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+        )
+    )
     TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
-        placeholder = { Text(placeholder) },
+            .heightIn(min = 52.dp),
+        textStyle = searchTextStyle,
+        placeholder = {
+            Text(
+                placeholder,
+                style = searchTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        },
         leadingIcon = {
             Icon(
                 Icons.Filled.Search,

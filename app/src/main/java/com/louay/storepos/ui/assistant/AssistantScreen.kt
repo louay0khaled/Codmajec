@@ -281,7 +281,7 @@ private fun ChatBody(
                 item(key = "ai_welcome") {
                     WarmCard(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            "أهلًا فيك 👋",
+                            "أهلًا فيك يا معلّم 👋",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )

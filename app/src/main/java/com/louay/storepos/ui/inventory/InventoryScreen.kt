@@ -164,13 +164,29 @@ class InventoryViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
-     * Header stats strip inputs (dev.5): Σ over ALL products, unfiltered —
+     * Header stats strip inputs: Σ over ALL products, unfiltered —
      * summed over the shared valuation's pools (dev.7), so variant pools
      * price at the VARIANT's prices and the header matches the Dashboard
      * and the Excel summary exactly.
+     *
+     * dev.5 fix — these MUST be collected StateFlows, not plain
+     * functions reading stockPools.value: [stockPools] is a
+     * stateIn(WhileSubscribed) flow, so with NO collector anywhere it
+     * never started and its value stayed the initial emptyList forever
+     * — the old function form therefore summed an empty list on every
+     * composition and the header showed 0.00 while the Dashboard (whose
+     * pools StateFlows ARE collected) showed the real figures. These
+     * combines subscribe to [stockPools] as soon as the screen collects
+     * them, exactly like DashboardViewModel.poolsWithRate.
      */
-    fun inventoryCostValue(): Double = stockPools.value.sumOf { it.costValue(buyRate.value) }
-    fun inventorySaleValue(): Double = stockPools.value.sumOf { it.saleValue(sellRate.value) }
+    val inventoryCostValue: StateFlow<Double> =
+        combine(stockPools, buyRate) { pools, rate -> pools.sumOf { it.costValue(rate) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    /** Header sale value: the same pools at the SELL rate — see [inventoryCostValue]. */
+    val inventorySaleValue: StateFlow<Double> =
+        combine(stockPools, sellRate) { pools, rate -> pools.sumOf { it.saleValue(rate) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     /**
      * M4: THE shared low-stock model (same single source as the Dashboard):
@@ -194,7 +210,11 @@ class InventoryViewModel(
             computeLowStockEntries(products, variants, t)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun lowStockCount(): Int = lowStockEntries.value.size
+    // dev.5: no lowStockCount() reader — the screen COLLECTS
+    // lowStockEntries directly. A plain function reading .value here
+    // had the same dead-flow bug as the valuation header (an
+    // uncollected WhileSubscribed stateIn never starts, so .value
+    // would have stayed the initial emptyList).
 
     val categories = storeRepository.observeCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -271,6 +291,11 @@ fun InventoryScreen(
     })
     val products by viewModel.products.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
+    // dev.5: collecting these two is what actually starts the shared
+    // stock-pools flow behind them (see InventoryViewModel).
+    val invCostValue by viewModel.inventoryCostValue.collectAsStateWithLifecycle()
+    val invSaleValue by viewModel.inventorySaleValue.collectAsStateWithLifecycle()
+    val invLowStockEntries by viewModel.lowStockEntries.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
     val query by viewModel.query.collectAsStateWithLifecycle()
     val unitFilter by viewModel.unitFilter.collectAsStateWithLifecycle()
@@ -332,19 +357,19 @@ fun InventoryScreen(
                 )
                 InvStatTile(
                     label = "قيمة التكلفة",
-                    value = Currency.displayMoney(viewModel.inventoryCostValue(), displayUnit),
+                    value = Currency.displayMoney(invCostValue, displayUnit),
                     modifier = Modifier.weight(1f)
                 )
                 InvStatTile(
                     label = "قيمة البيع",
-                    value = Currency.displayMoney(viewModel.inventorySaleValue(), displayUnit),
+                    value = Currency.displayMoney(invSaleValue, displayUnit),
                     valueColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 InvStatTile(
                     label = "منخفض",
-                    value = Numbers.int(viewModel.lowStockCount()),
-                    valueColor = if (viewModel.lowStockCount() > 0) MaterialTheme.colorScheme.error
+                    value = Numbers.int(invLowStockEntries.size),
+                    valueColor = if (invLowStockEntries.isNotEmpty()) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )

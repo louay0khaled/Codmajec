@@ -342,7 +342,7 @@ class AiWriteTools(
                     "paymentType: FULL نقدًا كاملًا، CREDIT على الدين بالكامل، PARTIAL جزئي (حينها paidAmount + paidCurrency إلزاميان).",
                 params(
                     JSONObject()
-                        .put("customerId", int("معرّف الزبون من search_customers (اختياري — احذفه للزبون العابر)"))
+                        .put("customerId", int("معرّف الزبون من search_customers أو list_customers (اختياري — احذفه للزبون العابر)"))
                         .put("items", JSONObject()
                             .put("type", "ARRAY")
                             .put("items", saleItem)
@@ -362,7 +362,7 @@ class AiWriteTools(
                     "مع عملته (amount + currency) — التحويل يتم في التطبيق.",
                 params(
                     JSONObject()
-                        .put("customerId", int("معرّف الزبون من search_customers"))
+                        .put("customerId", int("معرّف الزبون من search_customers أو list_customers"))
                         .put("amount", num("مبلغ الدفعة كما نطقه صاحب المحل تمامًا"))
                         .put("currency", currencyProp("الدفعة")),
                     listOf("customerId", "amount", "currency")
@@ -463,7 +463,7 @@ class AiWriteTools(
                     "الحساب، PARTIAL جزئي (paidAmount + paidCurrency إلزاميان حينها).",
                 params(
                     JSONObject()
-                        .put("supplierId", int("معرّف المورّد من search_suppliers"))
+                        .put("supplierId", int("معرّف المورّد من search_suppliers أو list_suppliers"))
                         .put("items", JSONObject()
                             .put("type", "ARRAY")
                             .put("items", JSONObject()
@@ -492,7 +492,7 @@ class AiWriteTools(
                     "«الزبائن والموردون». المبلغ كما نطقه صاحب المحل مع عملته (amount + currency) — التحويل في التطبيق.",
                 params(
                     JSONObject()
-                        .put("supplierId", int("معرّف المورّد من search_suppliers"))
+                        .put("supplierId", int("معرّف المورّد من search_suppliers أو list_suppliers"))
                         .put("amount", num("مبلغ الدفعة كما نطقه صاحب المحل تمامًا"))
                         .put("currency", currencyProp("الدفعة")),
                     listOf("supplierId", "amount", "currency")
