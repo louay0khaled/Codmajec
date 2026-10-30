@@ -40,6 +40,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.google.zxing.DecodeHintType
 import com.google.zxing.LuminanceSource
+import com.google.zxing.MultiFormatReader
 import com.google.zxing.Result
 import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeCallback
@@ -83,7 +84,11 @@ private const val SAME_CODE_WINDOW_MS = 2500L
  */
 private class RotationTolerantDecoder(
     hints: Map<DecodeHintType, *>
-) : Decoder(hints) {
+) : Decoder(MultiFormatReader().apply { setHints(hints) }) {
+    // journeyapps' Decoder wraps a Reader — the hints live ON the
+    // reader (setHints), exactly as the library's own
+    // DefaultDecoderFactory constructs it. (dev.6 first CI run failed
+    // here: Decoder(hints) does not exist in the embedded library.)
 
     /** CCW quarter-turns (1..3) the next fallback attempt will use. */
     private var attemptCursor = 1

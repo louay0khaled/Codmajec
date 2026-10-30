@@ -103,6 +103,14 @@ android {
             // keep one signature and install over each other.
             isMinifyEnabled = true
             isShrinkResources = true
+            // Run #73's log warned that a DEBUGGABLE build gets no name
+            // minification, no optimization and no obfuscation — R8 in
+            // name only, hollow against the owner's data-saving order.
+            // These artifacts are installed, never debugger-attached,
+            // so the debug type ships non-debuggable and R8 runs in
+            // full. Name, output path and the fixed signing below are
+            // unchanged, so builds still install over each other.
+            isDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
