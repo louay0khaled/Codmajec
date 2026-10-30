@@ -79,7 +79,7 @@ android {
         // locally with the project keystore; CI artifacts stay unsigned.
         // Commercial numbering restarted at "1.1.1" (owner's explicit
         // decision — not a typo for 1.11.x); versionCode rises monotonically.
-        versionName = "1.4-dev.7"
+        versionName = "1.4-dev.7.1"
         vectorDrawables {
             useSupportLibrary = true
         }

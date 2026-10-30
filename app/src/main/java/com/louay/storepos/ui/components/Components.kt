@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.louay.storepos.data.local.CustomerEntity
+import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.theme.AccentAmber
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.ThmanyahFamily
@@ -365,19 +366,26 @@ fun primaryGradient(): Brush {
 }
 
 /**
- * The caramel header band (v4, spec §7): a warm gradient cap — amber
- * melting into light caramel by day, chocolate tiers by night — with
- * 28dp bottom corners. Screens place a floating paper card overlapping
- * it (POS + Dashboard headers).
+ * The header band (v4, spec §7): a gradient cap with 28dp bottom
+ * corners — for the base identity, amber melting into light caramel by
+ * day and chocolate tiers by night (spec-literal). Screens place a
+ * floating paper card overlapping it (POS + Dashboard headers).
+ * dev.7.1: under a RAINBOW theme the light band melts inside the
+ * theme's own hue family instead (secondary → primaryContainer) — the
+ * hardcoded caramel endpoint never leaks into a themed world; the
+ * dark branch was already scheme-routed for every theme.
  */
 @Composable
 fun ArtisanHeaderBand(modifier: Modifier = Modifier) {
     val dark = LocalDarkTheme.current
     val colors = MaterialTheme.colorScheme
+    val artisan = LocalAppTheme.current == AppTheme.WARM_ARTISAN
     val brush = if (dark) {
         Brush.verticalGradient(listOf(colors.surfaceContainerHigh, colors.background))
-    } else {
+    } else if (artisan) {
         Brush.verticalGradient(listOf(colors.secondary, Color(0xFFE8B06F)))
+    } else {
+        Brush.verticalGradient(listOf(colors.secondary, colors.primaryContainer))
     }
     Box(
         modifier = modifier
