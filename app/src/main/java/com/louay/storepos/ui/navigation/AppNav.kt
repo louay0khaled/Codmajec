@@ -83,6 +83,7 @@ import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.warmShadow
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
@@ -373,7 +374,10 @@ private fun MainShell(container: AppContainer) {
                                 session?.storeName?.ifBlank { "متجري" } ?: "متجري",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.inverseOnSurface,
-                                fontWeight = FontWeight.ExtraBold,
+                                // dev.6: the shop name is the ONE text
+                                // in the app set in Thmanyah Black.
+                                fontFamily = ThmanyahShopNameFamily,
+                                fontWeight = FontWeight.Normal,
                                 maxLines = 1
                             )
                             if (!session?.ownerPhone.isNullOrBlank()) {

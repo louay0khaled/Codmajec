@@ -135,6 +135,7 @@ import com.louay.storepos.ui.theme.AccentAmber
 import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
@@ -658,7 +659,10 @@ fun PosScreen(
                             Text(
                                 session?.storeName?.ifBlank { "متجري" } ?: "متجري",
                                 style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.ExtraBold,
+                                // dev.6: the shop name is the ONE text
+                                // in the app set in Thmanyah Black.
+                                fontFamily = ThmanyahShopNameFamily,
+                                fontWeight = FontWeight.Normal,
                                 maxLines = 1
                             )
                             Text(

@@ -90,6 +90,7 @@ import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
@@ -929,7 +930,10 @@ private fun ShopHeaderBand(storeName: String, phone: String, logoPath: String) {
             Text(
                 storeName,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
+                // dev.6: the shop name is the ONE text in the app set
+                // in Thmanyah Black.
+                fontFamily = ThmanyahShopNameFamily,
+                fontWeight = FontWeight.Normal,
                 maxLines = 1
             )
             val caption = listOf(phone, todayLabel).filter { it.isNotBlank() }.joinToString(" • ")

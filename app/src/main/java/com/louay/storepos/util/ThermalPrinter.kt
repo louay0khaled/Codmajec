@@ -50,7 +50,8 @@ object ThermalPrinter {
                     logo = logo, paidOverride = paidOverride, returnsTotal = returnsTotal,
                     displayUnit = displayUnit,
                     regularTypeface = AppFonts.regular(context),
-                    blackTypeface = AppFonts.black(context)
+                    emphasisTypeface = AppFonts.medium(context),
+                    shopNameTypeface = AppFonts.black(context)
                 )
                 out.write(rasterBytes(bitmap))
                 bitmap.recycle()
@@ -82,7 +83,8 @@ object ThermalPrinter {
                     logo = logo, remainingOverride = remainingOverride,
                     displayUnit = displayUnit,
                     regularTypeface = AppFonts.regular(context),
-                    blackTypeface = AppFonts.black(context)
+                    emphasisTypeface = AppFonts.medium(context),
+                    shopNameTypeface = AppFonts.black(context)
                 )
                 out.write(rasterBytes(bitmap))
                 bitmap.recycle()
@@ -103,7 +105,8 @@ object ThermalPrinter {
                 val bitmap = ThermalInvoiceRenderer.renderTest(
                     storeName, settings.widthDots,
                     regularTypeface = AppFonts.regular(context),
-                    blackTypeface = AppFonts.black(context)
+                    emphasisTypeface = AppFonts.medium(context),
+                    shopNameTypeface = AppFonts.black(context)
                 )
                 out.write(rasterBytes(bitmap))
                 bitmap.recycle()

@@ -154,10 +154,13 @@ object PurchaseRenderer {
         remainingOverride: Double? = null,
         displayUnit: DisplayUnit = DisplayUnit.OLD,
         // Thmanyah faces from the caller (util.AppFonts); null keeps
-        // the platform defaults. Bold paints take the Black face at
-        // creation; body paints are switched right below.
+        // the platform defaults. Bold paints take the Medium face
+        // (emphasisTypeface) at creation; the shop-name title paint
+        // alone takes the Black face (shopNameTypeface, dev.6
+        // reservation); body paints are switched right below.
         regularTypeface: Typeface? = null,
-        blackTypeface: Typeface? = null
+        emphasisTypeface: Typeface? = null,
+        shopNameTypeface: Typeface? = null
     ) {
         val slices = layout(data.items.size, pageHeight, margin, totalsHeight(data))
         val slice = slices.getOrElse(pageIndex) { slices.last() }
@@ -185,25 +188,25 @@ object PurchaseRenderer {
             )
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 27f; typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 27f; typeface = shopNameTypeface ?: Typeface.DEFAULT_BOLD
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 12.5f }
         val serialLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE_DIM; textSize = 10f }
         val serialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 17f; typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 17f; typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD
         }
         val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11f }
         val metaLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = INK; textSize = 12.5f; typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+            color = INK; textSize = 12.5f; typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD
         }
         val metaValue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
-        val metaValueBold = Paint(metaValue).apply { typeface = blackTypeface ?: Typeface.DEFAULT_BOLD }
+        val metaValueBold = Paint(metaValue).apply { typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD }
         val metaFillPaint = Paint().apply { color = META_FILL }
         val headerCell = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 12f; typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 12f; typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD
         }
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12f }
-        val cellBold = Paint(cellPaint).apply { typeface = blackTypeface ?: Typeface.DEFAULT_BOLD }
+        val cellBold = Paint(cellPaint).apply { typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD }
         val tealFill = Paint().apply { color = TEAL }
         val zebraPaint = Paint().apply { color = ZEBRA }
         val gridPaint = Paint().apply {
@@ -213,10 +216,10 @@ object PurchaseRenderer {
         val totalLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
         val totalValue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12.5f }
         val stripLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 13.5f; typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 13.5f; typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD
         }
         val stripValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 15f; typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 15f; typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD
         }
         val wordsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WORDS_INK; textSize = 11.5f }
         val sigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12f }
@@ -229,9 +232,10 @@ object PurchaseRenderer {
         }
         val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = MUTED; textSize = 9.5f }
 
-        // Thmanyah (dev.4): the body text paints take the Regular face
-        // (the emphasis paints already took the Black face at creation,
-        // and paints derived later copy from these). Same sizes/layout.
+        // Thmanyah (dev.4, calibrated dev.6): the body text paints
+        // take the Regular face (the emphasis paints took the Medium
+        // face at creation, the shop-name paint the Black face, and
+        // paints derived later copy from these). Same sizes/layout.
         regularTypeface?.let { tf ->
             subPaint.typeface = tf
             serialLabelPaint.typeface = tf
@@ -391,7 +395,7 @@ object PurchaseRenderer {
             totalRow("المدفوع", Currency.displayNumber(displayPaid, displayUnit), boxTop + 50f, totalValue)
             val remainingPaint = Paint(totalValue).apply {
                 color = if (displayRemaining > 0) DEBT_RED else INK
-                typeface = blackTypeface ?: Typeface.DEFAULT_BOLD
+                typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD
             }
             totalRow("المتبقي للمورّد", Currency.displayNumber(displayRemaining, displayUnit), boxTop + 74f, remainingPaint)
             if (purchase.isUsd) {
@@ -510,7 +514,8 @@ class PurchasePdfGenerator(private val context: Context) {
                 remainingOverride = remainingOverride,
                 displayUnit = displayUnit,
                 regularTypeface = AppFonts.regular(context),
-                blackTypeface = AppFonts.black(context)
+                emphasisTypeface = AppFonts.medium(context),
+                shopNameTypeface = AppFonts.black(context)
             )
             doc.finishPage(page)
         }
@@ -535,7 +540,7 @@ class PurchasePdfGenerator(private val context: Context) {
             jobName,
             PurchasePrintAdapter(
                 data, storeName, storePhone, jobName, logo, remainingOverride, displayUnit,
-                AppFonts.regular(context), AppFonts.black(context)
+                AppFonts.regular(context), AppFonts.medium(context), AppFonts.black(context)
             ),
             null
         )
@@ -608,7 +613,8 @@ class PurchasePrintAdapter(
     private val remainingOverride: Double? = null,
     private val displayUnit: DisplayUnit = DisplayUnit.OLD,
     private val regularTypeface: Typeface? = null,
-    private val blackTypeface: Typeface? = null
+    private val emphasisTypeface: Typeface? = null,
+    private val shopNameTypeface: Typeface? = null
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -689,7 +695,8 @@ class PurchasePrintAdapter(
                     remainingOverride = remainingOverride,
                     displayUnit = displayUnit,
                     regularTypeface = regularTypeface,
-                    blackTypeface = blackTypeface
+                    emphasisTypeface = emphasisTypeface,
+                    shopNameTypeface = shopNameTypeface
                 )
                 canvas.restore()
                 doc.finishPage(page)

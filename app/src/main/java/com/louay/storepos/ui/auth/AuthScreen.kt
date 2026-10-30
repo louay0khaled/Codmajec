@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.components.BrandMark
+import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
@@ -248,6 +249,10 @@ fun AuthScreen(container: AppContainer) {
                         Text(
                             current.storeName,
                             style = MaterialTheme.typography.headlineMedium,
+                            // dev.6: the shop name is the ONE text in
+                            // the app set in Thmanyah Black.
+                            fontFamily = ThmanyahShopNameFamily,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
                             color = MaterialTheme.colorScheme.primary
                         )
                         if (current.pin.isNotEmpty()) {

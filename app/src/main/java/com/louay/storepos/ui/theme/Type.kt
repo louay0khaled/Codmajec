@@ -9,20 +9,27 @@ import androidx.compose.ui.unit.sp
 import com.louay.storepos.R
 
 /**
- * Type system — Thmanyah Serif Display ONLY (1.4-dev.4).
+ * Type system — Thmanyah Serif Display ONLY (1.4-dev.4, calibrated
+ * dev.6).
  *
  * The owner's standing rule («لا أريد أي استخدام لخطوط أخرى، أريد فقط
- * خطوط ثمانية») enters the app in this round: the previous two bundled
+ * خطوط ثمانية») enters the app in dev.4: the previous two bundled
  * families — Baloo Bhaijaan 2 (the display voice) and Tajawal (the text
  * voice) — are retired, and EVERY role below speaks Thmanyah Serif
  * Display. The font binaries are the owner's own OTFs, materialized at
  * build time from app/fonts-b64 (see app/build.gradle.kts), so
  * R.font.thmanyah_serif_* resolve like any bundled font.
  *
- * Weight mapping against the four real files (Light/Regular/Medium/
- * Black): Bold, Black and ExtraBold all resolve to the real Black
- * file — emphasis NEVER comes from synthetic (faux) bold; SemiBold
- * rides the Medium file. The v4 scale itself (40/32 display, 24/20
+ * Weight calibration (owner's binding dev.6 decision: «استخدم فقط
+ * خطي ثمانية المتوسط والعادي أما الأسود فاستخدمه فقط في عرض اسم
+ * المحل»): the app speaks ONLY the Regular and Medium files — EVERY
+ * Compose weight resolves into those two (heavier requests land on
+ * Medium, never on Black, never on synthetic bold). The Light file is
+ * retired from generation entirely. The Black file survives in
+ * exactly ONE place: [ThmanyahShopNameFamily], used solely where the
+ * SHOP NAME itself is displayed (POS/dashboard/drawer/lock headers —
+ * the non-Compose document headers take the same face through
+ * util.AppFonts.black). The v4 scale itself (40/32 display, 24/20
  * headline, 17/15 title, 15/13 body, 13/12 label) is unchanged, and
  * the family's Latin digits keep the English-numerals rule intact.
  *
@@ -32,13 +39,23 @@ import com.louay.storepos.R
  * onto Thmanyah without touching those files.
  */
 val ThmanyahFamily = FontFamily(
-    Font(R.font.thmanyah_serif_light, FontWeight.Light),
+    Font(R.font.thmanyah_serif_regular, FontWeight.Light),
     Font(R.font.thmanyah_serif_regular, FontWeight.Normal),
     Font(R.font.thmanyah_serif_medium, FontWeight.Medium),
     Font(R.font.thmanyah_serif_medium, FontWeight.SemiBold),
-    Font(R.font.thmanyah_serif_black, FontWeight.Bold),
-    Font(R.font.thmanyah_serif_black, FontWeight.ExtraBold),
-    Font(R.font.thmanyah_serif_black, FontWeight.Black)
+    Font(R.font.thmanyah_serif_medium, FontWeight.Bold),
+    Font(R.font.thmanyah_serif_medium, FontWeight.ExtraBold),
+    Font(R.font.thmanyah_serif_medium, FontWeight.Black)
+)
+
+/**
+ * The Black file, alone (dev.6): reserved EXCLUSIVELY for displaying
+ * the shop name. Nothing else in the app may reference it — screens
+ * showing the shop name set this family (at Normal weight: the file
+ * IS the heavy cut) instead of asking [ThmanyahFamily] for bold.
+ */
+val ThmanyahShopNameFamily = FontFamily(
+    Font(R.font.thmanyah_serif_black, FontWeight.Normal)
 )
 
 /** Retired display voice (Baloo Bhaijaan 2) — now an alias of [ThmanyahFamily]. */

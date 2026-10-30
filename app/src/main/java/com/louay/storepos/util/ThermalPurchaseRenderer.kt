@@ -33,8 +33,12 @@ object ThermalPurchaseRenderer {
         displayUnit: DisplayUnit = DisplayUnit.OLD,
         // Thmanyah faces from the caller (util.AppFonts via
         // ThermalPrinter); null keeps the platform defaults.
+        // dev.6 calibration: emphasisTypeface carries the Medium file
+        // (all bold paints); shopNameTypeface carries the Black file
+        // and feeds the identity band's name line ONLY.
         regularTypeface: Typeface? = null,
-        blackTypeface: Typeface? = null
+        emphasisTypeface: Typeface? = null,
+        shopNameTypeface: Typeface? = null
     ): Bitmap {
         val purchase = data.purchase
         // DB v11: «المتبقي» prints the truthful shared-ledger figure the
@@ -59,10 +63,15 @@ object ThermalPurchaseRenderer {
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (white) Color.WHITE else Color.BLACK
                 textSize = size * s
-                typeface = if (bold) blackTypeface ?: Typeface.DEFAULT_BOLD
+                typeface = if (bold) emphasisTypeface ?: Typeface.DEFAULT_BOLD
                 else regularTypeface ?: Typeface.DEFAULT
             }
-        val storePaint = textPaint(30f, bold = true, white = true)
+        // The shop name alone keeps the Black file (dev.6 reservation).
+        val storePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 30f * s
+            typeface = shopNameTypeface ?: Typeface.DEFAULT_BOLD
+        }
         val bandSubPaint = textPaint(19f, white = true)
         val boldPaint = textPaint(23f, bold = true)
         val bodyPaint = textPaint(22f)

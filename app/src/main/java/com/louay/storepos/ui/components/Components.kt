@@ -74,8 +74,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -1425,26 +1427,38 @@ fun SearchPill(
     placeholder: String = "بحث",
     onScan: (() -> Unit)? = null
 ) {
-    // dev.5 — Thmanyah hint garble fix. This was the ONLY text input in
-    // the app that passed NO textStyle to the field and NO style to its
-    // placeholder while pinning an EXACT height(52.dp): the hint then
-    // rendered in the ambient default style (platform font padding in,
-    // line height derived from Thmanyah's tall intrinsic metrics —
-    // ascent 1000 / descent −250 on a 1000 upm em, measured from the
-    // bundled OTF) inside a height-clipped decoration box, and the
-    // Arabic line rendered doubled/overlapping mid-string on device.
-    // Every clean Thmanyah surface instead goes through a
-    // StorePosTypography role with an explicit lineHeight. So: pin ONE
-    // explicit style to BOTH the input text and the placeholder (the
-    // placeholder is drawn in the same box), trim the font's excess
-    // padding via LineHeightStyle, and use a MINIMUM height so the
-    // line is never clipped by the pill. Pill shape/icons unchanged.
-    val searchTextStyle = MaterialTheme.typography.bodyLarge.copy(
+    // dev.6 — search text metrics, second (definitive) pass. dev.5
+    // pinned ONE explicit style to input + placeholder, but it was
+    // bodyLarge.copy(...): it KEPT the role's 15sp size and 22sp
+    // lineHeight, left the platform font padding ON, and relaxed the
+    // pill to a MINIMUM height — and on device the text still rendered
+    // distorted, «أكبر من الحقل» (the owner, verbatim): bigger than
+    // the field. The mechanism: Thmanyah Serif Display's intrinsic
+    // line box is 1.25em (ascent 1000 / descent −250 on a 1000-upm em,
+    // measured from the bundled OTF), so at 15sp the glyphs alone
+    // demand 18.75dp before the role lineHeight and legacy font
+    // padding stack on top — the line overflows the decoration box
+    // the pill clips to. So this style is now built from scratch with
+    // numbers that fit BY CONSTRUCTION, not copied from a role:
+    // 14sp type whose 20sp line box (1.43em) CONTAINS the font's full
+    // 1.25em intrinsic box (17.5dp at 1.0 scale) with slack; font
+    // padding switched OFF so nothing stacks outside the line box;
+    // the em box centered and trimmed inside the line. The pill
+    // height is FIXED at 52dp again (a min-height let the field's
+    // intrinsic measure win). At fontScale 1.3 the line box grows to
+    // 26dp and the em box to 22.75dp — still contained, still one
+    // line inside 52dp. Pill shape/icons unchanged; both the input
+    // text and the placeholder use this ONE style object.
+    val searchTextStyle = TextStyle(
         fontFamily = ThmanyahFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
         letterSpacing = 0.sp,
-        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-            alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-            trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.Both
         )
     )
     TextField(
@@ -1452,7 +1466,7 @@ fun SearchPill(
         onValueChange = onValueChange,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp),
+            .height(52.dp),
         textStyle = searchTextStyle,
         placeholder = {
             Text(

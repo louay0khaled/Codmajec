@@ -38,10 +38,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.google.zxing.DecodeHintType
+import com.google.zxing.LuminanceSource
+import com.google.zxing.Result
 import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
 import com.journeyapps.barcodescanner.DecoratedBarcodeView
+import com.journeyapps.barcodescanner.Decoder
+import com.journeyapps.barcodescanner.DecoderFactory
+import java.util.EnumMap
 
 /**
  * Continuous-mode acceptance gate: while the same code stays in the frame,
@@ -50,6 +56,76 @@ import com.journeyapps.barcodescanner.DecoratedBarcodeView
  * A different code always resets the gate and is accepted immediately.
  */
 private const val SAME_CODE_WINDOW_MS = 2500L
+
+/**
+ * Orientation-proof decoder (dev.6): ZXing decodes a frame in the
+ * orientation the camera delivered it, so a product held sideways or
+ * upside-down (barcode bars running vertically in the frame, or a 1D
+ * code rotated 180° in-plane) never decoded — the owner's tea-box
+ * photo. The library compensates for the PHONE's rotation, not the
+ * PRODUCT's. This decoder keeps the stock pass first (0°, every call,
+ * so the common upright case costs exactly what it cost before) and,
+ * only on a miss, retries the SAME frame at one rotated orientation:
+ * the preview source is a PlanarYUVLuminanceSource, whose
+ * rotateCounterClockwise() performs the byte-array rotation with the
+ * width/height swap inside ZXing core. The extra orientation cycles
+ * 90° → 180° → 270° across successive calls (and sticks to whichever
+ * one last succeeded, since a held product keeps its tilt), so a
+ * rotated code is caught within a few frames while the per-frame cost
+ * stays bounded at two decode passes — the decoder thread simply
+ * processes the next preview frame after each call, as before.
+ * TRY_HARDER (set by the factory) additionally makes the 1D readers
+ * scan more rows in both directions, covering the marginal cases.
+ *
+ * Threading: the instance lives only on the library's single decoder
+ * thread (created by the factory when decoding starts), so the plain
+ * counters below need no synchronization.
+ */
+private class RotationTolerantDecoder(
+    hints: Map<DecodeHintType, *>
+) : Decoder(hints) {
+
+    /** CCW quarter-turns (1..3) the next fallback attempt will use. */
+    private var attemptCursor = 1
+
+    /** CCW quarter-turns that last produced a hit; 0 = none yet. */
+    private var lastGoodTurns = 0
+
+    override fun decode(source: LuminanceSource): Result? {
+        // 0° first, every call — the upright fast path is unchanged.
+        super.decode(source)?.let { return it }
+        if (!source.isRotateSupported) return null
+        val turns = if (lastGoodTurns in 1..3) lastGoodTurns else attemptCursor
+        var rotated = source
+        repeat(turns) { rotated = rotated.rotateCounterClockwise() }
+        val result = super.decode(rotated)
+        if (result != null) {
+            lastGoodTurns = turns
+        } else {
+            // A sticky orientation that stopped hitting (the product
+            // moved) is released, and the cycle advances either way.
+            if (turns == lastGoodTurns) lastGoodTurns = 0
+            attemptCursor = turns % 3 + 1
+        }
+        return result
+    }
+}
+
+/**
+ * Builds [RotationTolerantDecoder]s with the stock behavior preserved:
+ * no POSSIBLE_FORMATS restriction (MultiFormatReader tries every
+ * format, exactly like the default factory the app shipped with) and
+ * TRY_HARDER added. Base hints handed in by the view are merged first,
+ * mirroring DefaultDecoderFactory's merge order.
+ */
+private class RotationTolerantDecoderFactory : DecoderFactory {
+    override fun createDecoder(baseHints: Map<DecodeHintType, *>): Decoder {
+        val hints = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java)
+        hints.putAll(baseHints)
+        hints[DecodeHintType.TRY_HARDER] = true
+        return RotationTolerantDecoder(hints)
+    }
+}
 
 /**
  * Full-screen barcode scanner (ZXing embedded, fully offline).
@@ -166,6 +242,10 @@ private fun ScannerView(continuous: Boolean, onBarcode: (String) -> Unit) {
     var lastAcceptedAt by remember { mutableStateOf(0L) }
     val barcodeView = remember {
         DecoratedBarcodeView(context).apply {
+            // dev.6: orientation-proof decoding — set BEFORE
+            // decodeContinuous so the decoder thread is created with
+            // this factory (see RotationTolerantDecoder above).
+            getBarcodeView().decoderFactory = RotationTolerantDecoderFactory()
             setStatusText("وجّه الكاميرا نحو الباركود")
             decodeContinuous(object : BarcodeCallback {
                 override fun barcodeResult(result: BarcodeResult?) {

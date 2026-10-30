@@ -20,14 +20,17 @@ if (!storeposDebugKeystore.exists()) {
 // Materialize the Thmanyah Serif Display fonts (1.4-dev.4 — the owner's
 // Thmanyah-only type rule enters the app). Same base64 route as the
 // debug keystore above: the push pipeline carries UTF-8 text only, so
-// the four OTF binaries are committed as .b64 text under app/fonts-b64/
+// the OTF binaries are committed as .b64 text under app/fonts-b64/
 // and decoded here at configuration time into a generated res dir
 // (added to the main source set below), so R.font.thmanyah_serif_*
 // exist for Compose and for the raster/PDF renderers. Decoded sizes:
-// light 240436, regular 246668, medium 249124, black 247992 bytes.
+// regular 246668, medium 249124, black 247992 bytes.
+// dev.6 calibration: only three files are generated — the Light .b64
+// REMAINS staged under app/fonts-b64 but is intentionally NOT decoded
+// (the app now uses Regular + Medium everywhere, and Black only for
+// displaying the shop name — see ui/theme/Type.kt).
 val thmanyahFontsResDir = layout.buildDirectory.dir("generated/thmanyahFonts/res").get().asFile
 listOf(
-    "thmanyah_serif_light",
     "thmanyah_serif_regular",
     "thmanyah_serif_medium",
     "thmanyah_serif_black"
@@ -91,7 +94,19 @@ android {
             )
         }
         debug {
-            isMinifyEnabled = false
+            // dev.6 — owner's standing order: even TEST builds ship
+            // R8-minified + resource-shrunk («لو حتى كان بناء تجريبي
+            // اضربه بR8 لتوفير باقة الانترنت»): the artifact he
+            // downloads over mobile data is release-sized. Same proguard
+            // files as the proven commercial release rules. The FIXED
+            // storeposDebug signing below is untouched, so these builds
+            // keep one signature and install over each other.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.getByName("storeposDebug")
         }
     }
