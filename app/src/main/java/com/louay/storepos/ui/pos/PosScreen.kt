@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -60,7 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -112,6 +110,8 @@ import com.louay.storepos.data.session.canSell
 import com.louay.storepos.util.ThermalPrinter
 import com.louay.storepos.ui.components.AddButton
 import com.louay.storepos.ui.components.AnimatedIconButton
+import com.louay.storepos.ui.components.AppDialog
+import com.louay.storepos.ui.components.AppDialogKind
 import com.louay.storepos.ui.components.AppSheet
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.ArtisanHeaderBand
@@ -1150,30 +1150,26 @@ fun PosScreen(
 
     // ---- Hold dialog (v1.11): optional label, prefilled with the customer. ----
     if (showHoldDialog) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showHoldDialog = false },
-            title = { Text("تعليق البيعة") },
-            text = {
+            title = "تعليق البيعة",
+            confirmText = "تعليق",
+            onConfirm = {
+                container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
+                val customerAtHold = selectedCustomer
+                showHoldDialog = false
+                viewModel.holdSale(holdLabel, customerAtHold) {
+                    scope.launch { snackbar.showSnackbar("تم تعليق البيعة") }
+                }
+                selectedCustomer = null
+                holdLabel = ""
+            },
+            content = {
                 PosFormField(
                     value = holdLabel,
                     onValueChange = { holdLabel = it },
                     label = "اسم البيعة المعلّقة (اختياري)"
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
-                    val customerAtHold = selectedCustomer
-                    showHoldDialog = false
-                    viewModel.holdSale(holdLabel, customerAtHold) {
-                        scope.launch { snackbar.showSnackbar("تم تعليق البيعة") }
-                    }
-                    selectedCustomer = null
-                    holdLabel = ""
-                }) { Text("تعليق") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showHoldDialog = false }) { Text("إلغاء") }
             }
         )
     }
@@ -1265,61 +1261,47 @@ fun PosScreen(
 
     // Resume over a NON-empty cart: replace is an explicit choice, never a merge.
     pendingResume?.let { held ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingResume = null },
-            title = { Text("السلة الحالية ليست فارغة") },
-            text = {
-                Text(
-                    "استئناف «${held.label.ifBlank { "بيعة معلّقة" }}» سيستبدل سلة البيع " +
-                        "الحالية ويرمي أصنافها (${Numbers.int(cart.size)} صنف). لا دمج تلقائيًا أبدًا."
-                )
+            title = "السلة الحالية ليست فارغة",
+            message = "استئناف «${held.label.ifBlank { "بيعة معلّقة" }}» سيستبدل سلة البيع " +
+                "الحالية ويرمي أصنافها (${Numbers.int(cart.size)} صنف). لا دمج تلقائيًا أبدًا.",
+            confirmText = "استبدال السلة الحالية",
+            onConfirm = {
+                pendingResume = null
+                doResume(held)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingResume = null
-                    doResume(held)
-                }) { Text("استبدال السلة الحالية") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingResume = null }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 
     // Delete a parked sale: destructive, so it confirms first.
     pendingDeleteHeld?.let { held ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingDeleteHeld = null },
-            title = { Text("حذف بيعة معلّقة؟") },
-            text = {
-                Text(
-                    "ستُحذف «${held.label.ifBlank { "بيعة بدون اسم" }}» " +
-                        "(${Currency.displayMoney(held.totalAtHold, displayUnit)} عند التعليق) نهائيًا."
-                )
+            title = "حذف بيعة معلّقة؟",
+            message = "ستُحذف «${held.label.ifBlank { "بيعة بدون اسم" }}» " +
+                "(${Currency.displayMoney(held.totalAtHold, displayUnit)} عند التعليق) نهائيًا.",
+            confirmText = "حذف",
+            onConfirm = {
+                container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
+                pendingDeleteHeld = null
+                viewModel.deleteHeld(held)
+                scope.launch { snackbar.showSnackbar("حُذفت البيعة المعلّقة") }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    container.soundManager.play(com.louay.storepos.util.SoundEvent.CLICK)
-                    pendingDeleteHeld = null
-                    viewModel.deleteHeld(held)
-                    scope.launch { snackbar.showSnackbar("حُذفت البيعة المعلّقة") }
-                }) { Text("حذف") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteHeld = null }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 
     // Resume notice: every dropped or reduced line is named — never silent.
     resumeNotice?.let { notice ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { resumeNotice = null },
-            title = { Text("تنبيه عند الاستئناف") },
-            text = { Text(notice) },
-            confirmButton = {
-                TextButton(onClick = { resumeNotice = null }) { Text("تم") }
-            }
+            title = "تنبيه عند الاستئناف",
+            message = notice,
+            confirmText = "تم",
+            onConfirm = { resumeNotice = null },
+            dismissText = null
         )
     }
 }
