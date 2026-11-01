@@ -215,11 +215,4 @@ dependencies {
     // Offline barcode scanning (ZXing embedded — no Google services, no network).
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
-    // Real backdrop blur for the GLASS_PRO theme (v1.7). Pinned to 1.1.1 on
-    // purpose: it is the newest Haze 1.x built with Kotlin 2.0.x / Compose 1.7,
-    // matching this project's locked toolchain (Kotlin 2.0.20, BOM 2024.09.03);
-    // Haze >= 1.2 is built with Kotlin 2.1+ and cannot be read by our compiler.
-    // API surface verified against the published AAR before adoption.
-    implementation("dev.chrisbanes.haze:haze:1.1.1")
-    implementation("dev.chrisbanes.haze:haze-materials:1.1.1")
 }
