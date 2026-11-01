@@ -43,6 +43,15 @@ sealed interface VerifyResult {
     data object NO_PROFILE : VerifyResult
 }
 
+/** Outcome of a PIN-recovery identity check (see [LicenseManager.verifyIdentityOnly]). */
+sealed interface IdentityCheckResult {
+    data object MATCH : IdentityCheckResult
+    data object NO_MATCH : IdentityCheckResult
+    data object ALREADY_USED : IdentityCheckResult
+    data class LOCKED(val minutesLeft: Int) : IdentityCheckResult
+    data object NO_PROFILE : IdentityCheckResult
+}
+
 /**
  * Offline licensing engine: owns the trial/paid clocks, the redeemed-code
  * set, and the attempt throttle. Verification is fully offline — codes
@@ -250,6 +259,76 @@ class LicenseManager(
      */
     suspend fun verify(rawCode: String): VerifyResult =
         writeMutex.withLock { verifyLocked(rawCode) }
+
+    /**
+     * Wave C task 6 — PIN recovery, identity proof WITHOUT redemption:
+     * checks a typed code against the current profile identity over the
+     * same issue-month window as [verify] (−1..+12 months), but NEVER
+     * grants paid days and NEVER marks the month redeemed — a code used
+     * to recover a forgotten PIN stays fully redeemable afterwards for
+     * its 30 days. A code whose month is already redeemed is
+     * [IdentityCheckResult.ALREADY_USED]: recovery needs a FRESH code
+     * from the developer, so a code that leaked or was forwarded after
+     * use cannot reopen the lock. Failed attempts feed the SAME
+     * throttle counters as [verify] (5 fails → 15 min, 8 fails → 60
+     * min), so recovery cannot be brute-forced around the activation
+     * throttle; only the paid-day / redeemed-month writes are skipped.
+     * The PIN itself is never read, logged or returned here — the
+     * caller clears it with SessionRepository.setPin only on MATCH.
+     */
+    suspend fun verifyIdentityOnly(rawCode: String): IdentityCheckResult =
+        writeMutex.withLock {
+            val prefs = settingsRepository.licensePrefs.first()
+            val nowMs = System.currentTimeMillis()
+            if (nowMs < prefs.lockoutUntil) {
+                return@withLock IdentityCheckResult.LOCKED(
+                    minutesLeft = ceilMinutes(prefs.lockoutUntil - nowMs)
+                )
+            }
+            val profile = sessionRepository.session.first()
+            if (profile.storeName.isBlank() || profile.ownerPhone.isBlank()) {
+                return@withLock IdentityCheckResult.NO_PROFILE
+            }
+            val (_, base) = compute(profile, prefs)
+            val effectiveDay = effectiveDayOf(base)
+            val effectiveMonth = YearMonth.from(LocalDate.ofEpochDay(effectiveDay))
+            val redeemed = base.redeemedMonths
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val candidates = (ISSUE_WINDOW_PAST..ISSUE_WINDOW_FUTURE).map {
+                effectiveMonth.plusMonths(it.toLong())
+            }
+            for (month in candidates) {
+                if (LicenseCore.matches(rawCode, profile.storeName, profile.ownerPhone, month.toString())) {
+                    return@withLock if (month.toString() in redeemed) {
+                        IdentityCheckResult.ALREADY_USED
+                    } else {
+                        IdentityCheckResult.MATCH
+                    }
+                }
+            }
+            // Same throttle as verify(), minus any license write.
+            val fails = base.fails + 1
+            var lockoutUntil = base.lockoutUntil
+            var triggeredMinutes = 0
+            when {
+                fails >= 8 -> {
+                    lockoutUntil = nowMs + 60 * 60_000L
+                    triggeredMinutes = 60
+                }
+                fails >= 5 -> {
+                    lockoutUntil = nowMs + 15 * 60_000L
+                    triggeredMinutes = 15
+                }
+            }
+            settingsRepository.saveLicensePrefs(base.copy(fails = fails, lockoutUntil = lockoutUntil))
+            return@withLock if (triggeredMinutes > 0) {
+                IdentityCheckResult.LOCKED(minutesLeft = triggeredMinutes)
+            } else {
+                IdentityCheckResult.NO_MATCH
+            }
+        }
 
     private suspend fun verifyLocked(rawCode: String): VerifyResult {
         val prefs = settingsRepository.licensePrefs.first()
