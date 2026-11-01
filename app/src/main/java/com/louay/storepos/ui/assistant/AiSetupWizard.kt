@@ -23,16 +23,27 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.louay.storepos.AppContainer
+import com.louay.storepos.data.ai.GeminiClient
 import com.louay.storepos.ui.components.PrimaryButton
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** The official free key-creation page (Google AI Studio). */
 private const val AI_STUDIO_URL = "https://aistudio.google.com/"
@@ -56,15 +67,50 @@ private val WIZARD_STEPS = listOf(
 )
 
 /**
+ * Maps a connection-test failure to one human line (1.5 wave B). The
+ * probe verdict never names a model — which model served is a Settings
+ * detail, and a raw model id in a wizard would read as jargon to the
+ * owner. A valid key with no reachable model still reports success of
+ * the KEY itself, with the fix (pick another default) in plain words.
+ */
+private fun friendlyAiTestError(error: Throwable): String {
+    val gemini = error as? GeminiClient.GeminiException
+    return when (gemini?.kind) {
+        GeminiClient.Kind.INVALID_KEY ->
+            "المفتاح غير صالح — تأكد أنك نسخت المفتاح كاملًا من Google AI Studio ثم أعد المحاولة"
+        GeminiClient.Kind.QUOTA ->
+            "وصلت إلى حد الاستخدام المجاني لهذا المفتاح — انتظر قليلًا ثم أعد المحاولة"
+        GeminiClient.Kind.NETWORK ->
+            "لا يوجد اتصال بالإنترنت الآن — تحقق من الشبكة ثم أعد المحاولة"
+        GeminiClient.Kind.MODEL_UNAVAILABLE, GeminiClient.Kind.UNAVAILABLE ->
+            "المفتاح صالح لكن النماذج مشغولة الآن — أعد المحاولة بعد قليل، وإن تكرر الأمر بدّل النموذج الافتراضي من «متقدم» في الإعدادات"
+        GeminiClient.Kind.HTTP, GeminiClient.Kind.BAD_RESPONSE, null ->
+            "تعذّر الاتصال الآن — تحقق من المفتاح والشبكة ثم أعد المحاولة"
+    }
+}
+
+/**
  * The in-app setup wizard (spec §7: the settings key section MUST carry
  * the full AI Studio instructions, not just a link). A scrollable
  * dialog — per the Phase-2 dialog rules it never clips its actions on
  * small-height/landscape screens — with the 6 guide steps, the two
  * safety lines, and a button opening aistudio.google.com.
+ *
+ * 1.5 wave B closes the loop inside the wizard itself: a paste field
+ * plus an in-wizard connection test, so the owner need not leave the
+ * wizard for Settings to finish. [container] powers the save + test;
+ * it is optional only so the existing Settings call site keeps
+ * compiling until it passes the container — without it the field
+ * explains where to paste instead of pretending to work.
  */
 @Composable
-fun AiSetupWizardDialog(onDismiss: () -> Unit) {
+fun AiSetupWizardDialog(onDismiss: () -> Unit, container: AppContainer? = null) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pastedKey by remember { mutableStateOf("") }
+    var testBusy by remember { mutableStateOf(false) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -167,9 +213,87 @@ fun AiSetupWizardDialog(onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "بعد إنشاء المفتاح ونسخه، ارجع هنا وألصقه في حقل المفتاح بإعدادات المساعد.",
+                    "بعد إنشاء المفتاح ونسخه، الصقه مباشرة في الحقل أدناه واختبره دون مغادرة المعالج.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // ---- Close the loop: paste + test inside the wizard ----
+                Text(
+                    "الصق المفتاح واختبره هنا",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(
+                    value = pastedKey,
+                    onValueChange = {
+                        pastedKey = it.filterNot { c -> c.isWhitespace() }
+                        testMessage = null
+                        testOk = false
+                    },
+                    label = { Text("مفتاح Gemini API") },
+                    placeholder = { Text("AIza…") },
+                    supportingText = { Text("يبدأ بـ AIza… — الصقه كاملًا دون فراغات، ولا تشاركه مع أحد") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                testMessage?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (testOk) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                    )
+                }
+                PrimaryButton(
+                    text = if (testBusy) "جارٍ الحفظ والاختبار…" else "حفظ واختبار الاتصال",
+                    onClick = {
+                        val key = pastedKey.trim()
+                        val appContainer = container
+                        when {
+                            key.isBlank() -> {
+                                testOk = false
+                                testMessage = "الصق المفتاح أولًا ثم اختبر الاتصال"
+                            }
+                            appContainer == null -> {
+                                // Fallback until the caller passes the
+                                // container: never pretend the key saved.
+                                testOk = false
+                                testMessage = "أغلق المعالج والصق المفتاح في الإعدادات ← المساعد الذكي"
+                            }
+                            !testBusy -> {
+                                testBusy = true
+                                testMessage = null
+                                scope.launch {
+                                    runCatching {
+                                        appContainer.settingsRepository.setAiApiKey(key)
+                                        val model = appContainer.settingsRepository.aiModel.first()
+                                        appContainer.geminiClient.testConnection(
+                                            apiKey = key,
+                                            model = model,
+                                            onRequest = {
+                                                appContainer.settingsRepository.incrementAiRequestCount()
+                                            }
+                                        )
+                                    }.onSuccess {
+                                        // Deliberately NOT the probe
+                                        // reply or the serving model:
+                                        // the wizard verdict is binary
+                                        // and model-free by design.
+                                        testOk = true
+                                        testMessage = "تم الاتصال بنجاح ✓ — المفتاح محفوظ. فعّل «المساعد الذكي» من الإعدادات وافتحه من القائمة الجانبية."
+                                    }.onFailure { error ->
+                                        testOk = false
+                                        testMessage = friendlyAiTestError(error)
+                                    }
+                                    testBusy = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !testBusy,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(2.dp))
             }
