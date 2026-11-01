@@ -9,12 +9,16 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +90,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,7 +120,10 @@ import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.components.LogoImage
 import androidx.compose.material3.OutlinedTextField
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.LocalAnimationsEnabled
+import com.louay.storepos.ui.components.PressSpec
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.DisplayUnit
@@ -259,8 +265,17 @@ private fun artisanSwitchColors() = SwitchDefaults.colors(
 /**
  * One accordion section (1.5): the v4 caption becomes a tappable header
  * row (caption + rotating chevron); the grouped paper WarmCard shows only
- * while expanded. While searching, expansion is forced by the caller and
- * the chevron is hidden ([showChevron] = false) — headers are inert then.
+ * while expanded. The header is a real control, not a label (owner report
+ * on build #105: the accordion was invisible on device): the whole row is
+ * a ≥48dp touch target riding the shared PressSpec press spring — the
+ * exact WarmCard wiring (interaction source + animatedPress, no ripple) —
+ * and the chevron is larger, full-strength onSurface, and ROTATES on that
+ * same spring (rotation only: the card itself appears with no size
+ * animation, keeping LazyColumn measurement stable). The chevron's
+ * direction is the state cue: pointing down = collapsed/can open,
+ * flipped up = open. While searching, expansion is forced by the caller
+ * and the chevron is hidden ([showChevron] = false) — headers are inert
+ * then.
  */
 @Composable
 private fun V3SettingsSection(
@@ -270,12 +285,39 @@ private fun V3SettingsSection(
     showChevron: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val animationsOn = LocalAnimationsEnabled.current
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (animationsOn) {
+            spring(
+                dampingRatio = PressSpec.DampingRatio,
+                stiffness = PressSpec.Stiffness
+            )
+        } else {
+            snap()
+        },
+        label = "settingsSectionChevron"
+    )
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .then(if (showChevron) Modifier.clickable(onClick = onToggle) else Modifier)
+                .then(
+                    if (showChevron) {
+                        Modifier
+                            .animatedPress(interaction, pressedScale = PressSpec.Card)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = onToggle
+                            )
+                    } else {
+                        Modifier
+                    }
+                )
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -292,10 +334,10 @@ private fun V3SettingsSection(
                 Icon(
                     Icons.Filled.ExpandMore,
                     contentDescription = if (expanded) "طيّ القسم" else "توسيع القسم",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .size(22.dp)
-                        .rotate(if (expanded) 180f else 0f)
+                        .size(26.dp)
+                        .rotate(chevronRotation)
                 )
             }
         }
@@ -758,14 +800,27 @@ fun SettingsScreen(container: AppContainer) {
     val settingsSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
 
     // ---- 1.5 structure state: search, accordion, deep links ----
-    // Search text is ephemeral (a fresh visit starts idle); the expanded
-    // set is rememberSaveable so it survives the nav graph's save/restore
-    // cycle — remembered for the session, defaulting to «المحل» open.
+    // ALL browsing state on this screen (search text, expanded sections,
+    // scroll position) is plain `remember` — deliberately NOT
+    // rememberSaveable. The drawer navigates with popUpTo(saveState) +
+    // restoreState, and rememberSaveable values ride exactly that
+    // save/restore channel — so a saveable expanded-set came back intact
+    // on every return (owner report on build #105: «الاقسام التي افتحها
+    // لا تغلق لوحدها اذا خرجت من صفحة الاعدادات»). Plain remember lives
+    // only in this destination's composition, which is disposed the
+    // moment the owner leaves Settings — every visit therefore starts
+    // fresh: search idle, only «المحل» expanded, list at the top. (The
+    // scroll state is part of the same reset on purpose: a restored
+    // offset was measured against the previously expanded layout and
+    // would drop the owner mid-list among collapsed headers.) A pending
+    // deep-link request still wins on arrival — the LaunchedEffect
+    // below consumes it AFTER this fresh state initializes and expands
+    // its target section.
     var searchQuery by remember { mutableStateOf("") }
     val normalizedQuery = remember(searchQuery) { normalizeSettingsSearch(searchQuery) }
     val searching = normalizedQuery.isNotBlank()
-    val listState = rememberLazyListState()
-    var expandedCsv by rememberSaveable { mutableStateOf(SettingsSectionId.SHOP.name) }
+    val listState = remember { LazyListState() }
+    var expandedCsv by remember { mutableStateOf(SettingsSectionId.SHOP.name) }
     val expandedIds: Set<SettingsSectionId> = remember(expandedCsv) {
         expandedCsv.split(',')
             .mapNotNull { name ->
