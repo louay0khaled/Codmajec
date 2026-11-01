@@ -448,23 +448,22 @@ fun SupplierDetailScreen(
             }
             item { Spacer(Modifier.height(Spacing.sm)) }
         }
-    }
-
-    if (showPayDialog) {
-        // Reuses the shared supplier settlement dialog (same package,
-        // CustomersScreen.kt) — the field-for-field twin of the customer
-        // settlement dialog, validated against the live outstanding.
-        SupplierSettleDialog(
-            supplierName = supplier.name,
-            outstanding = state.outstanding,
-            displayUnit = displayUnit,
-            onDismiss = { showPayDialog = false },
-            onConfirm = { amount ->
-                viewModel.recordPayment(amount)
-                container.soundManager.play(SoundEvent.PAYMENT)
-                showPayDialog = false
-            }
-        )
+        if (showPayDialog) {
+            // Reuses the shared supplier settlement dialog (same package,
+            // CustomersScreen.kt) — the field-for-field twin of the customer
+            // settlement dialog, validated against the live outstanding.
+            SupplierSettleDialog(
+                supplierName = supplier.name,
+                outstanding = state.outstanding,
+                displayUnit = displayUnit,
+                onDismiss = { showPayDialog = false },
+                onConfirm = { amount ->
+                    viewModel.recordPayment(amount)
+                    container.soundManager.play(SoundEvent.PAYMENT)
+                    showPayDialog = false
+                }
+            )
+        }
     }
 }
 
