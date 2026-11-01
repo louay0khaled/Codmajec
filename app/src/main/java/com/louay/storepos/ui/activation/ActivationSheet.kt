@@ -73,6 +73,7 @@ fun ActivationContent(
     var code by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var grantedText by remember { mutableStateOf<String?>(null) }
     val profileIncomplete = profile.storeName.isBlank() || profile.ownerPhone.isBlank()
 
     Column(
@@ -92,9 +93,9 @@ fun ActivationContent(
         // buys — the paywall moment previously had zero salesmanship.
         Text(
             if (status is LicenseStatus.Trial) {
-                "التجربة مجانية الآن — وبعدها 5$ شهرياً: بيع ومخزون وفواتير بلا حدود"
+                "التجربة مجانية الآن — وبعدها 3$ شهرياً أو 30$ سنوياً: بيع ومخزون وفواتير بلا حدود"
             } else {
-                "5$ شهرياً — بيع ومخزون وفواتير بلا حدود"
+                "3$ شهرياً أو 30$ سنوياً — بيع ومخزون وفواتير بلا حدود"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -112,6 +113,8 @@ fun ActivationContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        val granted = grantedText
+        if (granted == null) {
         // 1.5 A2: codes arrive via WhatsApp — pasting beats typing 16
         // characters by hand, the most error-prone step of this action.
         val clipboard = LocalClipboardManager.current
@@ -141,9 +144,10 @@ fun ActivationContent(
         // The code is Latin/digits: the field runs LTR even inside the
         // RTL UI. 1.5 A2: the app's PremiumTextField (the sand field
         // every other form uses) instead of a hand-rolled TextField;
-        // the value is auto-grouped XXXX-XXXX-XXXX-XXXX as it is typed
-        // or pasted (LicenseCore.matches normalizes, so grouping is
-        // display-only and can never break verification).
+        // legacy codes are auto-grouped XXXX-XXXX-XXXX-XXXX as they are
+        // typed or pasted (LicenseCore.matches normalizes, so grouping
+        // is display-only and can never break verification), while a
+        // pasted signed token is extracted whole by formatCodeInput.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             PremiumTextField(
                 value = code,
@@ -166,7 +170,7 @@ fun ActivationContent(
                 busy = true
                 scope.launch {
                     when (val result = manager.verify(code)) {
-                        VerifyResult.SUCCESS -> onActivated()
+                        is VerifyResult.SUCCESS -> grantedText = grantedLabel(result.daysGranted)
                         VerifyResult.WRONG -> error = "كود غير صحيح"
                         VerifyResult.ALREADY_USED -> error = "هذا الكود مُفعَّل مسبقاً"
                         is VerifyResult.LOCKED ->
@@ -202,6 +206,25 @@ fun ActivationContent(
             },
             modifier = Modifier.fillMaxWidth()
         )
+        } else {
+            // Redemption landed: say plainly what the credential added
+            // (the granted days come from the credential itself — a
+            // month for a monthly code/token, a year for the annual
+            // token) and let the owner close the sheet himself, instead
+            // of the sheet vanishing before the news can be read. The
+            // status line above has already recomputed to the new
+            // paid-until date.
+            Text(
+                granted,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            PrimaryButton(
+                text = "متابعة",
+                onClick = onActivated,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -231,15 +254,34 @@ private val ARABIC_MONTHS = listOf(
 )
 
 /**
- * Display form of a typed or pasted code: uppercase alphanumerics,
- * 16 chars max, grouped XXXX-XXXX-XXXX-XXXX as it is entered.
+ * Locates a signed token (SP1.<base32>.<base32>) inside pasted text —
+ * mirrored by SignedToken.parse, which extracts the same way.
  */
-private fun formatCodeInput(raw: String): String =
-    raw.uppercase()
+private val TOKEN_PATTERN = Regex("SP1\\.[A-Z0-9]+\\.[A-Z0-9]+", RegexOption.IGNORE_CASE)
+
+/**
+ * Display form of a typed or pasted credential. A pasted signed token —
+ * or a whole WhatsApp message carrying one — is extracted VERBATIM
+ * (uppercased): the legacy grouping/truncation below would destroy a
+ * ~190-character token, which is pasted, never typed. Legacy codes keep
+ * their display form: uppercase alphanumerics, 16 chars max, grouped
+ * XXXX-XXXX-XXXX-XXXX as they are entered.
+ */
+private fun formatCodeInput(raw: String): String {
+    TOKEN_PATTERN.find(raw)?.let { return it.value.uppercase() }
+    return raw.uppercase()
         .filter { it.isLetterOrDigit() }
         .take(16)
         .chunked(4)
         .joinToString("-")
+}
+
+/** Human phrasing of what a just-redeemed credential added. */
+private fun grantedLabel(days: Long): String = when (days) {
+    365L -> "تم التفعيل بنجاح — أُضيفت سنة كاملة (365 يوماً) إلى اشتراكك"
+    30L -> "تم التفعيل بنجاح — أُضيف شهر كامل (30 يوماً) إلى اشتراكك"
+    else -> "تم التفعيل بنجاح — أُضيف إلى اشتراكك $days يوماً"
+}
 
 private fun daysLeftLabel(daysLeft: Int): String = when (daysLeft) {
     1 -> "يوم واحد"
