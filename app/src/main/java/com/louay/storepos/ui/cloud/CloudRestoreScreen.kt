@@ -43,8 +43,34 @@ import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Numbers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/**
+ * Translates a raw failure into one human line the owner can act on
+ * (1.5 wave B). Raw exception text never reaches the screen — a
+ * download failure is a network/token problem, an import failure is a
+ * bad-or-mismatched backup file, and the message says exactly that.
+ */
+private fun friendlyRestoreError(error: Throwable): String {
+    val message = error.message.orEmpty()
+    return when {
+        message.contains("UnknownHost", ignoreCase = true) ||
+            message.contains("Unable to resolve host", ignoreCase = true) ||
+            message.contains("Network is unreachable", ignoreCase = true) ->
+            "لا يوجد اتصال بالإنترنت الآن — تحقق من الشبكة ثم أعد المحاولة"
+        message.contains("SocketTimeout", ignoreCase = true) ||
+            message.contains("timeout", ignoreCase = true) ||
+            message.contains("timed out", ignoreCase = true) ||
+            message.contains("انتهت مدة الانتظار", ignoreCase = true) ->
+            "انتهت مهلة الانتظار دون وصول الملف — أعد توجيه النسخة إلى البوت ثم أعد المحاولة"
+        message.contains("401", ignoreCase = true) ||
+            message.contains("Unauthorized", ignoreCase = true) ->
+            "تعذّر الوصول إلى البوت — أعد ربط تيليجرام من الإعدادات ثم أعد المحاولة"
+        else -> "تعذّر جلب النسخة — تحقق من الشبكة والربط ثم أعد المحاولة"
+    }
+}
 
 /**
  * Restore from Telegram (v1.3-dev.5). Two entry paths, one restore core:
@@ -91,6 +117,8 @@ private fun CloudRestoreContent(
     val copies = CloudBackupManager.parseCopies(copiesEncoded)
 
     var busy by remember { mutableStateOf(false) }
+    var waitJob by remember { mutableStateOf<Job?>(null) }
+    var waitGen by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf<String?>(null) }
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
     var pendingJson by remember { mutableStateOf<String?>(null) }
@@ -171,7 +199,7 @@ private fun CloudRestoreContent(
                                             .onSuccess { prepareJson(it) }
                                             .onFailure {
                                                 busy = false
-                                                status = "تعذّر التنزيل: ${it.message}"
+                                                status = friendlyRestoreError(it)
                                             }
                                     }
                                 }
@@ -186,27 +214,54 @@ private fun CloudRestoreContent(
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
                         SectionHeader("استعادة على هاتف جديد")
-                        Text("افتح محادثة بوتك في تيليجرام.", style = MaterialTheme.typography.bodyMedium)
-                        Text("أعد توجيه أحدث ملف نسخة (‎.spcb) إلى البوت نفسه.", style = MaterialTheme.typography.bodyMedium)
-                        Text("ارجع هنا واضغط «بانتظار الملف».", style = MaterialTheme.typography.bodyMedium)
+                        Text("1 — افتح محادثة بوتك في تيليجرام.", style = MaterialTheme.typography.bodyMedium)
+                        Text("2 — أعد توجيه أحدث ملف نسخة (‎.spcb) إلى البوت نفسه.", style = MaterialTheme.typography.bodyMedium)
+                        Text("3 — ارجع هنا واضغط «بانتظار الملف».", style = MaterialTheme.typography.bodyMedium)
+                        if (busy) {
+                            Text(
+                                "ينتظر وصول الملف حتى 60 ثانية ثم يتوقف تلقائيًا — يمكنك الإلغاء والمحاولة لاحقًا",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         GradientButton(
                             text = if (busy) "جارٍ الانتظار…" else "بانتظار الملف",
                             onClick = {
                                 if (!busy) {
                                     busy = true
                                     status = null
-                                    scope.launch {
+                                    val gen = waitGen
+                                    waitJob = scope.launch {
                                         runCatching { manager.awaitForwardedBackup() }
-                                            .onSuccess { prepareJson(it) }
+                                            .onSuccess {
+                                                if (gen == waitGen) prepareJson(it)
+                                            }
                                             .onFailure {
+                                                if (gen != waitGen) return@onFailure
                                                 busy = false
-                                                status = it.message ?: "تعذّرت الاستعادة"
+                                                status = friendlyRestoreError(it)
                                             }
                                     }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (busy) {
+                            TextButton(
+                                onClick = {
+                                    // As in the link wizard, the late
+                                    // result is discarded by the
+                                    // generation guard — the owner
+                                    // regains the screen immediately.
+                                    waitGen++
+                                    waitJob?.cancel()
+                                    waitJob = null
+                                    busy = false
+                                    status = "أُلغي الانتظار — أعد توجيه الملف ثم أعد المحاولة متى شئت"
+                                },
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            ) { Text("إلغاء الانتظار") }
+                        }
                     }
                 }
             }
@@ -278,7 +333,9 @@ private fun CloudRestoreContent(
                                     container.dataChangeBus.ping()
                                     onRestored()
                                 }
-                                .onFailure { status = "فشل الاستيراد: ${it.message}" }
+                                .onFailure {
+                                    status = "تعذّر استيراد النسخة — تأكد أن الملف نسخة صالحة من متجري POS ثم أعد المحاولة"
+                                }
                             pendingJson = null
                             busy = false
                         }
