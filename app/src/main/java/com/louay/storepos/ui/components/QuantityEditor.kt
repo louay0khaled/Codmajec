@@ -1,7 +1,9 @@
 package com.louay.storepos.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -13,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -88,6 +91,8 @@ fun QuantityEditorDialog(
  * The tappable quantity number sitting between a stepper's − and + buttons.
  * Visually identical to the static text it replaces (same style/padding),
  * with a clip + ripple so the tap target reads as interactive.
+ * 1.5-A1: the HIT box is at least 48dp tall (the number alone measured
+ * ~30dp) — the glyphs keep their size, the tap target does not shrink.
  */
 @Composable
 fun TappableQuantityText(
@@ -98,14 +103,19 @@ fun TappableQuantityText(
     style: TextStyle = MaterialTheme.typography.labelLarge,
     color: Color = Color.Unspecified
 ) {
-    Text(
-        text = "${Numbers.qty(quantity)} $unit",
-        style = style,
-        color = color,
-        fontWeight = FontWeight.Bold,
+    Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    )
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "${Numbers.qty(quantity)} $unit",
+            style = style,
+            color = color,
+            fontWeight = FontWeight.Bold
+        )
+    }
 }

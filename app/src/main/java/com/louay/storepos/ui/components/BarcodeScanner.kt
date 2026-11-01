@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -165,6 +169,17 @@ fun BarcodeScannerDialog(
         if (!granted) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
+    // The ONE acceptance path (1.5 A2): a decoded scan and a manually
+    // typed code land here identically — beep, deliver, and (in single
+    // mode) close.
+    val accept: (String) -> Unit = { code ->
+        // v1.10: the accepted decode beeps here — the single choke
+        // point both modes share (deduplicated upstream in continuous).
+        sounds(com.louay.storepos.util.SoundEvent.SCAN)
+        onCode(code)
+        if (!continuous) onDismiss()
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -209,18 +224,29 @@ fun BarcodeScannerDialog(
                         TextButton(onClick = onDismiss) { Text("إلغاء") }
                     }
                 } else {
+                    // Torch state (1.5 A2): dim shops and power cuts are
+                    // a daily case here, not an edge case.
+                    var torchOn by remember { mutableStateOf(false) }
                     Box(Modifier.weight(1f)) {
                         ScannerView(
                             continuous = continuous,
-                            onBarcode = { code ->
-                                // v1.10: the accepted decode beeps here —
-                                // the single choke point both modes share
-                                // (deduplicated upstream in continuous mode).
-                                sounds(com.louay.storepos.util.SoundEvent.SCAN)
-                                onCode(code)
-                                if (!continuous) onDismiss()
-                            }
+                            torchOn = torchOn,
+                            onBarcode = accept
                         )
+                        IconButton(
+                            onClick = { torchOn = !torchOn },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(8.dp)
+                        ) {
+                            Icon(
+                                if (torchOn) Icons.Filled.FlashlightOn
+                                else Icons.Filled.FlashlightOff,
+                                contentDescription = if (torchOn) "إطفاء الكشاف" else "تشغيل الكشاف",
+                                tint = if (torchOn) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Text(
                         feedback ?: "وجّه الكاميرا نحو باركود المنتج",
@@ -231,14 +257,53 @@ fun BarcodeScannerDialog(
                         modifier = Modifier.fillMaxWidth().padding(16.dp)
                     )
                 }
+                // Manual entry (1.5 A2): always available under the
+                // viewfinder — a damaged barcode (or a denied camera)
+                // must not dead-end a sale.
+                ManualCodeEntry(onSubmit = accept)
             }
         }
     }
 }
 
+/**
+ * Manual code entry (1.5 A2): the digits under a damaged barcode,
+ * typed and submitted — the value feeds the dialog's single acceptance
+ * path, exactly like a decode.
+ */
+@Composable
+private fun ManualCodeEntry(onSubmit: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PremiumTextField(
+            value = text,
+            onValueChange = { text = it },
+            label = "إدخال الرقم يدوياً",
+            keyboardType = KeyboardType.Text,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.size(8.dp))
+        TextButton(
+            onClick = {
+                val code = text.trim()
+                if (code.isNotEmpty()) {
+                    text = ""
+                    onSubmit(code)
+                }
+            },
+            enabled = text.isNotBlank()
+        ) { Text("إدخال") }
+    }
+}
+
 /** The ZXing viewfinder, resumed/paused with the composition lifecycle. */
 @Composable
-private fun ScannerView(continuous: Boolean, onBarcode: (String) -> Unit) {
+private fun ScannerView(continuous: Boolean, torchOn: Boolean, onBarcode: (String) -> Unit) {
     val context = LocalContext.current
     // Acceptance-gate state for continuous mode: the last code DELIVERED to the
     // caller and when. Held outside the view's remember block so the callback —
@@ -269,6 +334,10 @@ private fun ScannerView(continuous: Boolean, onBarcode: (String) -> Unit) {
                 override fun possibleResultPoints(resultPoints: List<ResultPoint>?) = Unit
             })
         }
+    }
+    // Torch (1.5 A2): the embedded ZXing view owns the camera torch.
+    LaunchedEffect(torchOn) {
+        if (torchOn) barcodeView.setTorchOn() else barcodeView.setTorchOff()
     }
     DisposableEffect(barcodeView) {
         barcodeView.resume()

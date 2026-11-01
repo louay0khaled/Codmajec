@@ -95,12 +95,10 @@ import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.theme.AccentAmber
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.ThmanyahFamily
-import com.louay.storepos.ui.theme.BrandIdentities
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalDarkTheme
 import com.louay.storepos.ui.theme.AccentGreen
 import com.louay.storepos.ui.theme.AccentRed
-import com.louay.storepos.ui.theme.mixColors
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
@@ -346,22 +344,6 @@ fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
             maxLines = 1,
             softWrap = false
         )
-    }
-}
-
-/**
- * The brand gradient (drawer header band): for INSTAGRAM it IS the famous
- * five-stop gradient; for every other identity it is the identity's own
- * primary deepened toward black — one gradient language, nine colors.
- */
-@Composable
-fun primaryGradient(): Brush {
-    val gradient = BrandIdentities[LocalAppTheme.current]?.gradient
-    val primary = MaterialTheme.colorScheme.primary
-    return if (gradient != null) {
-        Brush.linearGradient(gradient)
-    } else {
-        Brush.linearGradient(listOf(primary, mixColors(primary, Color.Black, 0.28f)))
     }
 }
 
@@ -669,43 +651,10 @@ fun TertiaryTextButton(
     }
 }
 
-/** The v4 danger action: brick text on the error-container pill (never a saturated fill). */
-@Composable
-fun GhostDangerButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .height(48.dp)
-            .animatedPress(interaction, pressedScale = PressSpec.Button),
-        interactionSource = interaction,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            disabledContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-            disabledContentColor = MaterialTheme.colorScheme.onErrorContainer
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
-}
-
 /**
- * The v4 icon action: a 44dp SAND CIRCLE with a brown icon; [selected]
- * fills it terracotta with a cream icon. Press-spring included.
+ * The v4 icon action: a 48dp SAND CIRCLE (1.5-A1: the 48dp touch floor)
+ * with a brown icon; [selected] fills it terracotta with a cream icon.
+ * Press-spring included.
  */
 @Composable
 fun IconActionButton(
@@ -719,7 +668,7 @@ fun IconActionButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(
                 if (selected) MaterialTheme.colorScheme.primary
@@ -827,7 +776,7 @@ private fun StepperButton(icon: ImageVector, onClick: () -> Unit, enabled: Boole
         modifier = Modifier
             .animatedPress(interaction, pressedScale = PressSpec.Icon)
             .warmShadow(4.dp, CircleShape, MaterialTheme.colorScheme.primary)
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface)
             .clickable(
@@ -985,59 +934,6 @@ fun AppDecimalField(
         supportingText = supportingText,
         leadingIcon = leadingIcon
     )
-}
-
-/** The v4 search field: the [SearchPill] form under the field-family name. */
-@Composable
-fun AppSearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    placeholder: String = "بحث"
-) {
-    SearchPill(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        placeholder = placeholder
-    )
-}
-
-/** Dashboard stat card, v4 skin: peach squircle chip + Baloo value + caption. */
-@Composable
-fun StatCard(
-    title: String,
-    value: String,
-    icon: ImageVector,
-    chipColor: Color,
-    modifier: Modifier = Modifier
-) {
-    PremiumCard(modifier = modifier) {
-        Column(Modifier.padding(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(chipColor.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = chipColor, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                value,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
 }
 
 /** Stock status: green available / amber low (<threshold) / red out. Pill badge. */
@@ -1556,7 +1452,7 @@ fun SearchPill(
             {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable { onScan() },
@@ -1612,24 +1508,12 @@ fun SegmentedGroup(
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             val interaction = remember { MutableInteractionSource() }
+            // 1.5-A1: the HIT box is 48dp tall; the visible pill keeps its
+            // 40dp height inside it (nested — the look is unchanged).
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .then(
-                        if (selected) {
-                            Modifier.warmShadow(
-                                4.dp, CircleShape, MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clip(CircleShape)
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.surface
-                        else Color.Transparent
-                    )
+                    .height(48.dp)
                     .animatedPress(interaction, pressedScale = PressSpec.Button)
                     .clickable(
                         interactionSource = interaction,
@@ -1637,15 +1521,36 @@ fun SegmentedGroup(
                     ) { onSelect(index) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    label,
-                    style = ChipTextStyle,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .then(
+                            if (selected) {
+                                Modifier.warmShadow(
+                                    4.dp, CircleShape, MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.surface
+                            else Color.Transparent
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = ChipTextStyle,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -1860,27 +1765,35 @@ private fun PriceModeToggle(
             PriceEntryMode.USD to "$"
         ).forEach { (option, label) ->
             val selected = mode == option
+            // 1.5-A1: the HIT box is 48dp tall; the visible pill keeps its
+            // compact 28dp height inside it (nested — look unchanged).
             Box(
                 modifier = Modifier
-                    .height(ChipTokens.HeightCompact)
-                    .clip(CircleShape)
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.surface
-                        else Color.Transparent
-                    )
-                    .clickable { onSelect(option) }
-                    .padding(horizontal = 10.dp),
+                    .height(48.dp)
+                    .clickable { onSelect(option) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    label,
-                    style = ChipTextStyle,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(
+                    modifier = Modifier
+                        .height(ChipTokens.HeightCompact)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.surface
+                            else Color.Transparent
+                        )
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = ChipTextStyle,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -1963,36 +1876,6 @@ fun MoneyHero(
         style = MaterialTheme.typography.displayLarge.copy(fontSize = size),
         color = color
     )
-}
-
-/**
- * Tonal content card (v4): 28dp on the warm sand tier (surfaceContainer),
- * no shadow, no border — the quiet workhorse under [StatTile] and form
- * sections.
- */
-@Composable
-fun TonalCard(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    content: @Composable () -> Unit
-) {
-    val colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
-    )
-    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    val shape = RoundedCornerShape(28.dp)
-    if (onClick != null) {
-        val interaction = remember { MutableInteractionSource() }
-        Card(
-            modifier = modifier.animatedPress(interaction, pressedScale = PressSpec.Card),
-            shape = shape, colors = colors, elevation = elevation,
-            onClick = onClick, interactionSource = interaction
-        ) { content() }
-    } else {
-        Card(
-            modifier = modifier, shape = shape, colors = colors, elevation = elevation
-        ) { content() }
-    }
 }
 
 /** Compact stat (v4): a [WarmCard] with a PEACH squircle icon, Baloo value, caption. */
