@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -90,15 +92,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.session.AppTheme
-import com.louay.storepos.ui.theme.AccentAmber
+import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalDarkTheme
-import com.louay.storepos.ui.theme.AccentGreen
-import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
@@ -313,8 +315,8 @@ fun SectionHeader(
 @Composable
 fun MoneyChip(text: String, debt: Boolean = false, settled: Boolean = false) {
     val color = when {
-        debt -> AccentRed
-        settled -> AccentGreen
+        debt -> LocalSemanticColors.current.danger
+        settled -> LocalSemanticColors.current.success
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
@@ -513,6 +515,46 @@ fun SecondaryButton(
             contentColor = MaterialTheme.colorScheme.onPrimary,
             disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
             disabledContentColor = MaterialTheme.colorScheme.onPrimary
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * The v4 danger action (1.5 wave B): the SecondaryButton's twin in the
+ * error family — a 52dp ERROR pill, onError text — worn ONLY by the
+ * confirm button of destructive [AppDialog]s (deletes, discards), never
+ * as a general screen action.
+ */
+@Composable
+fun DangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .animatedPress(interaction, pressedScale = PressSpec.Button)
+            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.error)
+            .height(52.dp),
+        interactionSource = interaction,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+            disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f),
+            disabledContentColor = MaterialTheme.colorScheme.onError
         ),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
     ) {
@@ -780,9 +822,9 @@ fun stockStatusOf(quantity: Double, threshold: Double = 5.0): StockStatus = when
 @Composable
 fun StatusBadge(quantity: Double, threshold: Double = 5.0) {
     val (label, color) = when (stockStatusOf(quantity, threshold)) {
-        StockStatus.AVAILABLE -> "متوفر" to AccentGreen
-        StockStatus.LOW -> "منخفض" to AccentAmber
-        StockStatus.OUT -> "نافد" to AccentRed
+        StockStatus.AVAILABLE -> "متوفر" to LocalSemanticColors.current.success
+        StockStatus.LOW -> "منخفض" to LocalSemanticColors.current.warning
+        StockStatus.OUT -> "نافد" to LocalSemanticColors.current.danger
     }
     Row(
         modifier = Modifier
@@ -809,9 +851,9 @@ fun StatusBadge(quantity: Double, threshold: Double = 5.0) {
 @Composable
 fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, threshold: Double = 5.0) {
     val color = when (stockStatusOf(quantity, threshold)) {
-        StockStatus.AVAILABLE -> AccentGreen
-        StockStatus.LOW -> AccentAmber
-        StockStatus.OUT -> AccentRed
+        StockStatus.AVAILABLE -> LocalSemanticColors.current.success
+        StockStatus.LOW -> LocalSemanticColors.current.warning
+        StockStatus.OUT -> LocalSemanticColors.current.danger
     }
     Row(
         modifier = modifier
@@ -1017,7 +1059,7 @@ fun CustomerFormDialog(
                     Text(
                         "بدون رقم هاتف: لا إرسال واتساب",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = AccentAmber
+                        color = LocalSemanticColors.current.warning
                     )
                 }
                 error?.let {
@@ -1661,7 +1703,7 @@ private fun SoftTintChip(text: String, color: Color, modifier: Modifier = Modifi
 /** Invoice-kind badge: purchases read amber, sales read green — soft tints only. */
 @Composable
 fun KindBadge(text: String, purchase: Boolean, modifier: Modifier = Modifier) {
-    SoftTintChip(text, if (purchase) AccentAmber else AccentGreen, modifier)
+    SoftTintChip(text, if (purchase) LocalSemanticColors.current.warning else LocalSemanticColors.current.success, modifier)
 }
 
 /** Balance chip: [MoneyChip]'s language in the soft-tint anatomy. */
@@ -1673,8 +1715,8 @@ fun BalanceChip(
     settled: Boolean = false
 ) {
     val color = when {
-        debt -> AccentRed
-        settled -> AccentGreen
+        debt -> LocalSemanticColors.current.danger
+        settled -> LocalSemanticColors.current.success
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     SoftTintChip(text, color, modifier)
@@ -1706,6 +1748,102 @@ fun AppSheet(
         },
         content = content
     )
+}
+
+/** The two AppDialog voices: a normal confirmation, and a destructive one. */
+enum class AppDialogKind { Confirm, Danger }
+
+/**
+ * THE shared dialog (1.5 wave B): every confirm/delete/form dialog in
+ * the app rides this one component instead of a raw AlertDialog, so
+ * dialogs stop improvising their own shapes and buttons.
+ *
+ * Warm Artisan skin: the identity paper surface at a 28dp radius with
+ * the warm primary-tinted shadow (the WarmCard treatment), title in
+ * titleLarge Bold, body in bodyMedium onSurfaceVariant. Buttons are
+ * the unified family — [SandButton] to dismiss, [PrimaryButton] to
+ * confirm, [DangerButton] when [kind] is [AppDialogKind.Danger] — so
+ * they carry PressSpec and the master motion switch for free.
+ *
+ * Either [message] (plain text) or [content] (form fields, pickers,
+ * custom rows) supplies the body; both may be given together. Pass
+ * [dismissText] = null for single-action notices. Call-site state
+ * stays OUTSIDE this call (as with AlertDialog before it), so
+ * [onConfirm] can read the form state the dialog edits. Digits stay
+ * Western: call sites format numbers with [Numbers] exactly as before.
+ */
+@Composable
+fun AppDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    content: (@Composable ColumnScope.() -> Unit)? = null,
+    dismissText: String? = "إلغاء",
+    onDismiss: (() -> Unit)? = null,
+    kind: AppDialogKind = AppDialogKind.Confirm,
+    confirmEnabled: Boolean = true
+) {
+    val shape = RoundedCornerShape(28.dp)
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            message?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            content?.let { it() }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (dismissText != null) {
+                    SandButton(
+                        text = dismissText,
+                        onClick = { (onDismiss ?: onDismissRequest)() },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                when (kind) {
+                    AppDialogKind.Confirm -> PrimaryButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        enabled = confirmEnabled,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AppDialogKind.Danger -> DangerButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        enabled = confirmEnabled,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
 }
 
 
