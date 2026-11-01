@@ -30,11 +30,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.rememberBringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -135,6 +141,25 @@ class VariantDraft(
      * the product-level warning's state shape.
      */
     var barcodeOwnerName by mutableStateOf<String?>(null)
+    /** 1.5-B: collapsed by the user; new drafts start expanded. */
+    var expanded by mutableStateOf(true)
+    /** 1.5-B: scroll target when this draft is the first validation error. */
+    val bringRequester = BringIntoViewRequester()
+
+    /**
+     * 1.5-B duplicate (نسخ): same name, stock and price entries, as a NEW
+     * row (id 0). The barcode is deliberately left BLANK — copying it
+     * would stamp a duplicate-code warning on the copy at once.
+     * seededSyp stays null, correctly: the copy has no stored row yet.
+     */
+    fun copyDraft(): VariantDraft {
+        val copy = VariantDraft(name = name, qtyText = qtyText)
+        copy.sellEntry.text = sellEntry.text
+        copy.sellEntry.mode = sellEntry.mode
+        copy.purchaseEntry.text = purchaseEntry.text
+        copy.purchaseEntry.mode = purchaseEntry.mode
+        return copy
+    }
 
     fun toEntity(
         productId: Long,
@@ -315,6 +340,14 @@ fun ProductEditScreen(
     var categoryMenuOpen by remember { mutableStateOf(false) }
     var scanTarget by remember { mutableStateOf<VariantDraft?>(null) }
     var deletingDraft by remember { mutableStateOf<VariantDraft?>(null) }
+    // 1.5-B: hoisted scroll state + bring-into-view targets for the
+    // scroll-to-first-error behaviour, and which field the error
+    // belongs to ("name" / "quantity" / "price" / "variant:<i>").
+    val scrollState = rememberScrollState()
+    val nameRequester = rememberBringIntoViewRequester()
+    val priceRequester = rememberBringIntoViewRequester()
+    val quantityRequester = rememberBringIntoViewRequester()
+    var errorField by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(productId, displayUnit) {
         displayUnit?.let { viewModel.init(productId, it) }
@@ -411,7 +444,7 @@ fun ProductEditScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = editSidePad, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -426,59 +459,15 @@ fun ProductEditScreen(
             )
         }
 
-        // Photo picker — preview shows the stored 3:4 frame (auto-cropped on intake).
-        EditSection("الصورة") {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ProductImage(
-                    path = form.imagePath,
-                    modifier = Modifier
-                        .fillMaxWidth(0.62f)
-                        .aspectRatio(3f / 4f)
-                        .clip(RoundedCornerShape(20.dp)),
-                    placeholderIcon = Icons.Filled.Image
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EditTonalButton(onClick = {
-                        val (file, uri) = container.imageStore.newCameraTarget()
-                        pendingCapture = file
-                        pendingCaptureUri = uri
-                        if (ContextCompat.checkSelfPermission(
-                                context, Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                        ) {
-                            runCatching { cameraLauncher.launch(uri) }
-                                .onFailure {
-                                    Toast.makeText(context, "تعذّر فتح الكاميرا", Toast.LENGTH_SHORT).show()
-                                }
-                        } else {
-                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                        }
-                    }) {
-                        Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.padding(horizontal = 4.dp))
-                        Text("التقاط صورة")
-                    }
-                    EditTonalButton(onClick = { galleryLauncher.launch("image/*") }) {
-                        Icon(Icons.Filled.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.padding(horizontal = 4.dp))
-                        Text("من المعرض")
-                    }
-                    if (form.imagePath != null) {
-                        EditTonalButton(onClick = { form.imagePath = null }) { Text("إزالة") }
-                    }
-                }
-            }
-        }
-
         EditSection("بيانات أساسية") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 EditField(
                     value = form.name,
-                    onValueChange = { form.name = it; error = null },
-                    label = "اسم المنتج"
+                    onValueChange = { form.name = it; error = null; errorField = null },
+                    label = "اسم المنتج",
+                    modifier = Modifier.bringIntoViewRequester(nameRequester),
+                    isError = errorField == "name",
+                    supportingText = if (errorField == "name") error else null
                 )
 
         // Barcode: typed (keyboards/HID scanners) or scanned with the camera.
@@ -488,7 +477,7 @@ fun ProductEditScreen(
         ) {
             EditField(
                 value = form.barcode,
-                onValueChange = { form.barcode = it; error = null },
+                onValueChange = { form.barcode = it; error = null; errorField = null },
                 label = "الباركود (اختياري)",
                 modifier = Modifier.weight(1f)
             )
@@ -545,15 +534,65 @@ fun ProductEditScreen(
             }
         }
 
+        EditSection("التسعير", Modifier.bringIntoViewRequester(priceRequester)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        UnifiedPriceField(
+            state = form.purchaseEntry,
+            label = "سعر الشراء",
+            usdEnabled = usdEnabled,
+            rateQuote = rateQuote,
+            isSell = false,
+            displayUnit = form.displayUnit,
+            modifier = Modifier.fillMaxWidth(),
+            onChanged = { error = null; errorField = null }
+        )
+        UnifiedPriceField(
+            state = form.sellEntry,
+            label = "سعر البيع",
+            usdEnabled = usdEnabled,
+            rateQuote = rateQuote,
+            isSell = true,
+            displayUnit = form.displayUnit,
+            modifier = Modifier.fillMaxWidth(),
+            onChanged = { error = null; errorField = null }
+        )
+        if (errorField == "price") {
+            error?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        if (showPriceWarning) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.WarningAmber, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text(
+                    "سعر البيع لا يتجاوز سعر الشراء",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+            }
+        }
+
         EditSection("المخزون") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (form.variants.isEmpty()) {
                 EditField(
                     value = form.quantityText,
-                    onValueChange = { form.quantityText = Numbers.sanitizeDecimal(it); error = null },
+                    onValueChange = { form.quantityText = Numbers.sanitizeDecimal(it); error = null; errorField = null },
                     label = if (isEdit) "الكمية الحالية" else "الكمية الابتدائية",
                     keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).bringIntoViewRequester(quantityRequester),
+                    isError = errorField == "quantity",
+                    supportingText = if (errorField == "quantity") error else null
                 )
             } else {
                 // With variants, stock lives on the variant rows — the
@@ -599,75 +638,58 @@ fun ProductEditScreen(
         }
         }
 
-        EditSection("التسعير") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        UnifiedPriceField(
-            state = form.purchaseEntry,
-            label = "سعر الشراء",
-            usdEnabled = usdEnabled,
-            rateQuote = rateQuote,
-            isSell = false,
-            displayUnit = form.displayUnit,
-            modifier = Modifier.fillMaxWidth(),
-            onChanged = { error = null }
-        )
-        UnifiedPriceField(
-            state = form.sellEntry,
-            label = "سعر البيع",
-            usdEnabled = usdEnabled,
-            rateQuote = rateQuote,
-            isSell = true,
-            displayUnit = form.displayUnit,
-            modifier = Modifier.fillMaxWidth(),
-            onChanged = { error = null }
-        )
-        if (showPriceWarning) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Filled.WarningAmber, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error
-                )
-                Spacer(Modifier.padding(horizontal = 4.dp))
-                Text(
-                    "سعر البيع لا يتجاوز سعر الشراء",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-            }
-        }
-
         // Variants section (v1.6): one level, owner-named (أحمر — L …). Each
         // variant carries its own stock, optional price overrides and barcode.
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EditSectionTitle("المتغيرات (اختياري)")
                 Spacer(Modifier.weight(1f))
-                EditTonalButton(onClick = { form.variants.add(VariantDraft()); error = null }) {
+                EditTonalButton(onClick = { form.variants.add(VariantDraft()); error = null; errorField = null }) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.padding(horizontal = 4.dp))
                     Text("إضافة متغير")
                 }
             }
-            form.variants.forEach { draft ->
+            form.variants.forEachIndexed { index, draft ->
                 WarmCard(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(draft.bringRequester),
                     contentPadding = PaddingValues(16.dp)
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // 1.5-B: NUMBERED, collapsible header — «متغير 1/2/…»
+                        // with the name as summary, نسخ (duplicate) and
+                        // حذف. The fields below live inside if (expanded).
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            EditField(
-                                value = draft.name,
-                                onValueChange = { draft.name = it; error = null },
-                                label = "اسم المتغير (مثال: أحمر — L)",
+                            IconButton(onClick = { draft.expanded = !draft.expanded }) {
+                                Icon(
+                                    if (draft.expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                    contentDescription = if (draft.expanded) "طي المتغير" else "فتح المتغير"
+                                )
+                            }
+                            Text(
+                                "متغير ${index + 1}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                draft.name.ifBlank { "بدون اسم" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
+                            IconButton(onClick = {
+                                val at = form.variants.indexOf(draft) + 1
+                                form.variants.add(at, draft.copyDraft())
+                                error = null
+                                errorField = null
+                            }) {
+                                Icon(Icons.Filled.ContentCopy, contentDescription = "نسخ المتغير")
+                            }
                             IconButton(onClick = { deletingDraft = draft }) {
                                 Icon(
                                     Icons.Filled.Delete, contentDescription = "حذف المتغير",
@@ -675,87 +697,149 @@ fun ProductEditScreen(
                                 )
                             }
                         }
-                        UnifiedPriceField(
-                            state = draft.purchaseEntry,
-                            label = "سعر الشراء (اختياري)",
-                            usdEnabled = usdEnabled,
-                            rateQuote = rateQuote,
-                            isSell = false,
-                            displayUnit = form.displayUnit,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        UnifiedPriceField(
-                            state = draft.sellEntry,
-                            label = "سعر البيع (اختياري)",
-                            usdEnabled = usdEnabled,
-                            rateQuote = rateQuote,
-                            isSell = true,
-                            displayUnit = form.displayUnit,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        if (draft.expanded) {
                             EditField(
-                                value = draft.barcode,
-                                onValueChange = { draft.barcode = it },
-                                label = "باركود المتغير (اختياري)",
-                                modifier = Modifier.weight(1f)
+                                value = draft.name,
+                                onValueChange = { draft.name = it; error = null; errorField = null },
+                                label = "اسم المتغير (مثال: أحمر — L)",
+                                modifier = Modifier.fillMaxWidth(),
+                                isError = errorField == "variant:$index",
+                                supportingText = if (errorField == "variant:$index") error else null
                             )
-                            EditTonalButton(onClick = { scanTarget = draft }) {
-                                Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.padding(horizontal = 4.dp))
-                                Text("مسح")
-                            }
-                        }
-                        // Soft duplicate-barcode warning for this variant —
-                        // the exact mirror of the product-level check above:
-                        // products AND variants are consulted; the draft's
-                        // own saved row and the product barcode field being
-                        // edited in this same form never warn.
-                        LaunchedEffect(draft.barcode, form.barcode) {
-                            val code = draft.barcode.trim()
-                            if (code.isBlank() || code == form.barcode.trim()) {
-                                draft.barcodeOwnerName = null
-                                return@LaunchedEffect
-                            }
-                            delay(400)
-                            val owner = runCatching {
-                                val productOwner = viewModel.productByBarcode(code)
-                                if (productOwner != null && productOwner.id != (productId ?: -1L)) {
-                                    productOwner.name
-                                } else {
-                                    viewModel.variantByBarcode(code)
-                                        ?.takeIf { it.id != draft.id }
-                                        ?.let { variant ->
-                                            viewModel.productName(variant.productId) ?: variant.name
-                                        }
+                            UnifiedPriceField(
+                                state = draft.purchaseEntry,
+                                label = "سعر الشراء (اختياري)",
+                                usdEnabled = usdEnabled,
+                                rateQuote = rateQuote,
+                                isSell = false,
+                                displayUnit = form.displayUnit,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            UnifiedPriceField(
+                                state = draft.sellEntry,
+                                label = "سعر البيع (اختياري)",
+                                usdEnabled = usdEnabled,
+                                rateQuote = rateQuote,
+                                isSell = true,
+                                displayUnit = form.displayUnit,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                EditField(
+                                    value = draft.barcode,
+                                    onValueChange = { draft.barcode = it },
+                                    label = "باركود المتغير (اختياري)",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                EditTonalButton(onClick = { scanTarget = draft }) {
+                                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.padding(horizontal = 4.dp))
+                                    Text("مسح")
                                 }
-                            }.getOrNull()
-                            draft.barcodeOwnerName = owner
-                        }
-                        draft.barcodeOwnerName?.let { ownerName ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.WarningAmber, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                                Spacer(Modifier.padding(horizontal = 4.dp))
-                                Text(
-                                    "هذا الباركود مسجّل للمنتج «$ownerName»",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
                             }
+                            // Soft duplicate-barcode warning for this variant —
+                            // the exact mirror of the product-level check above:
+                            // products AND variants are consulted; the draft's
+                            // own saved row and the product barcode field being
+                            // edited in this same form never warn.
+                            LaunchedEffect(draft.barcode, form.barcode) {
+                                val code = draft.barcode.trim()
+                                if (code.isBlank() || code == form.barcode.trim()) {
+                                    draft.barcodeOwnerName = null
+                                    return@LaunchedEffect
+                                }
+                                delay(400)
+                                val owner = runCatching {
+                                    val productOwner = viewModel.productByBarcode(code)
+                                    if (productOwner != null && productOwner.id != (productId ?: -1L)) {
+                                        productOwner.name
+                                    } else {
+                                        viewModel.variantByBarcode(code)
+                                            ?.takeIf { it.id != draft.id }
+                                            ?.let { variant ->
+                                                viewModel.productName(variant.productId) ?: variant.name
+                                            }
+                                    }
+                                }.getOrNull()
+                                draft.barcodeOwnerName = owner
+                            }
+                            draft.barcodeOwnerName?.let { ownerName ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.WarningAmber, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(Modifier.padding(horizontal = 4.dp))
+                                    Text(
+                                        "هذا الباركود مسجّل للمنتج «$ownerName»",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                            EditField(
+                                value = draft.qtyText,
+                                onValueChange = { draft.qtyText = Numbers.sanitizeDecimal(it) },
+                                label = "كمية هذا المتغير",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        EditField(
-                            value = draft.qtyText,
-                            onValueChange = { draft.qtyText = Numbers.sanitizeDecimal(it) },
-                            label = "كمية هذا المتغير",
-                            keyboardType = KeyboardType.Decimal,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    }
+                }
+            }
+        }
+
+        // 1.5-B: the photo is a THUMBNAIL at the END of the form (after
+        // stock/variants), not a ~340dp hero above the name — the name
+        // used to sit below the fold on first open. 84x112dp keeps the
+        // stored 3:4 frame; actions sit beside it, not under it.
+        EditSection("الصورة") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProductImage(
+                    path = form.imagePath,
+                    modifier = Modifier
+                        .size(84.dp, 112.dp)
+                        .clip(RoundedCornerShape(20.dp)),
+                    placeholderIcon = Icons.Filled.Image
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    EditTonalButton(onClick = {
+                        val (file, uri) = container.imageStore.newCameraTarget()
+                        pendingCapture = file
+                        pendingCaptureUri = uri
+                        if (ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            runCatching { cameraLauncher.launch(uri) }
+                                .onFailure {
+                                    Toast.makeText(context, "تعذّر فتح الكاميرا", Toast.LENGTH_SHORT).show()
+                                }
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    }) {
+                        Icon(Icons.Filled.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("التقاط صورة")
+                    }
+                    EditTonalButton(onClick = { galleryLauncher.launch("image/*") }) {
+                        Icon(Icons.Filled.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("من المعرض")
+                    }
+                    if (form.imagePath != null) {
+                        EditTonalButton(onClick = { form.imagePath = null }) { Text("إزالة") }
                     }
                 }
             }
@@ -799,14 +883,25 @@ fun ProductEditScreen(
                         val hasVariants = form.variants.isNotEmpty()
                         val qty = Numbers.parseDecimal(form.quantityText)
                         when {
-                            form.name.isBlank() -> error = "اسم المنتج مطلوب"
-                            !hasVariants && form.quantityText.isBlank() -> error = "أدخل الكمية"
+                            form.name.isBlank() -> {
+                                error = "اسم المنتج مطلوب"
+                                errorField = "name"
+                                scope.launch { nameRequester.bringIntoView() }
+                            }
+                            !hasVariants && form.quantityText.isBlank() -> {
+                                error = "أدخل الكمية"
+                                errorField = "quantity"
+                                scope.launch { quantityRequester.bringIntoView() }
+                            }
                             // Unified entries (v1.3): a price counts only in
                             // its chosen mode — a typed lira figure, or a
                             // positive dollar peg. A blank (or zero) entry
                             // in either mode is a missing price.
-                            !form.purchaseEntry.hasValue || !form.sellEntry.hasValue ->
+                            !form.purchaseEntry.hasValue || !form.sellEntry.hasValue -> {
                                 error = "أدخل سعر الشراء وسعر البيع"
+                                errorField = "price"
+                                scope.launch { priceRequester.bringIntoView() }
+                            }
                             // dev.7 guard, kept: CREATE + $ mode + NO rate
                             // quote — the peg has no stored SYP to fall back
                             // to and cannot resolve, so the product would
@@ -816,11 +911,32 @@ fun ProductEditScreen(
                             // no guard is needed there.
                             !isEdit && rateQuote == null &&
                                 (form.sellEntry.mode == PriceEntryMode.USD ||
-                                    form.purchaseEntry.mode == PriceEntryMode.USD) ->
+                                    form.purchaseEntry.mode == PriceEntryMode.USD) -> {
                                 error = "أدخل سعر الليرة أو اجلب سعر الصرف"
+                                errorField = "price"
+                                scope.launch { priceRequester.bringIntoView() }
+                            }
                             (storedPurchase ?: 0.0) < 0 || (storedSell ?: 0.0) < 0 ||
-                                (!hasVariants && qty < 0) -> error = "لا يمكن إدخال قيم سالبة"
-                            form.variants.any { it.name.isBlank() } -> error = "أدخل اسم كل متغير أو احذفه"
+                                (!hasVariants && qty < 0) -> {
+                                error = "لا يمكن إدخال قيم سالبة"
+                                if (!hasVariants && qty < 0) {
+                                    errorField = "quantity"
+                                    scope.launch { quantityRequester.bringIntoView() }
+                                } else {
+                                    errorField = "price"
+                                    scope.launch { priceRequester.bringIntoView() }
+                                }
+                            }
+                            form.variants.any { it.name.isBlank() } -> {
+                                error = "أدخل اسم كل متغير أو احذفه"
+                                val firstBlank = form.variants.indexOfFirst { it.name.isBlank() }
+                                errorField = "variant:$firstBlank"
+                                if (firstBlank >= 0) {
+                                    val target = form.variants[firstBlank]
+                                    target.expanded = true
+                                    scope.launch { target.bringRequester.bringIntoView() }
+                                }
+                            }
                             else -> scope.launch {
                                 val variantEntities = form.variants.map {
                                     it.toEntity(
@@ -949,8 +1065,12 @@ private fun EditSectionTitle(title: String) {
 
 /** A titled form group: shared SectionHeader + WarmCard with 18dp inner padding. */
 @Composable
-private fun EditSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun EditSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(title)
         WarmCard(
             modifier = Modifier.fillMaxWidth(),
@@ -973,14 +1093,18 @@ private fun EditField(
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
     readOnly: Boolean = false,
-    trailingIcon: @Composable (() -> Unit)? = null
+    trailingIcon: @Composable (() -> Unit)? = null,
+    // 1.5-B: error state + supporting text for scroll-to-first-error.
+    isError: Boolean = false,
+    supportingText: String? = null
 ) {
     Column(modifier = modifier) {
         Text(
             label,
             style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (isError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(6.dp))
         TextField(
@@ -990,6 +1114,16 @@ private fun EditField(
             singleLine = true,
             readOnly = readOnly,
             trailingIcon = trailingIcon,
+            isError = isError,
+            supportingText = if (supportingText != null) {
+                {
+                    Text(
+                        supportingText,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            } else null,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             shape = RoundedCornerShape(20.dp),
             colors = TextFieldDefaults.colors(
