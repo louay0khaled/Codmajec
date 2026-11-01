@@ -71,6 +71,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
 import com.louay.storepos.ui.components.AnimatedIconButton
@@ -270,6 +271,24 @@ private fun MainShell(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
+    // Bottom-bar customization (Settings → «المظهر», owner orders
+    // 2026-11-02), collected live so a Settings change re-shapes the
+    // bar / its gesture with no app restart.
+    val bottomBarVisible by container.settingsRepository.bottomBarVisible
+        .collectAsStateWithLifecycle(initialValue = true)
+    val bottomBarLiveSwitch by container.settingsRepository.bottomBarLiveSwitch
+        .collectAsStateWithLifecycle(initialValue = true)
+    val bottomBarLongPressMs by container.settingsRepository.bottomBarLongPressMs
+        .collectAsStateWithLifecycle(
+            initialValue = SettingsRepository.DEFAULT_BOTTOM_BAR_LONG_PRESS_MS
+        )
+    val bottomBarLensEnabled by container.settingsRepository.bottomBarLensEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
+    // The owner's ordered bar shortcuts (2026-11-02 refinement),
+    // stored as one encoded string and resolved against the catalog
+    // here — the bar itself stays a pure function of the list.
+    val bottomBarShortcutsEncoded by container.settingsRepository.bottomBarShortcutsEncoded
+        .collectAsStateWithLifecycle(initialValue = "")
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
 
@@ -313,7 +332,12 @@ private fun MainShell(container: AppContainer) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = onSection,
+        // Owner order (2026-11-02): the drawer NEVER opens by a screen
+        // swipe — the edge drag fought the bottom bar's own slide
+        // gesture. It opens from its buttons only: the top-bar menu
+        // button and the bar's «المزيد» cell. No route or drawer
+        // content changes; rows inside still close it on tap.
+        gesturesEnabled = false,
         drawerContent = {
             ModalDrawerSheet(
                 // Material3 names this `drawerContainerColor` (NOT `containerColor`
@@ -438,14 +462,20 @@ private fun MainShell(container: AppContainer) {
             // screens only, so detail screens keep their full height.
             // Scaffold's content padding already lifts screen content
             // above the bar, including the POS sticky checkout strip.
+            // The owner's «إظهار الشريط السفلي» switch (2026-11-02)
+            // hides it entirely — navigation is then drawer-only.
             bottomBar = {
-                if (onSection) {
+                if (onSection && bottomBarVisible) {
                     HotSectionsBottomBar(
                         currentRoute = currentRoute,
                         onNavigateToSection = { route ->
                             navController.navigateToSection(route)
                         },
-                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        liveSwitchEnabled = bottomBarLiveSwitch,
+                        longPressMillis = bottomBarLongPressMs,
+                        lensEnabled = bottomBarLensEnabled,
+                        shortcuts = decodeBottomBarShortcuts(bottomBarShortcutsEncoded)
                     )
                 }
             },
