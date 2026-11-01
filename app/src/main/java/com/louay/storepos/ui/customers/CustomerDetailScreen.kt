@@ -437,6 +437,18 @@ fun CustomerDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = state.debtAmount > 0.0
                     )
+                    // Wave C task 3: debt-reminder contact actions for a
+                    // debtor with a phone — call + WhatsApp quoting the
+                    // live ledger debt (same shared actions as the list).
+                    if (state.debtAmount > 0.0 && customer.phone.isNotBlank()) {
+                        DebtReminderActions(
+                            phone = customer.phone,
+                            message = customerDebtReminderMessage(
+                                customer.name, state.debtAmount, displayUnit
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
             item {
