@@ -181,7 +181,11 @@ class ExportRepository(
                     "المتغيرات (الاسم: الكمية @ سعر البيع (${Currency.displayUnitLabel(unit)}))"
                 ),
                 rows = rows,
-                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 16.0, 24.0, 44.0)
+                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 16.0, 24.0, 44.0),
+                // 1.5 A2: register sheet — filter + totals over the
+                // stock-value money column (price columns are not summed).
+                autoFilter = true,
+                totalsColumns = setOf(8)
             )
         )
     }
@@ -243,11 +247,16 @@ class ExportRepository(
                     XlsxCell.Text(status)
                 )
             },
-            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 24.0)
+            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 24.0),
+            // 1.5 A2: register sheet — filter + totals over all money columns.
+            autoFilter = true,
+            totalsColumns = setOf(2, 3, 4, 5, 6)
         )
         val paymentsSheet = XlsxSheet(
             name = "المدفوعات",
             headers = listOf("التاريخ", "الزبون", moneyHeader("المبلغ", unit), "ملاحظات"),
+            autoFilter = true,
+            totalsColumns = setOf(2),
             rows = payments.map { payment ->
                 listOf(
                     XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
@@ -274,7 +283,10 @@ class ExportRepository(
                     )
                 } else null
             },
-            columnWidths = listOf(30.0, 22.0)
+            columnWidths = listOf(30.0, 22.0),
+            // 1.5 A2: register sheet — filter + total over the balance column.
+            autoFilter = true,
+            totalsColumns = setOf(1)
         )
         return listOf(balanceSheet, paymentsSheet, debtsSheet)
     }
@@ -337,10 +349,17 @@ class ExportRepository(
                     }
                 )
             },
-            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 15.0, 16.0, 14.0, 20.0, 22.0)
+            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 15.0, 15.0, 16.0, 14.0, 20.0, 22.0),
+            // 1.5 A2: register sheet — filter + totals over the SYP money
+            // columns (the invoice-currency total mixes currencies and
+            // the captured rate is not summed).
+            autoFilter = true,
+            totalsColumns = setOf(3, 4, 5, 6)
         )
         val itemsSheet = XlsxSheet(
             name = "بنود المبيعات",
+            autoFilter = true,
+            totalsColumns = setOf(5),
             headers = listOf(
                 "الفاتورة", "المنتج", "الوحدة", "الكمية",
                 moneyHeader("سعر الوحدة", unit), moneyHeader("المجموع", unit)
@@ -383,7 +402,10 @@ class ExportRepository(
                     XlsxCell.Text(summary)
                 )
             },
-            columnWidths = listOf(24.0, 16.0, 28.0, 15.0, 18.0, 60.0)
+            columnWidths = listOf(24.0, 16.0, 28.0, 15.0, 18.0, 60.0),
+            // 1.5 A2: register sheet — filter + totals over both money columns.
+            autoFilter = true,
+            totalsColumns = setOf(3, 4)
         )
     }
 
@@ -439,10 +461,16 @@ class ExportRepository(
                     }
                 )
             },
-            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 17.0, 16.0, 14.0, 20.0, 22.0)
+            columnWidths = listOf(16.0, 24.0, 28.0, 15.0, 15.0, 17.0, 16.0, 14.0, 20.0, 22.0),
+            // 1.5 A2: register sheet — filter + totals over the SYP money
+            // columns (currency total / captured rate not summed, as sales).
+            autoFilter = true,
+            totalsColumns = setOf(3, 4, 5)
         )
         val itemsSheet = XlsxSheet(
             name = "بنود المشتريات",
+            autoFilter = true,
+            totalsColumns = setOf(5),
             headers = listOf(
                 "الفاتورة", "المنتج", "الوحدة", "الكمية",
                 moneyHeader("سعر الشراء", unit), moneyHeader("المجموع", unit)
@@ -510,11 +538,16 @@ class ExportRepository(
                     XlsxCell.Text(status)
                 )
             },
-            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0, 18.0, 24.0)
+            columnWidths = listOf(30.0, 18.0, 18.0, 18.0, 18.0, 18.0, 24.0),
+            // 1.5 A2: register sheet — filter + totals over all money columns.
+            autoFilter = true,
+            totalsColumns = setOf(2, 3, 4, 5)
         )
         val paymentsSheet = XlsxSheet(
             name = "دفعات المورّدين",
             headers = listOf("التاريخ", "المورّد", moneyHeader("المبلغ", unit), "ملاحظات"),
+            autoFilter = true,
+            totalsColumns = setOf(2),
             rows = supplierPayments.map { payment ->
                 listOf(
                     XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
