@@ -23,16 +23,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,8 +52,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,8 +65,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.InvoiceWithItems
+import com.louay.storepos.data.local.PaymentEntity
 import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.repo.SalesRepository
+import com.louay.storepos.data.repo.isReturnCredit
 import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.ui.components.EmptyState
@@ -93,6 +102,17 @@ class InvoiceViewModel(
     /** 1.5-A1: false until the load settles — «غير موجودة» never flashes during loading. */
     val dataLoaded = MutableStateFlow(false)
     val returns = MutableStateFlow<List<ReturnEntity>>(emptyList())
+
+    /**
+     * Wave C task 2: ONLY this invoice's pinned cash payments — the
+     * sale-time «دفعة عند البيع» row plus later settlements recorded
+     * against this invoice (SalesRepository.recordInvoicePayment).
+     * Unlinked «تسديد دفعة» rows (invoiceId = null) are customer-level
+     * pool money and deliberately excluded here; the lump مرتجع credit
+     * rows are excluded too (PaymentEntity.isReturnCredit) — they are
+     * bookkeeping notes, not cash. Empty for walk-ins (no ledger rows).
+     */
+    val invoicePayments = MutableStateFlow<List<PaymentEntity>>(emptyList())
     val storeName = MutableStateFlow("")
     val storePhone = MutableStateFlow("")
 
@@ -117,6 +137,15 @@ class InvoiceViewModel(
         }
         viewModelScope.launch {
             val loaded = salesRepository.loadInvoice(invoiceId) ?: return@launch
+            val customerId = loaded.invoice.customerId ?: return@launch
+            salesRepository.observePaymentsByCustomer(customerId).collect { all ->
+                invoicePayments.value = all.filter {
+                    it.invoiceId == invoiceId && !it.isReturnCredit()
+                }
+            }
+        }
+        viewModelScope.launch {
+            val loaded = salesRepository.loadInvoice(invoiceId) ?: return@launch
             val customerId = loaded.invoice.customerId
             if (customerId != null) {
                 salesRepository.observeCustomerLedger(customerId).collect { ledger ->
@@ -132,6 +161,22 @@ class InvoiceViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Wave C task 2: settles THIS invoice only. The repository pins the
+     * row to [invoiceId] and caps it at the live ledger remaining, so
+     * the money can never migrate to another invoice («كل شي لحال»).
+     * Walk-ins are refused here (no customer ledger row exists for them);
+     * the screen hides the settle action for walk-ins, so this is a
+     * backstop, not a reachable path. The ledger + payments flows above
+     * re-emit from the DAO after the insert — no manual refresh.
+     */
+    suspend fun settleInvoice(amount: Double) {
+        val loaded = data.value ?: throw IllegalStateException("الفاتورة غير محمّلة")
+        val customerId = loaded.invoice.customerId
+            ?: throw IllegalStateException("الزبون العابر لا تُسجَّل له دفعات لاحقة")
+        salesRepository.recordInvoicePayment(customerId, invoiceId, amount)
     }
 
     /** (Re)generates the invoice PDF with the current shop identity. Returns the file. */
@@ -244,6 +289,8 @@ fun InvoiceScreen(
     val displayUnit by container.settingsRepository.displayUnit
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val returns by viewModel.returns.collectAsStateWithLifecycle()
+    val invoicePayments by viewModel.invoicePayments.collectAsStateWithLifecycle()
+    var showSettleDialog by remember { mutableStateOf(false) }
     val liveRemaining by viewModel.remaining.collectAsStateWithLifecycle()
     var pdfFile by remember { mutableStateOf<File?>(null) }
     val liveStoreName by viewModel.storeName.collectAsStateWithLifecycle()
@@ -550,6 +597,89 @@ fun InvoiceScreen(
                 }
             }
 
+            // ===== Payment history (Wave C task 2): this invoice ONLY =====
+            // Pinned cash rows from the ledger (sale-time + per-invoice
+            // settlements). For walk-ins there are no ledger rows, so the
+            // sale-time amount comes from the invoice record itself.
+            // The card NEVER shows unlinked customer-pool money: a
+            // تسديد دفعة on the customer account is not this invoice's
+            // payment, even when the ledger's FIFO pool covers part of
+            // this invoice's display remaining — the footnote says so,
+            // so the history sum and the header «المدفوع» can differ
+            // exactly by that pool allocation, by design.
+            WarmCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SectionHeader("سجل دفعات هذه الفاتورة")
+                    if (invoice.customerId == null) {
+                        if (invoice.paid > 0.0) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "دفعة عند البيع — ${Numbers.formatDateTime(invoice.createdAt)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    Currency.displayMoney(invoice.paid, displayUnit),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            Text(
+                                "لا دفعات مسجلة على هذه الفاتورة",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            "زبون عابر: لا تُسجَّل دفعات لاحقة على فواتير الزبون العابر",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (invoicePayments.isEmpty()) {
+                        Text(
+                            "لا دفعات مسجلة على هذه الفاتورة بعد",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        invoicePayments.forEach { payment ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "${payment.note.ifBlank { "دفعة" }} — ${Numbers.formatDateTime(payment.createdAt)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    Currency.displayMoney(payment.amount, displayUnit),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(Spacing.xs))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("مجموع دفعات هذه الفاتورة", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                Currency.displayMoney(invoicePayments.sumOf { it.amount }, displayUnit),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            "تسديدات حساب الزبون العام (غير المرتبطة بفاتورة) لا تظهر هنا؛ إن غطّت جزءًا من متبقي هذه الفاتورة فسيظهر ذلك في «المدفوع» أعلاه فقط",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // ===== Action row: return / print / thermal / PDF / WhatsApp =====
             Row(
                 Modifier.fillMaxWidth(),
@@ -561,6 +691,18 @@ fun InvoiceScreen(
                     modifier = Modifier.weight(1f),
                     onClick = { onRefund(invoiceId) }
                 )
+                // Wave C task 2: per-invoice settlement — registered
+                // customers with something remaining only. The dialog
+                // states the pinned scope; walk-ins get no button (their
+                // payments cannot be recorded against a ledger row).
+                if (invoice.customerId != null && displayRemaining > 0.0) {
+                    V3ActionButton(
+                        icon = Icons.Filled.Payments,
+                        label = "تسديد",
+                        modifier = Modifier.weight(1f),
+                        onClick = { showSettleDialog = true }
+                    )
+                }
                 V3ActionButton(
                     icon = Icons.Filled.Print,
                     label = "طباعة",
@@ -639,4 +781,94 @@ fun InvoiceScreen(
             Spacer(Modifier.height(Spacing.md))
         }
     }
+
+    // Wave C task 2: the pinned-settlement dialog — the scope is stated
+    // in the dialog itself («لهذه الفاتورة فقط»), never implied.
+    if (showSettleDialog) {
+        InvoiceSettleDialog(
+            serial = invoice.serial,
+            remaining = displayRemaining,
+            displayUnit = displayUnit,
+            onDismiss = { showSettleDialog = false },
+            onConfirm = { amount ->
+                scope.launch {
+                    runCatching { viewModel.settleInvoice(amount) }
+                        .onSuccess {
+                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PAYMENT)
+                        }
+                        .onFailure { e ->
+                            Toast.makeText(
+                                context, e.message ?: "تعذر تسجيل الدفعة", Toast.LENGTH_LONG
+                            ).show()
+                        }
+                }
+                showSettleDialog = false
+            }
+        )
+    }
+}
+
+/**
+ * «تسديد دفعة» for ONE sale invoice (Wave C task 2) — the field-for-field
+ * twin of the supplier settlement dialog, but with the opposite scope:
+ * the amount is validated against THIS invoice's live remaining only
+ * and the repository pins the row to the invoice (never pooled).
+ * SYP amount only, in the display unit, converted back to canonical OLD
+ * before validating/storing — the same denomination rule as the
+ * supplier dialog. No currency switching, like the customer dialog.
+ */
+@Composable
+private fun InvoiceSettleDialog(
+    serial: String,
+    remaining: Double,
+    displayUnit: DisplayUnit,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit
+) {
+    var amountText by remember { mutableStateOf("") }
+    var payError by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Payments, contentDescription = null) },
+        title = { Text("تسديد دفعة لهذه الفاتورة") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("الفاتورة: $serial")
+                Text("المتبقي على هذه الفاتورة: ${Currency.displayMoney(remaining, displayUnit)}")
+                Text(
+                    "تُقيَّد الدفعة على هذه الفاتورة فقط ولا تُرحَّل إلى أي فاتورة أخرى",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = Numbers.sanitizeDecimal(it); payError = null },
+                    label = { Text("مبلغ الدفعة (${Currency.displayUnitLabel(displayUnit)})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(onClick = {
+                    amountText = Numbers.editable(Currency.toDisplay(remaining, displayUnit))
+                    payError = null
+                }) { Text("تسديد كامل") }
+                payError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+                when {
+                    amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                    amount > remaining + 0.001 -> payError = "المبلغ أكبر من المتبقي على هذه الفاتورة"
+                    else -> onConfirm(amount)
+                }
+            }) { Text("تسجيل الدفعة") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }
