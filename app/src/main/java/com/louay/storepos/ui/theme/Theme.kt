@@ -29,15 +29,13 @@ import com.louay.storepos.data.session.AppTheme
  * returns each identity's exact scheme for the mode. The 450ms color
  * crossfade on mode switches is kept.
  */
-val PrimaryTeal = Color(0xFF0B7A5C)
-val PrimaryTealDeep = Color(0xFF065C44)
-val PrimaryTealDark = Color(0xFF2FBF93)
-val SecondarySlate = Color(0xFF31566B)
+// 1.5-A1: the retired v3 palette constants (PrimaryTeal/Deep/Dark,
+// SecondarySlate, HairlineLight/Dark) are deleted — grep-verified zero
+// call sites anywhere in the codebase. (The documents' teal constants
+// live inside the PDF/Excel generators themselves, not here.)
 val AccentGreen = Color(0xFF1F9D63)
 val AccentAmber = Color(0xFFB26A00)
 val AccentRed = Color(0xFFC62828)
-val HairlineLight = Color(0xFFE2E8EE)
-val HairlineDark = Color(0xFF2A363D)
 
 // ---------------------------------------------------------------- Identities
 
