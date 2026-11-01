@@ -2,6 +2,11 @@ package com.louay.storepos.ui.customers
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -368,6 +375,17 @@ fun CustomersScreen(
 
     var tab by remember { mutableStateOf(PeopleTab.CUSTOMERS) }
     var query by remember { mutableStateOf("") }
+    // 1.5-B: the ~290dp header collapses with scroll — the title row +
+    // search stay pinned, while the segmented control + summary card
+    // fold away once the list moves, and return on scroll-up. Both
+    // segments share one list state; switching tabs scrolls back to top.
+    val peopleListState = rememberLazyListState()
+    val peopleHeaderCollapsed by remember {
+        derivedStateOf {
+            peopleListState.firstVisibleItemIndex > 0 ||
+                peopleListState.firstVisibleItemScrollOffset > 0
+        }
+    }
     var editing by remember { mutableStateOf<CustomerEntity?>(null) }
     var showDialog by remember { mutableStateOf(false) }
     var editingSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
@@ -403,8 +421,7 @@ fun CustomersScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Column(
-                Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -451,10 +468,22 @@ fun CustomersScreen(
                         }
                     }
                 }
+                Spacer(Modifier.height(Spacing.md))
+                // 1.5-B: collapsible block — segmented control + summary card.
+                AnimatedVisibility(
+                    visible = !peopleHeaderCollapsed,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 SegmentedGroup(
                     options = PeopleTab.entries.map { it.label },
                     selectedIndex = PeopleTab.entries.indexOf(tab),
-                    onSelect = { tab = PeopleTab.entries[it]; query = "" }
+                    onSelect = {
+                        tab = PeopleTab.entries[it]
+                        query = ""
+                        scope.launch { peopleListState.scrollToItem(0) }
+                    }
                 )
                 // Segment summary card: the money owed in this segment's direction.
                 WarmCard(Modifier.fillMaxWidth()) {
@@ -471,6 +500,9 @@ fun CustomersScreen(
                         style = MaterialTheme.typography.headlineSmall
                     )
                 }
+                } // collapsible Column
+                } // AnimatedVisibility
+                Spacer(Modifier.height(Spacing.md))
                 SearchPill(
                     value = query,
                     onValueChange = { query = it },
@@ -505,6 +537,7 @@ fun CustomersScreen(
                             modifier = Modifier.weight(1f)
                         )
                         else -> LazyColumn(
+                            state = peopleListState,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
@@ -610,6 +643,7 @@ fun CustomersScreen(
                             modifier = Modifier.weight(1f)
                         )
                         else -> LazyColumn(
+                            state = peopleListState,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
