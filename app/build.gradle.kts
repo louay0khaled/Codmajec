@@ -71,15 +71,20 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 42
-        // Commercial release "1.2.0" (owner-ordered 2026-10-24): the 1.2
-        // round — dual currency with USD-pegged pricing (DB v9), purchase
-        // invoices + suppliers, professional sound packs, Warm Artisan
-        // design v4 (single identity), storefront launcher icon. Signed
-        // locally with the project keystore; CI artifacts stay unsigned.
-        // Commercial numbering restarted at "1.1.1" (owner's explicit
-        // decision — not a typo for 1.11.x); versionCode rises monotonically.
-        versionName = "1.4-dev.7.1"
+        versionCode = 43
+        // Commercial release "1.4.0" (owner-ordered 2026-11-01): the whole
+        // 1.4 round — Gemini AI assistant (BYOK), per-invoice pinned
+        // payments («كل شي لحال»), seven full tonal rainbow themes on top
+        // of Warm Artisan, real recorded sound Pack C, unified spring
+        // motion, rotated-barcode scanning, R8-minified builds, and the
+        // re-cut launcher icon (transparent storefront cutout filling the
+        // adaptive-icon bounds over a FULLY TRANSPARENT background layer —
+        // owner's explicit call, 2026-11-01).
+        // Signed locally with the project keystore; CI artifacts stay
+        // unsigned. Commercial numbering restarted at "1.1.1" (owner's
+        // explicit decision — not a typo for 1.11.x); versionCode rises
+        // monotonically.
+        versionName = "1.4.0"
         vectorDrawables {
             useSupportLibrary = true
         }
