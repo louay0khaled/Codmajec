@@ -259,7 +259,7 @@ class ExportRepository(
             totalsColumns = setOf(2),
             rows = payments.map { payment ->
                 listOf(
-                    XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
+                    XlsxCell.Date(payment.createdAt),
                     XlsxCell.Text(customerName[payment.customerId] ?: "—"),
                     XlsxCell.Num(Currency.toDisplay(payment.amount, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(payment.note)
@@ -333,7 +333,7 @@ class ExportRepository(
                 val paidDisplay = invoice.total - invoiceReturns - liveRemaining
                 listOf(
                     XlsxCell.Text(invoice.serial),
-                    XlsxCell.Text(Numbers.formatDateTime(invoice.createdAt)),
+                    XlsxCell.Date(invoice.createdAt),
                     XlsxCell.Text(invoice.customerName),
                     XlsxCell.Num(Currency.toDisplay(invoice.total, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Num(Currency.toDisplay(invoiceReturns, unit), XlsxNumFormat.MONEY),
@@ -394,7 +394,7 @@ class ExportRepository(
                 val summary = parseReturnItems(ret.itemsJson)
                     .joinToString("، ") { line -> "${line.name} × ${Numbers.qty(line.qty)}" }
                 listOf(
-                    XlsxCell.Text(Numbers.formatDateTime(ret.createdAt)),
+                    XlsxCell.Date(ret.createdAt),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.serial ?: "—"),
                     XlsxCell.Text(invoiceById[ret.invoiceId]?.customerName ?: "—"),
                     XlsxCell.Num(Currency.toDisplay(ret.total, unit), XlsxNumFormat.MONEY),
@@ -446,7 +446,7 @@ class ExportRepository(
                 val liveRemaining = remainingByPurchase[purchase.id] ?: purchase.remaining
                 listOf(
                     XlsxCell.Text(purchase.serial),
-                    XlsxCell.Text(Numbers.formatDateTime(purchase.createdAt)),
+                    XlsxCell.Date(purchase.createdAt),
                     XlsxCell.Text(purchase.supplierName),
                     XlsxCell.Num(Currency.toDisplay(purchase.total, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Num(Currency.toDisplay(purchase.total - liveRemaining, unit), XlsxNumFormat.MONEY),
@@ -550,7 +550,7 @@ class ExportRepository(
             totalsColumns = setOf(2),
             rows = supplierPayments.map { payment ->
                 listOf(
-                    XlsxCell.Text(Numbers.formatDateTime(payment.createdAt)),
+                    XlsxCell.Date(payment.createdAt),
                     XlsxCell.Text(supplierName[payment.supplierId] ?: "—"),
                     XlsxCell.Num(Currency.toDisplay(payment.amount, unit), XlsxNumFormat.MONEY),
                     XlsxCell.Text(payment.note)
@@ -616,7 +616,7 @@ class ExportRepository(
 
         fun row(label: String, value: XlsxCell) = listOf(XlsxCell.Text(label), value)
         val summaryRows = mutableListOf(
-            row("تاريخ التقرير", XlsxCell.Text(Numbers.formatDateTime(System.currentTimeMillis()))),
+            row("تاريخ التقرير", XlsxCell.Date(System.currentTimeMillis())),
             row("عدد المنتجات", XlsxCell.Num(products.size.toDouble())),
             row("قيمة المخزون بسعر الشراء $u", XlsxCell.Num(Currency.toDisplay(stockValue, unit), XlsxNumFormat.MONEY)),
             row("عدد الزبائن", XlsxCell.Num(customers.size.toDouble())),
