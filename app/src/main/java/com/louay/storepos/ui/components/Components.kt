@@ -168,17 +168,6 @@ fun WarmCard(
     )
 }
 
-/** The classic card name, v4 form: [AppCard] IS [WarmCard] (same contract family). */
-@Composable
-fun AppCard(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
-    content: @Composable ColumnScope.() -> Unit
-) {
-    WarmCard(modifier = modifier, onClick = onClick, contentPadding = contentPadding, content = content)
-}
-
 /**
  * Design card, v4 skin («دافئ حرفي»): the paper surface at a 28dp radius
  * with the warm primary-tinted shadow — no border, no tonal flatness.
@@ -442,8 +431,11 @@ fun rememberAppVersionName(fallback: String = "1.3"): String {
 /**
  * The hero action button, v4 skin: a 56dp AMBER full pill with warm ink
  * text (Baloo Bold — the labelLarge role) and an amber-tinted warm
- * shadow. The one dominant action per screen wears this. Same
- * name/signature as always; [PrimaryButton] is its contract twin.
+ * shadow. The one dominant action per screen wears this.
+ *
+ * Deprecated-internal: this body was byte-identical to [PrimaryButton];
+ * the name is kept for its call sites and now delegates, so the button
+ * is implemented exactly once.
  */
 @Composable
 fun GradientButton(
@@ -453,30 +445,13 @@ fun GradientButton(
     enabled: Boolean = true,
     icon: ImageVector? = null
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Button(
+    PrimaryButton(
+        text = text,
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
-        modifier = modifier
-            .animatedPress(interaction, pressedScale = PressSpec.Button)
-            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f)
-            .height(56.dp),
-        interactionSource = interaction,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.secondary,
-            contentColor = MaterialTheme.colorScheme.onSecondary,
-            disabledContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onSecondary
-        ),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-    }
+        icon = icon
+    )
 }
 
 /** The v4 primary action: a 56dp AMBER full pill — see [GradientButton]. */
@@ -736,66 +711,6 @@ fun AddButton(
     }
 }
 
-/**
- * The v4 quantity stepper: a SAND pill track holding two PAPER circular
- * −/+ buttons (warm-shadowed) around a Baloo count. 48dp tall overall.
- */
-@Composable
-fun QtyStepper(
-    value: String,
-    onMinus: () -> Unit,
-    onPlus: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        StepperButton(icon = Icons.Filled.Remove, onClick = onMinus, enabled = enabled)
-        Text(
-            value,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.ExtraBold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.widthIn(min = 44.dp)
-        )
-        StepperButton(icon = Icons.Filled.Add, onClick = onPlus, enabled = enabled)
-    }
-}
-
-@Composable
-private fun StepperButton(icon: ImageVector, onClick: () -> Unit, enabled: Boolean) {
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .animatedPress(interaction, pressedScale = PressSpec.Icon)
-            .warmShadow(4.dp, CircleShape, MaterialTheme.colorScheme.primary)
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-        )
-    }
-}
-
 /** The shared filled-sand field colors (v4, spec §6): sand fill, no outline, ink text. */
 @Composable
 private fun sandFieldColors() = TextFieldDefaults.colors(
@@ -850,89 +765,6 @@ fun PremiumTextField(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         colors = sandFieldColors()
-    )
-}
-
-/**
- * The v4 form field (spec §6): the label sits ABOVE the field in Baloo
- * SemiBold 13sp brown when provided; the field itself is the filled-sand
- * 20dp form; supporting/error text whispers below in brick.
- */
-@Composable
-fun AppTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String? = null,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    isError: Boolean = false,
-    supportingText: String? = null,
-    leadingIcon: ImageVector? = null,
-    trailingIcon: ImageVector? = null,
-    singleLine: Boolean = true,
-    isPassword: Boolean = false,
-    enabled: Boolean = true
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        if (!label.isNullOrBlank()) {
-            Text(
-                label,
-                style = TextStyle(
-                    fontFamily = BalooFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
-            )
-        }
-        TextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            singleLine = singleLine,
-            isError = isError,
-            enabled = enabled,
-            leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
-            trailingIcon = trailingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
-            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            colors = sandFieldColors()
-        )
-        if (!supportingText.isNullOrBlank()) {
-            Text(
-                supportingText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isError) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-            )
-        }
-    }
-}
-
-/** The v4 decimal field: [AppTextField] with the decimal keyboard. */
-@Composable
-fun AppDecimalField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String? = null,
-    modifier: Modifier = Modifier,
-    isError: Boolean = false,
-    supportingText: String? = null,
-    leadingIcon: ImageVector? = null
-) {
-    AppTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = label,
-        modifier = modifier,
-        keyboardType = KeyboardType.Decimal,
-        isError = isError,
-        supportingText = supportingText,
-        leadingIcon = leadingIcon
     )
 }
 
@@ -1221,124 +1053,6 @@ fun CustomerFormDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
-}
-
-/**
- * The shared dialog shell (v4): paper at 28dp radius with the Baloo
- * title voice; confirm reads terracotta Baloo Bold, dismiss stays quiet.
- */
-@Composable
-fun AppDialog(
-    onDismissRequest: () -> Unit,
-    title: String,
-    confirmText: String,
-    onConfirm: () -> Unit,
-    modifier: Modifier = Modifier,
-    dismissText: String? = "إلغاء",
-    confirmEnabled: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = {
-            Text(
-                title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
-                Text(
-                    confirmText,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        },
-        dismissButton = if (dismissText != null) {
-            {
-                TextButton(onClick = onDismissRequest) {
-                    Text(
-                        dismissText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        } else {
-            null
-        }
-    )
-}
-
-/** Receipt-language divider (v4): a dashed warm hairline between receipt blocks. */
-@Composable
-fun DashedDivider(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.outline
-) {
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(1.dp)
-    ) {
-        drawLine(
-            color = color,
-            start = Offset(0f, size.height / 2f),
-            end = Offset(size.width, size.height / 2f),
-            strokeWidth = size.height,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 7f), 0f)
-        )
-    }
-}
-
-/**
- * A person's avatar (v4): a SAND circle carrying the Baloo initials of
- * the first two name words, in the deep terracotta ink.
- */
-@Composable
-fun AvatarCircle(
-    name: String,
-    modifier: Modifier = Modifier,
-    size: Dp = 44.dp
-) {
-    val initials = name.trim()
-        .split(Regex("\\s+"))
-        .filter { it.isNotEmpty() }
-        .take(2)
-        .map { it.first() }
-        .joinToString(" ")
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            initials,
-            style = TextStyle(
-                fontFamily = BalooFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                lineHeight = 20.sp
-            ),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
 }
 
 // ================================================================
@@ -1966,35 +1680,6 @@ fun BalanceChip(
     SoftTintChip(text, color, modifier)
 }
 
-/** Stock-state pill: status word + quantity, tinted by [stockStatusOf]. */
-@Composable
-fun StockPill(quantity: Double, modifier: Modifier = Modifier, threshold: Double = 5.0) {
-    val (label, color) = when (stockStatusOf(quantity, threshold)) {
-        StockStatus.AVAILABLE -> "متوفر" to AccentGreen
-        StockStatus.LOW -> "منخفض" to AccentAmber
-        StockStatus.OUT -> "نافد" to AccentRed
-    }
-    Row(
-        modifier = modifier
-            .height(ChipTokens.HeightCompact)
-            .clip(ChipTokens.Shape)
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = ChipTokens.HorizontalPaddingCompact),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "$label • ${Numbers.qty(quantity)}",
-            style = ChipTextStyle,
-            color = color,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
 /**
  * The shared bottom-sheet wrapper (v4): 32dp top corners and a SAND
  * drag handle, on the identity paper surface. Sheets put their
@@ -2023,34 +1708,4 @@ fun AppSheet(
     )
 }
 
-/** Minimal empty state (v4): sand disc + ONE line. Nothing else. */
-@Composable
-fun MinimalEmpty(icon: ImageVector, line: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp)
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            line,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-    }
-}
+
