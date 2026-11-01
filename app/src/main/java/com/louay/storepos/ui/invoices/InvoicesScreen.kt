@@ -5,6 +5,9 @@ import android.widget.Toast
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +62,7 @@ import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.KindBadge
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.LargeTitle
 import com.louay.storepos.ui.components.MoneyText
@@ -70,6 +74,7 @@ import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
+import java.util.Calendar
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -82,6 +87,11 @@ import kotlinx.coroutines.launch
 /** The three faces of the unified invoices register (dev.5). */
 enum class InvoiceKindFilter(val label: String) {
     ALL("الكل"), SALES("مبيعات"), PURCHASES("مشتريات")
+}
+
+/** 1.5-B debt-findability sort: newest first, or biggest remaining first. */
+enum class InvoiceSort(val label: String) {
+    NEWEST("الأحدث"), HIGHEST_DEBT("الأكثر ديناً أولاً")
 }
 
 /** One row of the mixed register: a sale OR a purchase, in one timeline. */
@@ -108,6 +118,11 @@ class InvoicesViewModel(
 
     val query = MutableStateFlow("")
     val filter = MutableStateFlow(InvoiceKindFilter.ALL)
+    // 1.5-B debt findability: sort + unpaid-only filter, both plain
+    // state — the ledger figures below are only READ, never redistributed
+    // («كل شي لحال»: sale-time payments stay pinned to their invoice).
+    val sort = MutableStateFlow(InvoiceSort.NEWEST)
+    val unpaidOnly = MutableStateFlow(false)
 
     /**
      * The unified register: sales and purchases merged into ONE
@@ -131,8 +146,10 @@ class InvoicesViewModel(
         purchaseRepository.observePurchases(),
         remainingMaps,
         query,
-        filter
-    ) { sales, purchases, remainingPair, q, kind ->
+        filter,
+        sort,
+        unpaidOnly
+    ) { sales, purchases, remainingPair, q, kind, sortBy, unpaid ->
         val (remaining, purchaseRemaining) = remainingPair
         val term = q.trim()
         val saleEntries = sales
@@ -151,12 +168,31 @@ class InvoicesViewModel(
                     it, purchaseRemaining[it.id] ?: maxOf(0.0, it.total - it.paid)
                 )
             }
-        val merged = when (kind) {
+        var merged = when (kind) {
             InvoiceKindFilter.ALL -> saleEntries + purchaseEntries
             InvoiceKindFilter.SALES -> saleEntries
             InvoiceKindFilter.PURCHASES -> purchaseEntries
         }
-        merged.sortedByDescending { it.createdAt }
+        if (unpaid) {
+            merged = merged.filter { entry ->
+                val left = when (entry) {
+                    is InvoiceListEntry.Sale -> entry.remaining
+                    is InvoiceListEntry.Purchase -> entry.remaining
+                }
+                left > 0.0
+            }
+        }
+        when (sortBy) {
+            InvoiceSort.NEWEST -> merged.sortedByDescending { it.createdAt }
+            InvoiceSort.HIGHEST_DEBT -> merged.sortedWith(
+                compareByDescending<InvoiceListEntry> {
+                    when (it) {
+                        is InvoiceListEntry.Sale -> it.remaining
+                        is InvoiceListEntry.Purchase -> it.remaining
+                    }
+                }.thenByDescending { it.createdAt }
+            )
+        }
     }.onEach { entriesLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -203,6 +239,20 @@ fun InvoicesScreen(
     val entriesLoaded by viewModel.entriesLoaded.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val unpaidOnly by viewModel.unpaidOnly.collectAsStateWithLifecycle()
+    // 1.5-B: date sections (chronological sort only — the debt sort is
+    // a GLOBAL biggest-first order, so it deliberately has no sections).
+    val groupedEntries: List<Pair<String, List<InvoiceListEntry>>> = remember(entries, sort) {
+        if (sort != InvoiceSort.NEWEST) {
+            emptyList()
+        } else {
+            listOf("اليوم", "أمس", "هذا الأسبوع", "أقدم").mapNotNull { bucket ->
+                val list = entries.filter { debtDateBucket(it.createdAt) == bucket }
+                if (list.isNotEmpty()) bucket to list else null
+            }
+        }
+    }
     val salesOutstanding by viewModel.salesOutstanding.collectAsStateWithLifecycle()
     val supplierOwed by viewModel.supplierOwed.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -256,26 +306,89 @@ fun InvoicesScreen(
                 selectedIndex = InvoiceKindFilter.entries.indexOf(filter),
                 onSelect = { viewModel.filter.value = InvoiceKindFilter.entries[it] }
             )
-            // Summary tiles for the visible segment: the money still owed,
-            // in the direction(s) the segment shows.
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (filter != InvoiceKindFilter.PURCHASES) {
-                    StatTile(
-                        label = "مستحق من الزبائن",
-                        value = Currency.displayMoney(salesOutstanding, displayUnit),
-                        modifier = Modifier.weight(1f),
-                        tint = MaterialTheme.colorScheme.primary,
-                        icon = Icons.Filled.ReceiptLong
+            // 1.5-B debt-findability controls: sort + unpaid-only filter.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                InvoiceSort.entries.forEach { option ->
+                    DebtChip(
+                        label = option.label,
+                        selected = sort == option,
+                        onClick = { viewModel.sort.value = option }
                     )
                 }
+                DebtChip(
+                    label = "غير مدفوعة فقط",
+                    selected = unpaidOnly,
+                    onClick = { viewModel.unpaidOnly.value = !unpaidOnly }
+                )
+            }
+            // Summary tiles for the visible segment: the money still owed,
+            // in the direction(s) the segment shows. 1.5-B: each tile is
+            // now a FILTER — tapping it shows only that direction's
+            // unpaid invoices; tapping again clears the filter. (StatTile
+            // itself takes no onClick, so the tile is wrapped in a
+            // clickable box with a selected ring.)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (filter != InvoiceKindFilter.PURCHASES) {
+                    val tileActive = filter == InvoiceKindFilter.SALES && unpaidOnly
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(28.dp))
+                            .then(
+                                if (tileActive) Modifier.border(
+                                    2.dp,
+                                    MaterialTheme.colorScheme.primary,
+                                    RoundedCornerShape(28.dp)
+                                ) else Modifier
+                            )
+                            .clickable {
+                                if (tileActive) {
+                                    viewModel.unpaidOnly.value = false
+                                } else {
+                                    viewModel.filter.value = InvoiceKindFilter.SALES
+                                    viewModel.unpaidOnly.value = true
+                                }
+                            }
+                    ) {
+                        StatTile(
+                            label = "مستحق من الزبائن",
+                            value = Currency.displayMoney(salesOutstanding, displayUnit),
+                            modifier = Modifier.fillMaxWidth(),
+                            tint = MaterialTheme.colorScheme.primary,
+                            icon = Icons.Filled.ReceiptLong
+                        )
+                    }
+                }
                 if (filter != InvoiceKindFilter.SALES) {
-                    StatTile(
-                        label = "مستحق للمورّدين",
-                        value = Currency.displayMoney(supplierOwed, displayUnit),
-                        modifier = Modifier.weight(1f),
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        icon = Icons.Filled.LocalShipping
-                    )
+                    val tileActive = filter == InvoiceKindFilter.PURCHASES && unpaidOnly
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(28.dp))
+                            .then(
+                                if (tileActive) Modifier.border(
+                                    2.dp,
+                                    MaterialTheme.colorScheme.tertiary,
+                                    RoundedCornerShape(28.dp)
+                                ) else Modifier
+                            )
+                            .clickable {
+                                if (tileActive) {
+                                    viewModel.unpaidOnly.value = false
+                                } else {
+                                    viewModel.filter.value = InvoiceKindFilter.PURCHASES
+                                    viewModel.unpaidOnly.value = true
+                                }
+                            }
+                    ) {
+                        StatTile(
+                            label = "مستحق للمورّدين",
+                            value = Currency.displayMoney(supplierOwed, displayUnit),
+                            modifier = Modifier.fillMaxWidth(),
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            icon = Icons.Filled.LocalShipping
+                        )
+                    }
                 }
             }
         }
@@ -287,14 +400,14 @@ fun InvoicesScreen(
             ) {
                 CircularProgressIndicator()
             }
-            entries.isEmpty() && query.isBlank() -> EmptyState(
-                icon = Icons.Filled.ReceiptLong,
-                title = "لا فواتير بعد",
-                modifier = Modifier.weight(1f)
-            )
             entries.isEmpty() -> EmptyState(
-                icon = Icons.Filled.SearchOff,
-                title = "لا نتائج مطابقة",
+                icon = if (query.isBlank() && !unpaidOnly) Icons.Filled.ReceiptLong
+                else Icons.Filled.SearchOff,
+                title = when {
+                    query.isBlank() && !unpaidOnly -> "لا فواتير بعد"
+                    query.isBlank() && unpaidOnly -> "لا فواتير غير مدفوعة"
+                    else -> "لا نتائج مطابقة"
+                },
                 modifier = Modifier.weight(1f)
             )
             else -> LazyColumn(
@@ -302,24 +415,34 @@ fun InvoicesScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(entries, key = { it.stableKey }, contentType = { "invoice_entry" }) { entry ->
-                    Box(
-                        Modifier.animateItemPlacement(
-                            spring(dampingRatio = 0.82f, stiffness = 420f)
+                if (sort == InvoiceSort.HIGHEST_DEBT) {
+                    // Global biggest-first order — no date sections.
+                    items(entries, key = { it.stableKey }, contentType = { "invoice_entry" }) { entry ->
+                        InvoiceEntryItem(
+                            entry = entry,
+                            displayUnit = displayUnit,
+                            onOpenInvoice = onOpenInvoice,
+                            onOpenPurchase = onOpenPurchase
                         )
-                    ) {
-                        when (entry) {
-                            is InvoiceListEntry.Sale -> SaleInvoiceRow(
-                                invoice = entry.invoice,
-                                remaining = entry.remaining,
-                                displayUnit = displayUnit,
-                                onClick = { onOpenInvoice(entry.invoice.id) }
+                    }
+                } else {
+                    groupedEntries.forEach { (bucket, bucketEntries) ->
+                        stickyHeader(key = "inv_section_$bucket") {
+                            InvoiceDateSectionHeader(
+                                label = bucket,
+                                count = bucketEntries.size
                             )
-                            is InvoiceListEntry.Purchase -> PurchaseInvoiceRow(
-                                purchase = entry.purchase,
-                                remaining = entry.remaining,
+                        }
+                        items(
+                            bucketEntries,
+                            key = { it.stableKey },
+                            contentType = { "invoice_entry" }
+                        ) { entry ->
+                            InvoiceEntryItem(
+                                entry = entry,
                                 displayUnit = displayUnit,
-                                onClick = { onOpenPurchase(entry.purchase.id) }
+                                onOpenInvoice = onOpenInvoice,
+                                onOpenPurchase = onOpenPurchase
                             )
                         }
                     }
@@ -327,6 +450,131 @@ fun InvoicesScreen(
             }
         }
     }
+}
+
+/** One register row (extracted 1.5-B so the flat debt-sorted list and the
+ * date-sectioned list share one rendering — no duplicated row code). */
+@Composable
+private fun InvoiceEntryItem(
+    entry: InvoiceListEntry,
+    displayUnit: DisplayUnit,
+    onOpenInvoice: (Long) -> Unit,
+    onOpenPurchase: (Long) -> Unit
+) {
+    Box(
+        Modifier.animateItemPlacement(
+            spring(dampingRatio = 0.82f, stiffness = 420f)
+        )
+    ) {
+        when (entry) {
+            is InvoiceListEntry.Sale -> SaleInvoiceRow(
+                invoice = entry.invoice,
+                remaining = entry.remaining,
+                displayUnit = displayUnit,
+                onClick = { onOpenInvoice(entry.invoice.id) }
+            )
+            is InvoiceListEntry.Purchase -> PurchaseInvoiceRow(
+                purchase = entry.purchase,
+                remaining = entry.remaining,
+                displayUnit = displayUnit,
+                onClick = { onOpenPurchase(entry.purchase.id) }
+            )
+        }
+    }
+}
+
+/** Sticky date-section header: bucket label + count, on a solid background
+ * so rows sliding underneath never show through. */
+@Composable
+private fun InvoiceDateSectionHeader(label: String, count: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(vertical = 4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                Numbers.int(count),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Debt-findability chip (1.5-B): the shared chip anatomy — 48dp hit box,
+ * terracotta fill when selected, sand otherwise. */
+@Composable
+private fun DebtChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainer
+                )
+                .padding(horizontal = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                style = com.louay.storepos.ui.components.ChipTextStyle,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Date bucket of a timestamp for the register sections (local calendar):
+ * today, yesterday, the current ISO week (Monday start, excluding today
+ * and yesterday), anything older. Week boundaries match the Dashboard's
+ * study periods.
+ */
+private fun debtDateBucket(createdAt: Long): String {
+    val startOfDay: (Calendar) -> Calendar = { cal ->
+        cal.apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+    val today = startOfDay(Calendar.getInstance())
+    val day = startOfDay(Calendar.getInstance().apply { timeInMillis = createdAt })
+    if (day == today) return "اليوم"
+    val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    if (day == yesterday) return "أمس"
+    val weekStart = (today.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_YEAR, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+    }
+    if (!day.before(weekStart)) return "هذا الأسبوع"
+    return "أقدم"
 }
 
 /** Kind-icon squircle (v4): sale = peach/terracotta, purchase = olive. */
