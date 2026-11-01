@@ -139,6 +139,14 @@ class SettingsRepository(private val context: Context) {
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val SOUND_PACK = intPreferencesKey("sound_pack")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
+        // Bottom-bar customization (owner orders 2026-11-02): bar
+        // visibility, live page switching while slide-dragging, the
+        // long-press wake threshold (ms), and the dock-lens toggle.
+        val BOTTOM_BAR_VISIBLE = booleanPreferencesKey("bottom_bar_visible")
+        val BOTTOM_BAR_LIVE_SWITCH = booleanPreferencesKey("bottom_bar_live_switch")
+        val BOTTOM_BAR_LONG_PRESS_MS = longPreferencesKey("bottom_bar_long_press_ms")
+        val BOTTOM_BAR_LENS = booleanPreferencesKey("bottom_bar_lens_enabled")
+        val BOTTOM_BAR_SHORTCUTS = stringPreferencesKey("bottom_bar_shortcuts")
         // v1.2 (Phase-0 prototype) — last fetched USD quote, both scales.
         val USD_BUY_OLD = doublePreferencesKey("usd_buy_old")
         val USD_SELL_OLD = doublePreferencesKey("usd_sell_old")
@@ -203,6 +211,12 @@ class SettingsRepository(private val context: Context) {
     companion object {
         /** The threshold the stock chips have always used (LOW below 5) — the default. */
         const val DEFAULT_LOW_STOCK_THRESHOLD = 5.0
+
+        /** Default bottom-bar wake threshold — the owner's 0.3s order (2026-11-02). */
+        const val DEFAULT_BOTTOM_BAR_LONG_PRESS_MS = 300L
+
+        /** The only wake thresholds the Settings duration picker offers (ms). */
+        val BOTTOM_BAR_LONG_PRESS_OPTIONS_MS: List<Long> = listOf(300L, 500L, 700L)
 
         /**
          * Default Gemini model for the AI assistant (1.4-dev.2 hotfix):
@@ -585,6 +599,79 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAnimationsEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.ANIMATIONS_ENABLED] = enabled }
+    }
+
+    // ------------------------------------------------------------------
+    // Bottom-bar customization (owner orders 2026-11-02): the bar's
+    // visibility and gesture behavior, read live by AppNav's shell so a
+    // Settings change reshapes the bar with no app restart.
+    // ------------------------------------------------------------------
+
+    /** Bottom hot-sections bar visibility — ON by default. While off, the bar is gone and navigation is drawer-only. */
+    val bottomBarVisible: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BOTTOM_BAR_VISIBLE] ?: true
+    }
+
+    suspend fun setBottomBarVisible(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.BOTTOM_BAR_VISIBLE] = enabled }
+    }
+
+    /**
+     * Live page switching while slide-dragging the bar — ON by default
+     * (owner order): crossing into a hot section switches the page
+     * mid-drag; off restores the classic navigate-on-release gesture.
+     */
+    val bottomBarLiveSwitch: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BOTTOM_BAR_LIVE_SWITCH] ?: true
+    }
+
+    suspend fun setBottomBarLiveSwitch(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.BOTTOM_BAR_LIVE_SWITCH] = enabled }
+    }
+
+    /**
+     * The bar gesture's long-press wake threshold (ms). Only the three
+     * picker values are honored — an absent or foreign stored value
+     * reads as [DEFAULT_BOTTOM_BAR_LONG_PRESS_MS], never a crash or a
+     * surprise duration.
+     */
+    val bottomBarLongPressMs: Flow<Long> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BOTTOM_BAR_LONG_PRESS_MS]
+            ?.takeIf { it in BOTTOM_BAR_LONG_PRESS_OPTIONS_MS }
+            ?: DEFAULT_BOTTOM_BAR_LONG_PRESS_MS
+    }
+
+    suspend fun setBottomBarLongPressMs(ms: Long) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.BOTTOM_BAR_LONG_PRESS_MS] =
+                ms.takeIf { it in BOTTOM_BAR_LONG_PRESS_OPTIONS_MS }
+                    ?: DEFAULT_BOTTOM_BAR_LONG_PRESS_MS
+        }
+    }
+
+    /** Dock-lens magnification while sliding the bar — ON by default. */
+    val bottomBarLensEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BOTTOM_BAR_LENS] ?: true
+    }
+
+    suspend fun setBottomBarLensEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.BOTTOM_BAR_LENS] = enabled }
+    }
+
+    /**
+     * The bar's ordered shortcut list (owner refinement 2026-11-02),
+     * stored as ONE comma-joined string of shortcut keys (route keys;
+     * the «المزيد» drawer action rides as its own token). This store
+     * stays a dumb string on purpose: decoding/validation lives with
+     * the shortcut catalog in ui.navigation, so the data layer never
+     * depends on UI definitions. "" = never customized.
+     */
+    val bottomBarShortcutsEncoded: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.BOTTOM_BAR_SHORTCUTS] ?: ""
+    }
+
+    suspend fun setBottomBarShortcutsEncoded(encoded: String) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.BOTTOM_BAR_SHORTCUTS] = encoded }
     }
 
     // ------------------------------------------------------------------
