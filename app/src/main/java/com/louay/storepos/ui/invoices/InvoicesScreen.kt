@@ -132,11 +132,29 @@ class InvoicesViewModel(
      * ledger figure (DB v11) — neither is the stored sale/purchase-time
      * snapshot.
      */
-    /** Both ledgers' per-invoice remaining maps, paired for the 5-flow combine below. */
+    /** Both ledgers' per-invoice remaining maps, paired for the register combine below. */
     private val remainingMaps = combine(
         salesRepository.observeInvoiceRemaining(),
         purchaseRepository.observePurchaseRemaining()
     ) { salesRemaining, purchaseRemaining -> salesRemaining to purchaseRemaining }
+
+    /**
+     * The four register controls as ONE stream. kotlinx's typed [combine]
+     * overloads stop at five flows, so the register pipeline below nests:
+     * sales + purchases + remainingMaps + this holder = four typed inputs.
+     * (A flat seven-flow combine silently resolves to the vararg
+     * `Array<Any>` overload and every lambda parameter loses its type.)
+     */
+    private data class RegisterControls(
+        val query: String,
+        val kind: InvoiceKindFilter,
+        val sortBy: InvoiceSort,
+        val unpaid: Boolean
+    )
+
+    private val controls = combine(query, filter, sort, unpaidOnly) { q, kind, sortBy, unpaid ->
+        RegisterControls(q, kind, sortBy, unpaid)
+    }
 
     /** 1.5-A1: false until the merged ledger emits once — «لا فواتير بعد» never precedes data. */
     val entriesLoaded = MutableStateFlow(false)
@@ -145,13 +163,10 @@ class InvoicesViewModel(
         salesRepository.observeInvoices(),
         purchaseRepository.observePurchases(),
         remainingMaps,
-        query,
-        filter,
-        sort,
-        unpaidOnly
-    ) { sales, purchases, remainingPair, q, kind, sortBy, unpaid ->
+        controls
+    ) { sales, purchases, remainingPair, ctl ->
         val (remaining, purchaseRemaining) = remainingPair
-        val term = q.trim()
+        val term = ctl.query.trim()
         val saleEntries = sales
             .filter {
                 term.isBlank() || it.serial.contains(term, ignoreCase = true) ||
@@ -168,12 +183,12 @@ class InvoicesViewModel(
                     it, purchaseRemaining[it.id] ?: maxOf(0.0, it.total - it.paid)
                 )
             }
-        var merged = when (kind) {
+        var merged = when (ctl.kind) {
             InvoiceKindFilter.ALL -> saleEntries + purchaseEntries
             InvoiceKindFilter.SALES -> saleEntries
             InvoiceKindFilter.PURCHASES -> purchaseEntries
         }
-        if (unpaid) {
+        if (ctl.unpaid) {
             merged = merged.filter { entry ->
                 val left = when (entry) {
                     is InvoiceListEntry.Sale -> entry.remaining
@@ -182,7 +197,7 @@ class InvoicesViewModel(
                 left > 0.0
             }
         }
-        when (sortBy) {
+        when (ctl.sortBy) {
             InvoiceSort.NEWEST -> merged.sortedByDescending { it.createdAt }
             InvoiceSort.HIGHEST_DEBT -> merged.sortedWith(
                 compareByDescending<InvoiceListEntry> {
@@ -422,7 +437,10 @@ fun InvoicesScreen(
                             entry = entry,
                             displayUnit = displayUnit,
                             onOpenInvoice = onOpenInvoice,
-                            onOpenPurchase = onOpenPurchase
+                            onOpenPurchase = onOpenPurchase,
+                            modifier = Modifier.animateItemPlacement(
+                                spring(dampingRatio = 0.82f, stiffness = 420f)
+                            )
                         )
                     }
                 } else {
@@ -442,7 +460,10 @@ fun InvoicesScreen(
                                 entry = entry,
                                 displayUnit = displayUnit,
                                 onOpenInvoice = onOpenInvoice,
-                                onOpenPurchase = onOpenPurchase
+                                onOpenPurchase = onOpenPurchase,
+                                modifier = Modifier.animateItemPlacement(
+                                    spring(dampingRatio = 0.82f, stiffness = 420f)
+                                )
                             )
                         }
                     }
@@ -459,13 +480,14 @@ private fun InvoiceEntryItem(
     entry: InvoiceListEntry,
     displayUnit: DisplayUnit,
     onOpenInvoice: (Long) -> Unit,
-    onOpenPurchase: (Long) -> Unit
+    onOpenPurchase: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(
-        Modifier.animateItemPlacement(
-            spring(dampingRatio = 0.82f, stiffness = 420f)
-        )
-    ) {
+    // The placement animation is applied by the CALLER via [modifier]:
+    // animateItemPlacement is a LazyItemScope member, so it only resolves
+    // inside the LazyColumn items block (the CustomersScreen pattern) —
+    // not inside this extracted row composable.
+    Box(modifier) {
         when (entry) {
             is InvoiceListEntry.Sale -> SaleInvoiceRow(
                 invoice = entry.invoice,
