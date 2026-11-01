@@ -41,7 +41,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
@@ -62,8 +67,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Swipe
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +106,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -119,6 +128,10 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.components.LogoImage
+import com.louay.storepos.ui.navigation.BOTTOM_BAR_SHORTCUT_CATALOG
+import com.louay.storepos.ui.navigation.DEFAULT_BOTTOM_BAR_SHORTCUT_KEYS
+import com.louay.storepos.ui.navigation.decodeBottomBarShortcuts
+import com.louay.storepos.ui.navigation.encodeBottomBarShortcutKeys
 import androidx.compose.material3.OutlinedTextField
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
@@ -570,6 +583,25 @@ fun SettingsScreen(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = 0)
     val animationsEnabled by container.settingsRepository.animationsEnabled
         .collectAsStateWithLifecycle(initialValue = true)
+    // Bottom-bar customization (owner orders 2026-11-02), «المظهر» section.
+    val bottomBarVisible by container.settingsRepository.bottomBarVisible
+        .collectAsStateWithLifecycle(initialValue = true)
+    val bottomBarLiveSwitch by container.settingsRepository.bottomBarLiveSwitch
+        .collectAsStateWithLifecycle(initialValue = true)
+    val bottomBarLongPressMs by container.settingsRepository.bottomBarLongPressMs
+        .collectAsStateWithLifecycle(
+            initialValue = SettingsRepository.DEFAULT_BOTTOM_BAR_LONG_PRESS_MS
+        )
+    val bottomBarLensEnabled by container.settingsRepository.bottomBarLensEnabled
+        .collectAsStateWithLifecycle(initialValue = true)
+    // The owner's ordered bar shortcuts (2026-11-02 refinement): the
+    // stored encoded string, its resolved form for the «المظهر»
+    // editor, and which picker the editor asked for (null = closed,
+    // -1 = «add», >= 0 = «replace the shortcut at this index»).
+    val bottomBarShortcutsEncoded by container.settingsRepository.bottomBarShortcutsEncoded
+        .collectAsStateWithLifecycle(initialValue = "")
+    val bottomBarShortcuts = decodeBottomBarShortcuts(bottomBarShortcutsEncoded)
+    var shortcutPickerTarget by remember { mutableStateOf<Int?>(null) }
     val thermal by container.settingsRepository.thermalPrinter
         .collectAsStateWithLifecycle(initialValue = ThermalPrinterSettings())
     // v1.2 (Phase-0) — USD rate-fetch prototype state.
@@ -1047,7 +1079,11 @@ fun SettingsScreen(container: AppContainer) {
                     "المظهر", "وضع العرض", "فاتح", "داكن", "حسب النظام",
                     "لون التطبيق", "الثيم", "دافئ حرفي", "أحمر", "برتقالي",
                     "أصفر", "أخضر", "أزرق", "نيلي", "بنفسجي",
-                    "حركات الأيقونات والأزرار"
+                    "حركات الأيقونات والأزرار",
+                    "الشريط السفلي", "إظهار الشريط السفلي",
+                    "التبديل المباشر أثناء الزحلقة", "مدة الضغطة المطولة",
+                    "عدسة التكبير أثناء الزحلقة",
+                    "اختصارات الشريط السفلي", "إضافة اختصار", "استعادة الافتراضي"
                 )
             ) {
                 // وضع العرض (فاتح / داكن / حسب النظام).
@@ -1141,6 +1177,201 @@ fun SettingsScreen(container: AppContainer) {
                         scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
                     }
                 )
+
+                V3SettingsDivider()
+
+                // الشريط السفلي (أوامر المالك 2026-11-02): الإظهار
+                // وسلوك إيماءة الزحلقة. القيم تُحفظ في مخزن التفضيلات
+                // ويقرؤها غلاف التطبيق حية — لا إعادة تشغيل.
+                V3SettingsSwitchRow(
+                    icon = Icons.Filled.Visibility,
+                    label = "إظهار الشريط السفلي",
+                    checked = bottomBarVisible,
+                    onCheckedChange = { enabled ->
+                        scope.launch { container.settingsRepository.setBottomBarVisible(enabled) }
+                    }
+                )
+                if (bottomBarVisible) {
+                    V3SettingsSwitchRow(
+                        icon = Icons.Filled.Swipe,
+                        label = "التبديل المباشر أثناء الزحلقة",
+                        checked = bottomBarLiveSwitch,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.setBottomBarLiveSwitch(enabled)
+                            }
+                        }
+                    )
+                    V3SettingsSwitchRow(
+                        icon = Icons.Filled.ZoomIn,
+                        label = "عدسة التكبير أثناء الزحلقة",
+                        checked = bottomBarLensEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.setBottomBarLensEnabled(enabled)
+                            }
+                        }
+                    )
+                    SettingsSearchBlock(
+                        listOf(
+                            "مدة الضغطة المطولة",
+                            "0.3 ثانية", "0.5 ثانية", "0.7 ثانية"
+                        )
+                    ) {
+                    Column(
+                        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        V3BlockTitle("مدة الضغطة المطولة")
+                        listOf(
+                            300L to "0.3 ثانية",
+                            500L to "0.5 ثانية",
+                            700L to "0.7 ثانية"
+                        ).forEach { (ms, label) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        scope.launch {
+                                            container.settingsRepository
+                                                .setBottomBarLongPressMs(ms)
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = bottomBarLongPressMs == ms,
+                                    onClick = {
+                                        scope.launch {
+                                            container.settingsRepository
+                                                .setBottomBarLongPressMs(ms)
+                                        }
+                                    }
+                                )
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                    }
+                    // محرّر اختصارات الشريط (تحسين المالك 2026-11-02):
+                    // المستخدم يضيف/يستبدل/يحذف/يرتّب خلايا الشريط
+                    // بنفسه — القائمة مرتبة (1..5) وتُحفظ في مخزن
+                    // التفضيلات ويقرؤها الشريط حياً من الغلاف.
+                    SettingsSearchBlock(
+                        listOf(
+                            "اختصارات الشريط السفلي",
+                            "إضافة اختصار", "استعادة الافتراضي"
+                        )
+                    ) {
+                    Column(
+                        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        fun saveShortcutKeys(keys: List<String>) {
+                            scope.launch {
+                                container.settingsRepository.setBottomBarShortcutsEncoded(
+                                    encodeBottomBarShortcutKeys(keys)
+                                )
+                            }
+                        }
+                        V3BlockTitle("اختصارات الشريط السفلي")
+                        bottomBarShortcuts.forEachIndexed { index, item ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            MaterialTheme.colorScheme.primary
+                                                .copy(alpha = 0.10f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        item.icon, null,
+                                        Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    item.fullLabel,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontFamily = BalooFamily,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    enabled = index > 0,
+                                    onClick = {
+                                        val keys = bottomBarShortcuts.map { it.key }
+                                            .toMutableList()
+                                        keys.add(index - 1, keys.removeAt(index))
+                                        saveShortcutKeys(keys)
+                                    }
+                                ) {
+                                    Icon(Icons.Filled.KeyboardArrowUp, "رفع")
+                                }
+                                IconButton(
+                                    enabled = index < bottomBarShortcuts.lastIndex,
+                                    onClick = {
+                                        val keys = bottomBarShortcuts.map { it.key }
+                                            .toMutableList()
+                                        keys.add(index + 1, keys.removeAt(index))
+                                        saveShortcutKeys(keys)
+                                    }
+                                ) {
+                                    Icon(Icons.Filled.KeyboardArrowDown, "خفض")
+                                }
+                                IconButton(
+                                    onClick = { shortcutPickerTarget = index }
+                                ) {
+                                    Icon(Icons.Filled.SwapHoriz, "استبدال")
+                                }
+                                IconButton(
+                                    enabled = bottomBarShortcuts.size > 1,
+                                    onClick = {
+                                        saveShortcutKeys(
+                                            bottomBarShortcuts.map { it.key } - item.key
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete, "حذف",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (bottomBarShortcuts.size < 5) {
+                                TextButton(onClick = { shortcutPickerTarget = -1 }) {
+                                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("إضافة اختصار")
+                                }
+                            }
+                            TextButton(
+                                onClick = {
+                                    saveShortcutKeys(DEFAULT_BOTTOM_BAR_SHORTCUT_KEYS)
+                                }
+                            ) {
+                                Text("استعادة الافتراضي")
+                            }
+                        }
+                    }
+                    }
+                }
             },
 
             // ================= ٣) الأمان =================
@@ -2142,14 +2373,38 @@ fun SettingsScreen(container: AppContainer) {
             def.searchLabels.any { settingsSearchMatches(it, normalizedQuery) }
     }
 
-    // The section at the top of the viewport drives the index chips'
-    // highlight; null until the first layout pass names one.
-    val activeSectionId by remember {
+    // The section owning the top of the viewport drives the index
+    // chips' highlight; null until the first layout pass names one.
+    // Ownership needs a full section header's worth of the section
+    // still under the top edge (60.dp = the 48.dp header row plus its
+    // vertical padding): a shorter leftover of the previous section is
+    // a sliver, not ownership, and the highlight moves on to the
+    // section below it. (The old first-visible-item rule kept the
+    // previous chip lit until its item had scrolled COMPLETELY out of
+    // the viewport — one full section behind the content actually
+    // displayed at the top, e.g. after a chip tap landed the tapped
+    // section at the top with only the previous section's tail left.)
+    val spyOwnedPx = with(LocalDensity.current) { 60.dp.roundToPx() }
+    val activeSectionId by remember(spyOwnedPx) {
         derivedStateOf {
-            val firstKey = listState.layoutInfo.visibleItemsInfo
-                .firstOrNull { (it.key as? String)?.startsWith("section-") == true }
-                ?.key as? String
-            firstKey?.removePrefix("section-")?.let { name ->
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val sectionItems = visible.filter {
+                (it.key as? String)?.startsWith("section-") == true
+            }
+            val topIndex = visible.firstOrNull()?.index
+            val owner = sectionItems.firstOrNull { item ->
+                // Height of this item below the viewport's top edge:
+                // the topmost item is partly scrolled off by
+                // firstVisibleItemScrollOffset; every later item lies
+                // fully below the edge, so its whole size counts.
+                val belowTop = if (item.index == topIndex) {
+                    item.size - listState.firstVisibleItemScrollOffset
+                } else {
+                    item.size
+                }
+                belowTop >= spyOwnedPx
+            } ?: sectionItems.firstOrNull()
+            (owner?.key as? String)?.removePrefix("section-")?.let { name ->
                 runCatching { SettingsSectionId.valueOf(name) }.getOrNull()
             }
         }
@@ -2348,6 +2603,87 @@ fun SettingsScreen(container: AppContainer) {
         com.louay.storepos.ui.assistant.AiSetupWizardDialog(
             onDismiss = { showAiWizard = false },
             container = container
+        )
+    }
+
+    // Shortcut picker for the bar editor (2026-11-02 refinement):
+    // target -1 adds a new cell, target >= 0 replaces that cell.
+    // Destinations already on the bar are shown disabled — no
+    // duplicates, ever.
+    shortcutPickerTarget?.let { target ->
+        val currentKeys = bottomBarShortcuts.map { it.key }
+        AlertDialog(
+            onDismissRequest = { shortcutPickerTarget = null },
+            title = {
+                Text(if (target >= 0) "استبدال الاختصار" else "إضافة اختصار")
+            },
+            text = {
+                Column {
+                    BOTTOM_BAR_SHORTCUT_CATALOG.forEach { candidate ->
+                        val alreadyOnBar = candidate.key in currentKeys
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = !alreadyOnBar) {
+                                    val newKeys = if (target >= 0) {
+                                        currentKeys.toMutableList().also {
+                                            it[target] = candidate.key
+                                        }
+                                    } else {
+                                        currentKeys + candidate.key
+                                    }
+                                    scope.launch {
+                                        container.settingsRepository
+                                            .setBottomBarShortcutsEncoded(
+                                                encodeBottomBarShortcutKeys(newKeys)
+                                            )
+                                    }
+                                    shortcutPickerTarget = null
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                candidate.icon, null,
+                                Modifier.size(22.dp),
+                                tint = if (alreadyOnBar) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                        .copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                candidate.fullLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (alreadyOnBar) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                        .copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (alreadyOnBar) {
+                                Text(
+                                    "موجود في الشريط",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        .copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { shortcutPickerTarget = null }) {
+                    Text("إلغاء")
+                }
+            }
         )
     }
 
