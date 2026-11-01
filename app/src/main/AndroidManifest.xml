@@ -34,6 +34,15 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- Voice input for the assistant (Wave C task 7): the platform speech
+         recognizer records through the microphone. Requested in Arabic at
+         the mic tap, and the assistant degrades gracefully when denied
+         or when no recognizer exists — the mic is optional hardware. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <!-- Bluetooth thermal printer (v1.6): legacy permission capped at API 30, the
          runtime BLUETOOTH_CONNECT for API 31+. No location permission: only
          already-bonded devices are listed, never a discovery scan. -->
