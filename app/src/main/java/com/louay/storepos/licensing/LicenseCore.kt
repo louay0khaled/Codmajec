@@ -3,6 +3,7 @@ package com.louay.storepos.licensing
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.text.Normalizer
+import java.time.LocalDate
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -58,6 +59,25 @@ object LicenseCore {
     /** What the user typed, canonicalized: uppercase, dashes and spaces removed. */
     fun normalizeCodeInput(raw: String): String =
         raw.uppercase().replace("-", "").replace(Regex("\\s+"), "")
+
+    /**
+     * SUNSET for this legacy format: the last epoch day on which an
+     * HMAC code may still be redeemed (2027-01-31, inclusive). After
+     * this day only developer-signed tokens ([SignedToken]) activate
+     * the app, for redemption and for PIN-recovery identity checks
+     * alike — the shared secret then stops being a live forgery
+     * target even though its bytes still ship in the APK as dead
+     * weight. The comparison belongs to the pure
+     * core so it runs identically in the JVM test harness; callers
+     * pass the manager's trusted effective day (wall clock clamped by
+     * the max-seen day, floored by the elapsed-realtime anchor), never
+     * a raw wall-clock date, so rolling the device date back cannot
+     * resurrect the legacy format past its sunset.
+     */
+    val LEGACY_SUNSET_DAY: Long = LocalDate.of(2027, 1, 31).toEpochDay()
+
+    /** True while legacy HMAC codes remain redeemable on [effectiveDay]. */
+    fun legacyCodesAccepted(effectiveDay: Long): Boolean = effectiveDay <= LEGACY_SUNSET_DAY
 
     /** Constant-time-ish comparison of a typed code against the expected one. */
     fun matches(input: String, name: String, phone: String, yearMonth: String): Boolean {
