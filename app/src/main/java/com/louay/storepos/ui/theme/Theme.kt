@@ -33,9 +33,80 @@ import com.louay.storepos.data.session.AppTheme
 // SecondarySlate, HairlineLight/Dark) are deleted — grep-verified zero
 // call sites anywhere in the codebase. (The documents' teal constants
 // live inside the PDF/Excel generators themselves, not here.)
+//
+// 1.5-B semantic colors — per-mode success/warning/danger tokens.
+//
+// The old single-value tokens below FAILED WCAG ≥ 4.5:1 on the surfaces
+// they are drawn on as text/icons (WCAG relative-luminance formula,
+// measured against the Warm Artisan surfaces; the tour report's numbers
+// reproduce exactly): AccentRed on dark surface 2.92:1, AccentGreen on
+// light surface 3.41:1, AccentAmber on light 4.17:1 AND on dark 3.88:1.
+// No single value can pass both modes (a color dark enough for a
+// near-white surface is too dark for a near-black one, and vice versa),
+// so each meaning now has a light value and a dark value, in the same
+// hue family as the original — the Warm Artisan identity is unchanged,
+// and the seven rainbow themes' primaries are untouched (meaning colors
+// are theme-independent, exactly like the error family, which the file
+// already copies verbatim across all rainbow schemes).
+//
+// Contract surface set (where these tokens are actually used: status
+// text, stock chips, debt figures): surface, background, surfaceVariant
+// and surfaceContainer of the mode. Every new value clears ≥ 4.5:1 on
+// all four; the two dark values additionally clear the whole dark
+// container ladder, and the light values clear containerHigh too.
+// RESIDUAL GAP (disclosed, not hidden): on the DARKEST tinted light
+// container (surfaceContainerHighest, artisan #EAD09E) the light tokens
+// still fall short (success 4.37, warning 4.08, danger 4.38 — all < 4.5).
+// Accent text on those darkest cards is the one remaining case; it needs
+// a call-site rule (never place accent text on containerHighest), which
+// lives outside this file and is flagged in the report, not silently
+// fixed here.
+//
+// The legacy single-value vals are kept UNCHANGED so existing call
+// sites still compile, but are deprecated: new code must read
+// LocalSemanticColors.current, which StorePosTheme provides per mode.
+// Migrating the existing call sites (Components.kt, DashboardScreen.kt,
+// SettingsScreen.kt) to the local is a follow-up that touches files
+// outside this file's scope and is NOT done here.
+@Deprecated("Use LocalSemanticColors.current.success — this single value fails contrast in light mode (3.41:1).")
 val AccentGreen = Color(0xFF1F9D63)
+@Deprecated("Use LocalSemanticColors.current.warning — this single value fails contrast in both modes (light 4.17:1, dark 3.88:1).")
 val AccentAmber = Color(0xFFB26A00)
+@Deprecated("Use LocalSemanticColors.current.danger — this single value fails contrast in dark mode (2.92:1).")
 val AccentRed = Color(0xFFC62828)
+
+/** Success / warning / danger text+icon colors for one mode. */
+data class SemanticColors(
+    val success: Color,
+    val warning: Color,
+    val danger: Color
+)
+
+// Light mode: each value deepened one-to-two steps inside its hue family
+// vs the original until it clears ≥ 4.5:1 on surface, background,
+// surfaceVariant and surfaceContainer (see contrast table in the 1.5-B report).
+val AccentGreenLight = Color(0xFF146B40)
+val AccentAmberLight = Color(0xFF8F5400)
+val AccentRedLight = Color(0xFFB71C1C)
+val LightSemanticColors = SemanticColors(
+    success = AccentGreenLight,
+    warning = AccentAmberLight,
+    danger = AccentRedLight
+)
+
+// Dark mode: each value lightened inside its hue family until it clears
+// ≥ 4.5:1 on every dark surface, including surfaceContainerHighest.
+val AccentGreenDark = Color(0xFF4CCB8A)
+val AccentAmberDark = Color(0xFFF0A93B)
+val AccentRedDark = Color(0xFFFF9E8A)
+val DarkSemanticColors = SemanticColors(
+    success = AccentGreenDark,
+    warning = AccentAmberDark,
+    danger = AccentRedDark
+)
+
+/** The active mode's semantic colors — provided per mode by [StorePosTheme]. */
+val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }
 
 // ---------------------------------------------------------------- Identities
 
@@ -97,7 +168,9 @@ val artisanLightScheme: ColorScheme = lightColorScheme(
     surface = Color(0xFFFFFDF7),
     onSurface = ArtisanInk,
     surfaceVariant = Color(0xFFF3E5C6),
-    onSurfaceVariant = Color(0xFF8A6A52),
+    // 1.5-B: deepened one step inside the warm taupe family from #8A6A52
+    // (3.95:1 vs surfaceVariant — failing) to #7A5A44 (4.99:1 — passing).
+    onSurfaceVariant = Color(0xFF7A5A44),
     surfaceDim = Color(0xFFF2E5CB),
     surfaceBright = Color(0xFFFFFDF7),
     surfaceContainerLowest = Color(0xFFFFFDF7),
@@ -528,7 +601,7 @@ val BrandIdentities: Map<AppTheme, BrandIdentity> = mapOf(
             secondary = Color(0xFFD9903F),
             background = Color(0xFFFAF2E3), surface = Color(0xFFFFFDF7),
             onSurface = ArtisanInk,
-            surfaceVariant = Color(0xFFF3E5C6), onSurfaceVariant = Color(0xFF8A6A52),
+            surfaceVariant = Color(0xFFF3E5C6), onSurfaceVariant = Color(0xFF7A5A44), // 1.5-B: mirrors artisanLightScheme
             outline = Color(0xFFDEC9A4)
         ),
         dark = IdentityColors(
@@ -730,7 +803,9 @@ fun StorePosTheme(
     )
     CompositionLocalProvider(
         LocalAppTheme provides appTheme,
-        LocalDarkTheme provides darkTheme
+        LocalDarkTheme provides darkTheme,
+        // 1.5-B: semantic colors follow the mode, not the theme identity.
+        LocalSemanticColors provides if (darkTheme) DarkSemanticColors else LightSemanticColors
     ) {
         MaterialTheme(
             colorScheme = scheme,
