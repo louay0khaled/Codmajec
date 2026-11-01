@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,6 +89,9 @@ class InvoiceViewModel(
 ) : ViewModel() {
 
     val data = MutableStateFlow<InvoiceWithItems?>(null)
+
+    /** 1.5-A1: false until the load settles — «غير موجودة» never flashes during loading. */
+    val dataLoaded = MutableStateFlow(false)
     val returns = MutableStateFlow<List<ReturnEntity>>(emptyList())
     val storeName = MutableStateFlow("")
     val storePhone = MutableStateFlow("")
@@ -103,6 +107,7 @@ class InvoiceViewModel(
     init {
         viewModelScope.launch {
             data.value = salesRepository.loadInvoice(invoiceId)
+            dataLoaded.value = true
             val session = sessionRepository.session.first()
             storeName.value = session.storeName
             storePhone.value = session.ownerPhone
@@ -256,6 +261,10 @@ fun InvoiceScreen(
     LaunchedEffect(invoiceId) {
         viewModel.data.collect { data = it }
     }
+    var dataLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(invoiceId) {
+        viewModel.dataLoaded.collect { dataLoaded = it }
+    }
     // Keyed on the logo too: a logo decoded a beat after the invoice must
     // still land in the pre-generated share PDF.
     // Keyed on the live remaining as well (dev.7 audit): the pre-generated
@@ -288,6 +297,16 @@ fun InvoiceScreen(
         }
 
         val invoiceData = data
+        if (invoiceData == null && !dataLoaded) {
+            // 1.5-A1: still loading — never flash «غير موجودة» first.
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            return@Column
+        }
         if (invoiceData == null) {
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,
