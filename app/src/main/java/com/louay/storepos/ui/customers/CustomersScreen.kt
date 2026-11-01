@@ -536,6 +536,7 @@ fun CustomersScreen(
                                     )
                                 ) {
                                     WarmCard(onClick = { onOpenCustomer(customer.id) }) {
+                                        val balance = customerBalances[customer.id] ?: 0.0
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -559,7 +560,6 @@ fun CustomersScreen(
                                                     V3PhoneLine(customer.phone)
                                                 }
                                             }
-                                            val balance = customerBalances[customer.id] ?: 0.0
                                             when {
                                                 balance > 0.0 -> Column(horizontalAlignment = Alignment.End) {
                                                     Text(
