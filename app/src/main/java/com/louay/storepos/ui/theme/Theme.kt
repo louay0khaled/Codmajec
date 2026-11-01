@@ -53,16 +53,15 @@ data class IdentityColors(
 )
 
 /**
- * A visual identity: its day palette, its night palette, an optional
- * signature gradient, and the EXACT spec schemes, which [schemeFor]
- * returns verbatim instead of deriving roles from the recorded colors.
+ * A visual identity: its day palette, its night palette, and the
+ * EXACT spec schemes, which [schemeFor] returns verbatim instead of
+ * deriving roles from the recorded colors.
  * WARM_ARTISAN is the base; the RAINBOW_* accents sit beside it (see
  * [BrandIdentities]).
  */
 data class BrandIdentity(
     val light: IdentityColors,
     val dark: IdentityColors,
-    val gradient: List<Color>? = null,
     val exactLight: ColorScheme? = null,
     val exactDark: ColorScheme? = null
 )
