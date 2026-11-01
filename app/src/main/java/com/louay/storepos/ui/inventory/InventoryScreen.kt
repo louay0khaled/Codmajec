@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
@@ -100,7 +101,7 @@ import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.SearchPill
 import com.louay.storepos.ui.components.SecondaryButton
-import com.louay.storepos.ui.components.StockChip
+import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.TertiaryTextButton
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
@@ -109,11 +110,15 @@ import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
+import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.SoundEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -156,7 +161,21 @@ class InventoryViewModel(
     val sort = MutableStateFlow(InventorySort.LATEST)
     val gridMode = MutableStateFlow(true)
 
+    // 1.5-A1: loading ≠ empty + a distinct error state (same contract as POS).
+    val productsLoaded = MutableStateFlow(false)
+    val productsError = MutableStateFlow<String?>(null)
+
     val allProducts: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
+        .onEach {
+            productsLoaded.value = true
+            productsError.value = null
+        }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "inventory_products")
+            productsError.value = "تعذّر تحميل المنتجات"
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Stock pools of the ONE shared valuation (dev.7) — see StockValuation. */
@@ -292,6 +311,8 @@ fun InventoryScreen(
     })
     val products by viewModel.products.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
+    val productsLoaded by viewModel.productsLoaded.collectAsStateWithLifecycle()
+    val productsError by viewModel.productsError.collectAsStateWithLifecycle()
     // dev.5: collecting these two is what actually starts the shared
     // stock-pools flow behind them (see InventoryViewModel).
     val invCostValue by viewModel.inventoryCostValue.collectAsStateWithLifecycle()
@@ -509,6 +530,18 @@ fun InventoryScreen(
         }
 
         when {
+            productsError != null -> EmptyState(
+                icon = Icons.Filled.ErrorOutline,
+                title = "تعذّر تحميل المنتجات",
+                hint = "حدث خطأ أثناء قراءة المخزون — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
+                modifier = Modifier.weight(1f)
+            )
+            !productsLoaded -> Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
             allProducts.isEmpty() -> EmptyState(
                 icon = Icons.Filled.Inventory,
                 title = "المخزون فارغ",
@@ -563,7 +596,7 @@ fun InventoryScreen(
             }
         }
 
-        if (allProducts.isEmpty()) {
+        if (allProducts.isEmpty() && productsLoaded && productsError == null) {
             PrimaryButton(
                 text = "إضافة أول منتج",
                 icon = Icons.Filled.Add,
@@ -660,7 +693,16 @@ private fun ProductGridCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                StockChip(product.quantity, product.unit, threshold = lowStockThreshold)
+                // 1.5-A1: word-bearing stock status + the quantity beside it.
+                StatusBadge(quantity = product.quantity, threshold = lowStockThreshold)
+                Text(
+                    "${Numbers.qty(product.quantity)} ${product.unit}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
                 if (categoryName != null) {
                     Text(
                         categoryName,
@@ -750,7 +792,16 @@ private fun ProductListRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StockChip(product.quantity, product.unit, threshold = lowStockThreshold)
+                    // 1.5-A1: word-bearing stock status + the quantity beside it.
+                    StatusBadge(quantity = product.quantity, threshold = lowStockThreshold)
+                    Text(
+                        "${Numbers.qty(product.quantity)} ${product.unit}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                     if (categoryName != null) {
                         Text(
                             categoryName,
@@ -841,32 +892,39 @@ private fun InvStatTile(
 @Composable
 private fun InvChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    // 1.5-A1: 48dp HIT box; the visible pill keeps its compact height.
     Box(
         modifier = Modifier
-            .height(com.louay.storepos.ui.components.ChipTokens.Height)
-            .widthIn(max = 200.dp)
-            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceContainer
-            )
+            .height(48.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip)
-            .padding(horizontal = 15.dp),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            style = com.louay.storepos.ui.components.ChipTextStyle,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-        )
+        Box(
+            modifier = Modifier
+                .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                .widthIn(max = 200.dp)
+                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainer
+                )
+                .padding(horizontal = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                style = com.louay.storepos.ui.components.ChipTextStyle,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
     }
 }

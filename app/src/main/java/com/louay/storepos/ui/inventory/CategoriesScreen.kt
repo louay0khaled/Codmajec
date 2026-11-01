@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +57,13 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -68,7 +71,11 @@ class CategoriesViewModel(
     private val storeRepository: StoreRepository
 ) : ViewModel() {
 
+    // 1.5-A1: «لا فئات بعد» may only render AFTER the first emission.
+    val categoriesLoaded = MutableStateFlow(false)
+
     val categories: StateFlow<List<CategoryEntity>> = storeRepository.observeCategories()
+        .onEach { categoriesLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Product count per category id — drives the row subtitle and delete warning. */
@@ -123,6 +130,7 @@ fun CategoriesScreen(
         initializer { CategoriesViewModel(container.storeRepository) }
     })
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val categoriesLoaded by viewModel.categoriesLoaded.collectAsStateWithLifecycle()
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -159,14 +167,23 @@ fun CategoriesScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                "${Numbers.int(categories.size)} فئة",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (categoriesLoaded) {
+                Text(
+                    "${Numbers.int(categories.size)} فئة",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
-        if (categories.isEmpty()) {
+        if (!categoriesLoaded) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (categories.isEmpty()) {
             EmptyState(
                 icon = Icons.Filled.Category,
                 title = "لا فئات بعد",
