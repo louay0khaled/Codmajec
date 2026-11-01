@@ -217,7 +217,7 @@ fun HotSectionsBottomBar(
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: continue
                             when {
-                                change.changedToUp() -> {
+                                change.previousPressed && !change.pressed && !change.isConsumed -> {
                                     // Plain tap, only if the finger is
                                     // still on the pressed cell.
                                     if (indexAtX(
@@ -229,10 +229,12 @@ fun HotSectionsBottomBar(
                                     }
                                     done = true
                                 }
-                                change.changedToUpOrCanceled() -> {
+                                // Up already consumed elsewhere: a cancel, not a tap.
+                                change.previousPressed && !change.pressed -> {
                                     done = true // cancelled: no navigation
                                 }
-                                change.positionChanged() &&
+                                !change.isConsumed &&
+                                    change.position != change.previousPosition &&
                                     (abs(change.position.x - down.position.x) > touchSlop ||
                                         abs(change.position.y - down.position.y) > touchSlop) -> {
                                     done = true // pre-wake slide: cancel
@@ -256,10 +258,8 @@ fun HotSectionsBottomBar(
                             // the 0.7s boundary) and a new one began:
                             // end without navigating rather than swallow
                             // the new gesture's events forever.
-                            if (event.changes.any {
-                                    it.id != down.id &&
-                                        it.type == PointerEventType.Press
-                                }
+                            if (event.type == PointerEventType.Press &&
+                                event.changes.any { it.id != down.id }
                             ) {
                                 dragging = false
                                 continue
@@ -267,14 +267,16 @@ fun HotSectionsBottomBar(
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: continue
                             when {
-                                change.changedToUp() -> {
+                                change.previousPressed && !change.pressed && !change.isConsumed -> {
                                     activate(fingerIndex)
                                     dragging = false
                                 }
-                                change.changedToUpOrCanceled() -> {
+                                // Up already consumed elsewhere: a cancel, not a release-navigate.
+                                change.previousPressed && !change.pressed -> {
                                     dragging = false
                                 }
-                                change.positionChanged() -> {
+                                !change.isConsumed &&
+                                    change.position != change.previousPosition -> {
                                     change.consume()
                                     fingerX = change.position.x
                                     val next = indexAtX(
