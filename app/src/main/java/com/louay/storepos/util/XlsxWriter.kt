@@ -68,13 +68,23 @@ data class XlsxSheet(
      * computed value rides along as each formula's cached result). The
      * «المجموع» label rides in the first column. Empty = no totals row.
      */
-    val totalsColumns: Set<Int> = emptySet()
+    val totalsColumns: Set<Int> = emptySet(),
+    /**
+     * 0-based indices of free-text columns whose long values WRAP inside
+     * the cell (the variant summary, the returned-items summary, payment
+     * notes) instead of spilling across neighbouring cells and off the
+     * printed page (the owner's «فاشل بامتياز» export: the variants text
+     * ran past the sheet edge and was clipped mid-token).
+     */
+    val wrapColumns: Set<Int> = emptySet()
 )
 
 /**
  * Minimal hand-rolled OOXML (.xlsx) writer — ZipOutputStream + XML strings, no dependencies.
  * Print-ready output: bold white header row on the Warm Artisan band fill ([DocBrand]), frozen top row,
  * landscape + fit-to-page setup, and print titles repeating the header row on every page.
+ * Every sheet is right-to-left, and numbers embedded in Arabic text cells are
+ * LRM-protected so weak-bidi viewers cannot print them reversed (see protectNumbers).
  * Opens in Microsoft Excel and Google Sheets.
  */
 object XlsxWriter {
@@ -97,6 +107,11 @@ object XlsxWriter {
     private const val STYLE_MONEY_STRIPE = 12
     private const val STYLE_DATE_TIME_STRIPE = 13
     private const val STYLE_DATE_STRIPE = 14
+    // Wrapped-text variants (owner fix round): long free-text columns
+    // (variant summaries, return summaries, notes) wrap inside the cell
+    // with vertical centring instead of spilling/clipping.
+    private const val STYLE_TEXT_WRAP = 15
+    private const val STYLE_TEXT_WRAP_STRIPE = 16
 
     /** [DocBrand.ZEBRA] (cream) as an OOXML ARGB hex string for styles.xml. */
     private const val STRIPE_HEX: String = "FFFAF2E3"
@@ -336,9 +351,9 @@ object XlsxWriter {
             """</fills>""" +
             """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
             """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
-            """<cellXfs count="15">""" +
+            """<cellXfs count="17">""" +
             """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
-            """<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>""" +
+            """<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>""" +
             """<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
@@ -352,6 +367,8 @@ object XlsxWriter {
             """<xf numFmtId="166" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
             """<xf numFmtId="167" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
             """<xf numFmtId="168" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
+            """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>""" +
+            """<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>""" +
             """</cellXfs>""" +
             """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
             """</styleSheet>"""
@@ -388,8 +405,10 @@ object XlsxWriter {
         for (bandRow in 1..bandRows) {
             sb.append("""<row r="$bandRow" ht="${formatNumber(BAND_ROW_HEIGHT_PT)}" customHeight="1"/>""")
         }
-        // Header row
-        sb.append("""<row r="$headerRow" ht="22" customHeight="1">""")
+        // Header row (ht fits two wrapped lines: the long Arabic headers
+        // — «قيمة المخزون (بسعر الشراء) (ل.س جديدة)» — wrap instead of
+        // running into their neighbours, the owner's crowding defect).
+        sb.append("""<row r="$headerRow" ht="30" customHeight="1">""")
         sheet.headers.forEachIndexed { col, header ->
             sb.append(inlineStringCell(cellRef(col, headerRow), header, STYLE_HEADER))
         }
@@ -405,7 +424,12 @@ object XlsxWriter {
                     when (cell) {
                         is XlsxCell.Text -> inlineStringCell(
                             cellRef(col, r), cell.value,
-                            if (striped) STYLE_TEXT_STRIPE else STYLE_DEFAULT
+                            when {
+                                col in sheet.wrapColumns && striped -> STYLE_TEXT_WRAP_STRIPE
+                                col in sheet.wrapColumns -> STYLE_TEXT_WRAP
+                                striped -> STYLE_TEXT_STRIPE
+                                else -> STYLE_DEFAULT
+                            }
                         )
                         is XlsxCell.Num -> numberCell(cellRef(col, r), cell, striped)
                         is XlsxCell.Date -> dateCell(cellRef(col, r), cell, striped)
@@ -456,7 +480,40 @@ object XlsxWriter {
     }
 
     private fun inlineStringCell(ref: String, value: String, style: Int): String =
-        """<c r="$ref" s="$style" t="inlineStr"><is><t xml:space="preserve">${escape(value)}</t></is></c>"""
+        """<c r="$ref" s="$style" t="inlineStr"><is><t xml:space="preserve">${escape(protectNumbers(value))}</t></is></c>"""
+
+    /** U+200E LEFT-TO-RIGHT MARK — invisible, forces an LTR run. */
+    private const val LRM: String = "‎"
+
+    /** One numeric token: digits with internal grouping/decimal separators («19,422.40», «1.5», «250»). */
+    private val NUMBER_TOKEN = Regex("""[0-9]+(?:[.,][0-9]+)*""")
+
+    /**
+     * Direction protection for numbers inside MIXED text (owner fix
+     * round — the «تصميمياً فاشل بامتياز» defect). A digit token embedded
+     * in Arabic text is only a WEAK run for the bidi algorithm, and weak
+     * renderers (the phone viewers the owner opens exports in) lay it out
+     * reversed: «عبوة 250 مل» printed as «عبوة 052 مل», «19,422.40» as
+     * «04.422,19», product names like «…300 مل» as «…0 3». Wrapping every
+     * token in LEFT-TO-RIGHT MARKs makes it a strong LTR segment whose
+     * internal order no conformant renderer may flip, while the Arabic
+     * around it stays RTL. Applied centrally here so EVERY text cell —
+     * names, variant/return summaries, notes, headers — is protected,
+     * present and future, with no call-site discipline to forget.
+     *
+     * A string that is ONE lone number token (a phone, a barcode) is
+     * returned untouched: a lone EN run's internal order is never
+     * reorderable under UAX #9, and keeping those byte-clean matters —
+     * the import template's example barcode round-trips through the
+     * importer, where two invisible marks would break scan matching.
+     * Real quantities and money are never text anyway (they are
+     * [XlsxCell.Num] cells, formatted by Excel itself).
+     */
+    private fun protectNumbers(text: String): String {
+        if (text.none { it in '0'..'9' }) return text
+        if (NUMBER_TOKEN.matches(text)) return text
+        return NUMBER_TOKEN.replace(text) { match -> LRM + match.value + LRM }
+    }
 
     private fun numberCell(ref: String, cell: XlsxCell.Num, striped: Boolean = false): String {
         val style = when (cell.format) {
