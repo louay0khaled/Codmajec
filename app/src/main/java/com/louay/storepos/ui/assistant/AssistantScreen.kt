@@ -2,7 +2,9 @@ package com.louay.storepos.ui.assistant
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -555,10 +562,77 @@ private fun ConfirmationCard(
     }
 }
 
+/**
+ * Lightweight model-reply formatting (1.5 wave B): **bold** spans and
+ * bullet lines only — no headings, links or code blocks, so a reply
+ * can never render as a wall of raw markdown. Applied to assistant
+ * replies only; the owner's own messages and error lines stay plain.
+ */
+private fun inlineBold(text: String): AnnotatedString = buildAnnotatedString {
+    var bold = false
+    var cursor = 0
+    while (cursor < text.length) {
+        val next = text.indexOf("**", cursor)
+        if (next < 0) {
+            withStyle(if (bold) SpanStyle(fontWeight = FontWeight.Bold) else SpanStyle()) {
+                append(text.substring(cursor))
+            }
+            break
+        }
+        if (next > cursor) {
+            withStyle(if (bold) SpanStyle(fontWeight = FontWeight.Bold) else SpanStyle()) {
+                append(text.substring(cursor, next))
+            }
+        }
+        bold = !bold
+        cursor = next + 2
+    }
+}
+
+/** One assistant reply rendered with the light formatting above. */
+@Composable
+private fun MarkdownText(text: String, color: androidx.compose.ui.graphics.Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        for (rawLine in text.lines()) {
+            val line = rawLine.trimEnd()
+            val bullet = when {
+                line.startsWith("• ") -> line.removePrefix("• ")
+                line.startsWith("- ") -> line.removePrefix("- ")
+                line.startsWith("* ") -> line.removePrefix("* ")
+                else -> null
+            }
+            if (bullet != null) {
+                Row {
+                    Text(
+                        "• ",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = color,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        inlineBold(bullet),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = color
+                    )
+                }
+            } else {
+                Text(
+                    inlineBold(line),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = color
+                )
+            }
+        }
+    }
+}
+
 /** One bubble: user right (primary), assistant left (surface), errors in red tint. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val (bg, fg, arrangement) = when {
         message.isError -> Triple(
             scheme.errorContainer, scheme.onErrorContainer, Arrangement.Start
@@ -581,14 +655,27 @@ private fun MessageBubble(message: ChatMessage) {
                         bottomEnd = if (message.fromUser) 4.dp else 18.dp
                     )
                 )
+                // Long-press copies the whole bubble (raw text, so a
+                // pasted copy never carries half-parsed formatting).
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        clipboard.setText(AnnotatedString(message.text))
+                        Toast.makeText(context, "تم النسخ", Toast.LENGTH_SHORT).show()
+                    }
+                )
                 .background(bg)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Text(
-                message.text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = fg
-            )
+            if (!message.fromUser && !message.isError) {
+                MarkdownText(message.text, fg)
+            } else {
+                Text(
+                    message.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = fg
+                )
+            }
         }
     }
 }
