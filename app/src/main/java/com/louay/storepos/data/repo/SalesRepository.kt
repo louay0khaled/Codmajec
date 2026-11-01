@@ -650,6 +650,38 @@ class SalesRepository(
         changed()
     }
 
+    /**
+     * Records a settlement PINNED to ONE sale invoice (Wave C task 2 —
+     * the owner's law «كل شي لحال»). Unlike [recordPayment], which writes
+     * invoiceId = null (customer-level money that the ledger pools FIFO),
+     * this writes invoiceId = [invoiceId], so
+     * [buildCustomerLedger] counts it as that invoice's OWN payment and
+     * it never migrates to an older invoice — paying this invoice's
+     * display remaining zeroes exactly this invoice. The amount is
+     * capped at the invoice's live ledger remaining, so a pinned payment
+     * can never create an excess that would float into the pool; the
+     * invoice must belong to [customerId] (walk-ins, customerId = null,
+     * have no ledger row and cannot use this — the UI hides settling
+     * for them instead of inventing a row).
+     */
+    suspend fun recordInvoicePayment(customerId: Long, invoiceId: Long, amount: Double) {
+        require(amount > 0.0) { "المبلغ يجب أن يكون أكبر من صفر" }
+        val invoice = invoiceDao.getById(invoiceId)
+            ?: throw IllegalStateException("الفاتورة غير موجودة")
+        require(invoice.customerId == customerId) { "الفاتورة لا تخص هذا الزبون" }
+        val remaining = loadCustomerLedger(customerId).remainingFor(invoiceId)
+        require(amount <= remaining + 0.001) { "المبلغ أكبر من المتبقي على هذه الفاتورة" }
+        paymentDao.insert(
+            PaymentEntity(
+                customerId = customerId,
+                invoiceId = invoiceId,
+                amount = amount,
+                note = "تسديد دفعة لفاتورة ${invoice.serial}"
+            )
+        )
+        changed()
+    }
+
     /** Must only be called inside a transaction: reads and bumps the invoice counter in `settings`. */
     private suspend fun nextSerialLocked(): String {
         val current = settingDao.getValue(KEY_INVOICE_COUNTER)?.toIntOrNull() ?: 0
