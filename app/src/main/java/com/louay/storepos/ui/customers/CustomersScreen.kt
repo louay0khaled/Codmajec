@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -90,12 +93,14 @@ import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -107,10 +112,21 @@ class CustomersViewModel(
 ) : ViewModel() {
     // Hardened with the crash trap: a DAO throw degrades to an empty list + recorded
     // evidence instead of an uncaught flow exception killing the process.
+    // 1.5-A1: loading ≠ empty + distinct error states for both segments.
+    val customersLoaded = MutableStateFlow(false)
+    val customersError = MutableStateFlow<String?>(null)
+    val suppliersLoaded = MutableStateFlow(false)
+    val suppliersError = MutableStateFlow<String?>(null)
+
     val customers = storeRepository.observeCustomers()
+        .onEach {
+            customersLoaded.value = true
+            customersError.value = null
+        }
         .catch { e ->
             if (e is CancellationException) throw e
             CrashTrap.recordNonFatal(e, "customers_list")
+            customersError.value = "تعذّر تحميل الزبائن"
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -131,6 +147,16 @@ class CustomersViewModel(
 
     // ---- Suppliers (moved here in dev.5 — they live WITH the customers) ----
     val suppliers: StateFlow<List<SupplierEntity>> = purchaseRepository.observeSuppliers()
+        .onEach {
+            suppliersLoaded.value = true
+            suppliersError.value = null
+        }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "suppliers_list")
+            suppliersError.value = "تعذّر تحميل المورّدين"
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /**
@@ -323,6 +349,10 @@ fun CustomersScreen(
     val displayUnit by container.settingsRepository.displayUnit
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val customersLoaded by viewModel.customersLoaded.collectAsStateWithLifecycle()
+    val customersError by viewModel.customersError.collectAsStateWithLifecycle()
+    val suppliersLoaded by viewModel.suppliersLoaded.collectAsStateWithLifecycle()
+    val suppliersError by viewModel.suppliersError.collectAsStateWithLifecycle()
     val customersOutstanding by viewModel.customersOutstanding.collectAsStateWithLifecycle()
     val customerBalances by viewModel.customerBalances.collectAsStateWithLifecycle()
     val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
@@ -452,6 +482,18 @@ fun CustomersScreen(
             when (tab) {
                 PeopleTab.CUSTOMERS -> {
                     when {
+                        customersError != null -> EmptyState(
+                            icon = Icons.Filled.ErrorOutline,
+                            title = "تعذّر تحميل الزبائن",
+                            hint = "حدث خطأ أثناء القراءة — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
+                            modifier = Modifier.weight(1f)
+                        )
+                        !customersLoaded -> Box(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
                         customers.isEmpty() -> EmptyState(
                             icon = Icons.Filled.People,
                             title = "لا زبائن بعد",
@@ -545,6 +587,18 @@ fun CustomersScreen(
 
                 PeopleTab.SUPPLIERS -> {
                     when {
+                        suppliersError != null -> EmptyState(
+                            icon = Icons.Filled.ErrorOutline,
+                            title = "تعذّر تحميل المورّدين",
+                            hint = "حدث خطأ أثناء القراءة — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
+                            modifier = Modifier.weight(1f)
+                        )
+                        !suppliersLoaded -> Box(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
                         suppliers.isEmpty() -> EmptyState(
                             icon = Icons.Filled.LocalShipping,
                             title = "لا مورّدين بعد",
@@ -779,28 +833,49 @@ fun SupplierSettleDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("المورّد: $supplierName")
                 Text("المستحق الحالي: ${Currency.displayMoney(outstanding, displayUnit)}")
+                // 1.5-A1: the settlement's scope is stated, not implied —
+                // a supplier payment distributes over his OLDEST invoices
+                // first (FIFO), exactly like the ledger does.
+                Text(
+                    "تُوزَّع الدفعة على فواتير المورّد الأقدم أولًا",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 PremiumTextField(
                     value = amountText,
                     onValueChange = { amountText = Numbers.sanitizeDecimal(it); payError = null },
                     label = "مبلغ الدفعة (${Currency.displayUnitLabel(displayUnit)})",
                     keyboardType = KeyboardType.Decimal
                 )
+                // 1.5-A1: one-tap full settlement.
+                TextButton(onClick = {
+                    amountText = Numbers.editable(Currency.toDisplay(outstanding, displayUnit))
+                    payError = null
+                }) { Text("تسديد كامل") }
                 payError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                // v1.3: the field is denominated in the display unit —
-                // convert back to canonical OLD before validating/storing.
-                val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
-                when {
-                    amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
-                    amount > outstanding + 0.001 -> payError = "المبلغ أكبر من المستحق الحالي"
-                    else -> onConfirm(amount)
-                }
-            }) { Text("تسجيل الدفعة") }
+            // 1.5-A1: the money action is a FILLED button, not a text link.
+            Button(
+                onClick = {
+                    // v1.3: the field is denominated in the display unit —
+                    // convert back to canonical OLD before validating/storing.
+                    val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+                    when {
+                        amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                        amount > outstanding + 0.001 -> payError = "المبلغ أكبر من المستحق الحالي"
+                        else -> onConfirm(amount)
+                    }
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) { Text("تسجيل الدفعة") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }

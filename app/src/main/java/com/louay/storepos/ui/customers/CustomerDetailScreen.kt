@@ -29,6 +29,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -435,11 +437,26 @@ fun CustomerDetailScreen(
                                 val rowRemaining = state.ledger?.remainingFor(invoice.id) ?: invoice.remaining
                                 val rowPaid = invoice.total -
                                     (state.returnsByInvoice[invoice.id] ?: 0.0) - rowRemaining
+                                // 1.5-A1: المتبقي is its OWN element — the
+                                // currency unit prints ONCE per row (on the
+                                // remaining line / chip row), the total and
+                                // paid ride number-only on the first line,
+                                // and a settled invoice says so in words.
                                 Text(
-                                    "المجموع ${Currency.displayMoney(invoice.total, displayUnit)} • المدفوع ${Currency.displayMoney(rowPaid, displayUnit)} • المتبقي ${Currency.displayMoney(rowRemaining, displayUnit)}",
+                                    "المجموع ${Currency.displayNumber(invoice.total, displayUnit)} • المدفوع ${Currency.displayNumber(rowPaid, displayUnit)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (rowRemaining > 0.0) {
+                                    Text(
+                                        "المتبقي ${Currency.displayMoney(rowRemaining, displayUnit)}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                } else {
+                                    MoneyChip("مسدد", settled = true)
+                                }
                             }
                         }
                     }
@@ -495,29 +512,42 @@ fun CustomerDetailScreen(
                         label = "مبلغ الدفعة (${Currency.displayUnitLabel(displayUnit)})",
                         keyboardType = KeyboardType.Decimal
                     )
+                    // 1.5-A1: one-tap full settlement.
+                    TextButton(onClick = {
+                        amountText = Numbers.editable(Currency.toDisplay(state.debtAmount, displayUnit))
+                        payError = null
+                    }) { Text("تسديد كامل") }
                     payError?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    // v1.3: the field is denominated in the display unit —
-                    // convert back to canonical OLD before validating/storing.
-                    val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
-                    when {
-                        amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
-                        amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
-                        else -> {
-                            viewModel.recordPayment(amount)
-                            // v1.10: money received — the coin sound.
-                            container.soundManager.play(
-                                com.louay.storepos.util.SoundEvent.PAYMENT
-                            )
-                            showPayDialog = false
+                // 1.5-A1: the money action is a FILLED button, not a text link.
+                Button(
+                    onClick = {
+                        // v1.3: the field is denominated in the display unit —
+                        // convert back to canonical OLD before validating/storing.
+                        val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+                        when {
+                            amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                            amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
+                            else -> {
+                                viewModel.recordPayment(amount)
+                                // v1.10: money received — the coin sound.
+                                container.soundManager.play(
+                                    com.louay.storepos.util.SoundEvent.PAYMENT
+                                )
+                                showPayDialog = false
+                            }
                         }
-                    }
-                }) { Text("تسجيل الدفعة") }
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) { Text("تسجيل الدفعة") }
             },
             dismissButton = {
                 TextButton(onClick = { showPayDialog = false }) { Text("إلغاء") }
