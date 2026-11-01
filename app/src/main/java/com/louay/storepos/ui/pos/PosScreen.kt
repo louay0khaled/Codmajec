@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PauseCircle
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -126,15 +128,11 @@ import com.louay.storepos.ui.activation.licenseStatusLabel
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.SearchPill
 import com.louay.storepos.ui.components.SegmentedGroup
+import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.StockChip
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.entranceRise
-import com.louay.storepos.ui.components.stockStatusOf
-import com.louay.storepos.ui.components.StockStatus
-import com.louay.storepos.ui.theme.AccentAmber
-import com.louay.storepos.ui.theme.AccentGreen
-import com.louay.storepos.ui.theme.AccentRed
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.CrashTrap
@@ -150,6 +148,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -168,10 +167,21 @@ class PosViewModel(
 
     // Upstreams hardened with the crash trap: a DAO throw emits the safe default and
     // records evidence instead of surfacing as an uncaught exception via stateIn.
+    // 1.5-A1: loading ≠ empty, and a products failure is a DISTINCT error
+    // state — the screen must never read «still loading» or «load failed»
+    // as «لا منتجات بعد».
+    val productsLoaded = MutableStateFlow(false)
+    val productsError = MutableStateFlow<String?>(null)
+
     val products: StateFlow<List<ProductWithStock>> = storeRepository.observeProductsWithStock()
+        .onEach {
+            productsLoaded.value = true
+            productsError.value = null
+        }
         .catch { e ->
             if (e is CancellationException) throw e
             CrashTrap.recordNonFatal(e, "pos_products")
+            productsError.value = "تعذّر تحميل المنتجات"
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -479,6 +489,8 @@ fun PosScreen(
         initializer { PosViewModel(container.storeRepository, container.salesRepository) }
     })
     val allProducts by viewModel.products.collectAsStateWithLifecycle()
+    val productsLoaded by viewModel.productsLoaded.collectAsStateWithLifecycle()
+    val productsError by viewModel.productsError.collectAsStateWithLifecycle()
     val products by viewModel.visibleProducts.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
@@ -751,6 +763,18 @@ fun PosScreen(
             }
 
             when {
+                productsError != null -> EmptyState(
+                    icon = Icons.Filled.ErrorOutline,
+                    title = "تعذّر تحميل المنتجات",
+                    hint = "حدث خطأ أثناء قراءة المنتجات — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
+                    modifier = Modifier.weight(1f)
+                )
+                !productsLoaded -> Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
                 allProducts.isEmpty() -> EmptyState(
                     icon = Icons.Filled.PointOfSale,
                     title = "لا منتجات بعد",
@@ -1384,17 +1408,10 @@ private fun PosTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val dotColor = when (stockStatusOf(product.quantity)) {
-                StockStatus.AVAILABLE -> AccentGreen
-                StockStatus.LOW -> AccentAmber
-                StockStatus.OUT -> AccentRed
-            }
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
+            // 1.5-A1: the stock state is a WORD (متوفر / منخفض / نافد),
+            // never a colour-only 8dp dot — StatusBadge carries the word
+            // on its tinted pill; the quantity + unit stay beside it.
+            StatusBadge(quantity = product.quantity)
             Text(
                 "${Numbers.qty(product.quantity)} ${product.unit}",
                 style = MaterialTheme.typography.labelMedium,
@@ -1445,7 +1462,7 @@ private fun PosTile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AnimatedIconButton(
-                    onClick = onMinus, modifier = Modifier.size(38.dp), playClick = false
+                    onClick = onMinus, modifier = Modifier.size(48.dp), playClick = false
                 ) {
                     Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
                 }
@@ -1456,7 +1473,7 @@ private fun PosTile(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 AnimatedIconButton(
-                    onClick = onPlus, modifier = Modifier.size(38.dp), playClick = false
+                    onClick = onPlus, modifier = Modifier.size(48.dp), playClick = false
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = "زيادة")
                 }
@@ -1598,27 +1615,34 @@ private fun PosCurrencyChip(
             Currencies.USD to "$"
         ).forEach { (code, label) ->
             val selected = cartCurrency == code
+            // 1.5-A1: 48dp HIT box around the unchanged compact pill.
             Box(
                 modifier = Modifier
-                    .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
-                    .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.inverseOnSurface
-                        else Color.Transparent
-                    )
-                    .clickable { onCurrencyChange(code) }
-                    .padding(horizontal = 11.dp),
+                    .height(48.dp)
+                    .clickable { onCurrencyChange(code) },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    label,
-                    style = com.louay.storepos.ui.components.ChipTextStyle,
-                    fontWeight = FontWeight.Bold,
-                    color = if (selected) MaterialTheme.colorScheme.inverseSurface
-                    else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f),
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Box(
+                    modifier = Modifier
+                        .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
+                        .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.inverseOnSurface
+                            else Color.Transparent
+                        )
+                        .padding(horizontal = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = com.louay.storepos.ui.components.ChipTextStyle,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) MaterialTheme.colorScheme.inverseSurface
+                        else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
@@ -1788,7 +1812,7 @@ private fun CheckoutSheetContent(
                         )
                         AnimatedIconButton(
                             onClick = { onRemoveLine(line) },
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(48.dp),
                             playClick = false
                         ) {
                             Icon(
@@ -1822,7 +1846,7 @@ private fun CheckoutSheetContent(
                     modifier = Modifier.weight(1f)
                 )
                 AnimatedIconButton(
-                    onClick = { onSelectCustomer(null) }, modifier = Modifier.size(32.dp)
+                    onClick = { onSelectCustomer(null) }, modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.Filled.Close, contentDescription = "إزالة الزبون")
                 }
@@ -2028,7 +2052,7 @@ private fun PosStepperButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface)
             .clickable(
@@ -2047,33 +2071,40 @@ private fun PosStepperButton(
 @Composable
 private fun PosCategoryPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    // 1.5-A1: 48dp HIT box; the visible pill keeps its compact height.
     Box(
         modifier = Modifier
-            .height(com.louay.storepos.ui.components.ChipTokens.Height)
-            .widthIn(max = 200.dp)
-            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceContainer
-            )
+            .height(48.dp)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip)
-            .padding(horizontal = 16.dp),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            label,
-            style = com.louay.storepos.ui.components.ChipTextStyle,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-        )
+        Box(
+            modifier = Modifier
+                .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                .widthIn(max = 200.dp)
+                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainer
+                )
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                style = com.louay.storepos.ui.components.ChipTextStyle,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -2106,7 +2137,7 @@ private fun PosSegmentedPills(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .height(48.dp)
                     .shadow(
                         if (selected) 3.dp else 0.dp,
                         CircleShape,
