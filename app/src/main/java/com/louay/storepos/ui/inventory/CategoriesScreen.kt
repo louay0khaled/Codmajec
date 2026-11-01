@@ -21,13 +21,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +48,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.AppDialog
+import com.louay.storepos.ui.components.AppDialogKind
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.PrimaryButton
@@ -261,11 +261,25 @@ fun CategoriesScreen(
         val target = editing
         var name by remember(target, showAdd) { mutableStateOf(target?.name ?: "") }
         var error by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showAdd = false; editing = null },
-            shape = RoundedCornerShape(28.dp),
-            title = { Text(if (target == null) "فئة جديدة" else "إعادة تسمية الفئة") },
-            text = {
+            title = if (target == null) "فئة جديدة" else "إعادة تسمية الفئة",
+            confirmText = "حفظ",
+            onConfirm = {
+                val trimmed = name.trim()
+                when {
+                    trimmed.isBlank() -> error = "اسم الفئة مطلوب"
+                    categories.any { it.name == trimmed && it.id != (target?.id ?: -1L) } ->
+                        error = "توجد فئة بهذا الاسم مسبقًا"
+                    else -> {
+                        if (target == null) viewModel.add(trimmed)
+                        else viewModel.rename(target, trimmed)
+                        showAdd = false
+                        editing = null
+                    }
+                }
+            },
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PremiumTextField(
                         value = name,
@@ -276,53 +290,26 @@ fun CategoriesScreen(
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val trimmed = name.trim()
-                    when {
-                        trimmed.isBlank() -> error = "اسم الفئة مطلوب"
-                        categories.any { it.name == trimmed && it.id != (target?.id ?: -1L) } ->
-                            error = "توجد فئة بهذا الاسم مسبقًا"
-                        else -> {
-                            if (target == null) viewModel.add(trimmed)
-                            else viewModel.rename(target, trimmed)
-                            showAdd = false
-                            editing = null
-                        }
-                    }
-                }) { Text("حفظ") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAdd = false; editing = null }) { Text("إلغاء") }
             }
         )
     }
 
     deleting?.let { category ->
         val count = counts[category.id] ?: 0
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { deleting = null },
-            shape = RoundedCornerShape(28.dp),
-            title = { Text("حذف الفئة") },
-            text = {
-                Text(
-                    if (count > 0) {
-                        "حذف «${category.name}»؟ ${Numbers.int(count)} منتج سيصبح بدون فئة."
-                    } else {
-                        "حذف «${category.name}» نهائيًا؟"
-                    }
-                )
+            title = "حذف الفئة",
+            message = if (count > 0) {
+                "حذف «${category.name}»؟ ${Numbers.int(count)} منتج سيصبح بدون فئة."
+            } else {
+                "حذف «${category.name}» نهائيًا؟"
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.delete(category)
-                    deleting = null
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            confirmText = "حذف",
+            onConfirm = {
+                viewModel.delete(category)
+                deleting = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 }
