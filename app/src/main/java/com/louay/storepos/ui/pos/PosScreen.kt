@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PauseCircle
@@ -1499,14 +1501,21 @@ private fun CheckoutSheetContent(
 ) {
     var customerQuery by remember { mutableStateOf("") }
     var showQuickAdd by remember { mutableStateOf(false) }
+    // Owner's fix round (build 165 verdict): both lists in this sheet are
+    // capped at 3 visible rows; the rest sits behind an «عرض الجميع»
+    // reveal in each list (see the toggles below).
+    var showAllLines by remember { mutableStateOf(false) }
+    var showAllCustomers by remember { mutableStateOf(false) }
 
     val customerResults = remember(customers, customerQuery) {
-        if (customerQuery.isBlank()) customers.take(5)
+        if (customerQuery.isBlank()) customers
         else customers.filter {
             it.name.contains(customerQuery.trim(), ignoreCase = true) ||
                 it.phone.contains(customerQuery.trim())
-        }.take(5)
+        }
     }
+    val visibleCustomers = if (showAllCustomers) customerResults else customerResults.take(3)
+    val visibleLines = if (showAllLines) cart else cart.take(3)
     // v1.2-dev.3 — display currency: while the cart is on $, every figure
     // in this sheet (total, line prices, paid, remaining) is DERIVED from
     // the canonical SYP values at the saved sell rate; the SYP originals
@@ -1534,237 +1543,306 @@ private fun CheckoutSheetContent(
     val remainingText = if (inUsd) Currency.moneyUsd(remaining)
     else Currency.displayMoney(remaining, displayUnit)
 
+    // Owner's fix round (build 165 verdict): the sheet is a fixed frame —
+    // a weight(1f) scrolling middle (header, cart, customer) and a PINNED
+    // footer below. Payment + confirm used to be the LAST items of one
+    // long scrolling Column, so a big cart pushed them out of reach; they
+    // now live outside the scroll and stay visible at all times.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 20.dp)
     ) {
-        // Big total header: title + the dominant figure (32sp ExtraBold).
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("إتمام البيع", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(
-                displayMoney(total),
-                // Wave C task 4: the checkout total is MoneyCardStyle (the
-                // old 30sp outlier normalizes to the named 28sp card size).
-                style = MoneyCardStyle,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-
-        // Currency toggle (v1.2-dev.3): exists ONLY with a saved quote
-        // (the parent passes rateQuote = null whenever the master switch
-        // is off or no fetch ever succeeded — no quote, no dollar option).
-        if (rateQuote != null) {
-            val currencies = listOf(
-                Currencies.SYP to Currency.displayUnitLabel(displayUnit),
-                Currencies.USD to "$ دولار"
-            )
-            SegmentedGroup(
-                options = currencies.map { it.second },
-                selectedIndex = currencies.indexOfFirst { it.first == cartCurrency }.coerceAtLeast(0),
-                onSelect = { index -> onCartCurrencyChange(currencies[index].first) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (inUsd) {
+            // Big total header: title + the dominant figure (32sp ExtraBold).
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("إتمام البيع", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "سعر الصرف (مبيع): ${Currency.displayMoney(sellRate ?: 0.0, displayUnit)}/$ — " +
-                        "المجموع بالليرة: ${Currency.displayMoney(total, displayUnit)}",
+                    displayMoney(total),
+                    // Wave C task 4: the checkout total is MoneyCardStyle (the
+                    // old 30sp outlier normalizes to the named 28sp card size).
+                    style = MoneyCardStyle,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            // Currency toggle (v1.2-dev.3): exists ONLY with a saved quote
+            // (the parent passes rateQuote = null whenever the master switch
+            // is off or no fetch ever succeeded — no quote, no dollar option).
+            if (rateQuote != null) {
+                val currencies = listOf(
+                    Currencies.SYP to Currency.displayUnitLabel(displayUnit),
+                    Currencies.USD to "$ دولار"
+                )
+                SegmentedGroup(
+                    options = currencies.map { it.second },
+                    selectedIndex = currencies.indexOfFirst { it.first == cartCurrency }.coerceAtLeast(0),
+                    onSelect = { index -> onCartCurrencyChange(currencies[index].first) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (inUsd) {
+                    Text(
+                        "سعر الصرف (مبيع): ${Currency.displayMoney(sellRate ?: 0.0, displayUnit)}/$ — " +
+                            "المجموع بالليرة: ${Currency.displayMoney(total, displayUnit)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Cart lines (v4): ONE WarmCard of rows — thumbnail, name +
+            // unit-price line, the sand quantity stepper (writes through the
+            // same ViewModel.setQuantity the tiles use) and the line total.
+            WarmCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                visibleLines.forEachIndexed { index, line ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                    }
+                    Column(Modifier.padding(vertical = 9.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ProductImage(
+                                path = imagePaths[line.productId],
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                                placeholderIcon = Icons.Filled.Image
+                            )
+                            Spacer(Modifier.size(10.dp))
+                            Text(
+                                line.displayName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                displayMoney(line.lineTotal),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${displayMoney(line.unitPrice)} / ${line.unit}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PosQtyStepper(
+                                quantity = line.quantity,
+                                unit = line.unit,
+                                onQuantityChange = { qty -> onSetLineQuantity(line, qty) }
+                            )
+                            AnimatedIconButton(
+                                onClick = { onRemoveLine(line) },
+                                modifier = Modifier.size(48.dp),
+                                playClick = false
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete, contentDescription = "حذف من السلة",
+                                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                if (cart.size > 3) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clickable { showAllLines = !showAllLines },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (showAllLines) "عرض أقل" else "عرض الجميع (${cart.size})",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Icon(
+                            if (showAllLines) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            // Customer selector + quick-add
+            Text("الزبون", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val customer = selectedCustomer
+            if (customer != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "${customer.name} — ${customer.phone}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AnimatedIconButton(
+                        onClick = { onSelectCustomer(null) }, modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "إزالة الزبون")
+                    }
+                }
+            } else {
+                SearchPill(
+                    customerQuery,
+                    { customerQuery = it },
+                    placeholder = "ابحث عن زبون…",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (customerResults.isNotEmpty()) {
+                    Column {
+                        visibleCustomers.forEach { result ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectCustomer(result); customerQuery = "" }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(result.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        result.phone,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.Filled.Person, contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (customerResults.size > 3) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clickable { showAllCustomers = !showAllCustomers },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (showAllCustomers) "عرض أقل" else "عرض الجميع (${customerResults.size})",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                if (showAllCustomers) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "بدون اختيار = زبون عابر (دفع كامل فقط)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-
-        // Cart lines (v4): ONE WarmCard of rows — thumbnail, name +
-        // unit-price line, the sand quantity stepper (writes through the
-        // same ViewModel.setQuantity the tiles use) and the line total.
-        WarmCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            cart.forEachIndexed { index, line ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                }
-                Column(Modifier.padding(vertical = 9.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ProductImage(
-                            path = imagePaths[line.productId],
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            placeholderIcon = Icons.Filled.Image
-                        )
-                        Spacer(Modifier.size(10.dp))
-                        Text(
-                            line.displayName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            displayMoney(line.lineTotal),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${displayMoney(line.unitPrice)} / ${line.unit}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        PosQtyStepper(
-                            quantity = line.quantity,
-                            unit = line.unit,
-                            onQuantityChange = { qty -> onSetLineQuantity(line, qty) }
-                        )
-                        AnimatedIconButton(
-                            onClick = { onRemoveLine(line) },
-                            modifier = Modifier.size(48.dp),
-                            playClick = false
-                        ) {
-                            Icon(
-                                Icons.Filled.Delete, contentDescription = "حذف من السلة",
-                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Customer selector + quick-add
-        Text("الزبون", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        val customer = selectedCustomer
-        if (customer != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    "${customer.name} — ${customer.phone}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                AnimatedIconButton(
-                    onClick = { onSelectCustomer(null) }, modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "إزالة الزبون")
-                }
-            }
-        } else {
-            SearchPill(
-                customerQuery,
-                { customerQuery = it },
-                placeholder = "ابحث عن زبون…",
+            SandButton(
+                text = "زبون جديد",
+                onClick = { showQuickAdd = true },
+                icon = Icons.Filled.PersonAdd,
                 modifier = Modifier.fillMaxWidth()
             )
-            if (customerResults.isNotEmpty()) {
-                Column {
-                    customerResults.forEach { result ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelectCustomer(result); customerQuery = "" }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(result.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    result.phone,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(
-                                Icons.Filled.Person, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-            Text(
-                "بدون اختيار = زبون عابر (دفع كامل فقط)",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
-        SandButton(
-            text = "زبون جديد",
-            onClick = { showQuickAdd = true },
-            icon = Icons.Filled.PersonAdd,
-            modifier = Modifier.fillMaxWidth()
-        )
 
-        // Payment: modes as a segmented pill group; partial/credit stay
-        // disabled until a registered customer is attached (walk-in rule).
-        Text("طريقة الدفع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        val modes = listOf(
-            PaymentModes.FULL to "كامل",
-            PaymentModes.PARTIAL to "جزئي",
-            PaymentModes.CREDIT to "آجل"
-        )
-        PosSegmentedPills(
-            labels = modes.map { it.second },
-            selectedIndex = modes.indexOfFirst { it.first == paymentMode }.coerceAtLeast(0),
-            onSelect = { index -> onPaymentModeChange(modes[index].first) },
-            enabledFor = { index -> modes[index].first == PaymentModes.FULL || selectedCustomer != null },
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (paymentMode == PaymentModes.PARTIAL) {
-            PosFormField(
-                value = paidText,
-                onValueChange = { onPaidTextChange(Numbers.sanitizeDecimal(it)) },
-                label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (${Currency.displayUnitLabel(displayUnit)})",
-                keyboardType = KeyboardType.Decimal
+        // PINNED FOOTER — outside the scroll on purpose (owner's order):
+        // the payment block and the confirm button never leave the screen,
+        // however long the cart or the customer list grows above them.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Payment: modes as a segmented pill group; partial/credit stay
+            // disabled until a registered customer is attached (walk-in rule).
+            Text("طريقة الدفع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val modes = listOf(
+                PaymentModes.FULL to "كامل",
+                PaymentModes.PARTIAL to "جزئي",
+                PaymentModes.CREDIT to "آجل"
             )
-        }
-        if (paymentMode != PaymentModes.FULL) {
-            Text(
-                "سيصبح دينًا: $remainingText",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.error
+            PosSegmentedPills(
+                labels = modes.map { it.second },
+                selectedIndex = modes.indexOfFirst { it.first == paymentMode }.coerceAtLeast(0),
+                onSelect = { index -> onPaymentModeChange(modes[index].first) },
+                enabledFor = { index -> modes[index].first == PaymentModes.FULL || selectedCustomer != null },
+                modifier = Modifier.fillMaxWidth()
             )
+            if (paymentMode == PaymentModes.PARTIAL) {
+                PosFormField(
+                    value = paidText,
+                    onValueChange = { onPaidTextChange(Numbers.sanitizeDecimal(it)) },
+                    label = if (inUsd) "المبلغ المدفوع الآن ($)" else "المبلغ المدفوع الآن (${Currency.displayUnitLabel(displayUnit)})",
+                    keyboardType = KeyboardType.Decimal
+                )
+            }
+            if (paymentMode != PaymentModes.FULL) {
+                Text(
+                    "سيصبح دينًا: $remainingText",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            checkoutError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            PrimaryButton(
+                text = "تأكيد البيع",
+                icon = Icons.Filled.PointOfSale,
+                enabled = !busy && cart.isNotEmpty(),
+                onClick = onConfirm,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(20.dp))
         }
-        checkoutError?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        }
-        PrimaryButton(
-            text = "تأكيد البيع",
-            icon = Icons.Filled.PointOfSale,
-            enabled = !busy && cart.isNotEmpty(),
-            onClick = onConfirm,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(20.dp))
     }
 
     if (showQuickAdd) {
