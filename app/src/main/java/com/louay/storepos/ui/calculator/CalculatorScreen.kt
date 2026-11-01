@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.louay.storepos.ui.components.LocalSoundEffects
@@ -104,8 +108,31 @@ class CalculatorState {
         waitingForNext = false
     }
 
+    /**
+     * 1.5-B: % works on the ACCUMULATOR, not just the typed figure.
+     * With a pending op, the typed figure is a percentage OF the
+     * accumulator for +/− (200 + 10% → 200 + 20, then = gives 220),
+     * and a plain hundredth for ×/÷ (200 × 10% → 200 × 0.1). With no
+     * pending op it stays the old divide-by-100. No-op on «خطأ» and
+     * while waiting for an operand (nothing typed yet to take % of).
+     */
     fun percent() {
-        display = fmt(currentValue() / 100.0)
+        if (display == "خطأ") return
+        // Waiting for an operand with a pending op: nothing typed yet
+        // to take % of. (After =, accumulator is null, so % still
+        // applies to the shown result below.)
+        if (waitingForNext && accumulator != null) return
+        val acc = accumulator
+        val op = pendingOp
+        val value = currentValue()
+        display = if (acc != null && op != null) {
+            when (op) {
+                "+", "−" -> fmt(acc * value / 100.0)
+                else -> fmt(value / 100.0)
+            }
+        } else {
+            fmt(value / 100.0)
+        }
     }
 
     private fun compute(a: Double, b: Double, op: String): Double = when (op) {
@@ -158,12 +185,27 @@ class CalculatorState {
 fun CalculatorScreen() {
     val calc = remember { CalculatorState() }
 
+    // 1.5-B: FULL LTR — keypad and display alike, exactly like the
+    // ActivationSheet code field (CompositionLocalProvider Ltr). The
+    // app is RTL globally, so without this the keypad rows mirror and
+    // the digit order reads backwards. Numerals stay Western (fmt
+    // uses Locale.US); only direction changes. Inner indentation is
+    // deliberately left unshifted to keep the diff surgical.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Column(
         Modifier
             .fillMaxSize()
             .padding(horizontal = Spacing.screen, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
+        // 1.5-B: AUTO-SHRINK — long figures step down (48 → 36 → 28 →
+        // 20sp) instead of clipping; ellipsis is the last-resort guard.
+        val displayFontSize = when {
+            calc.display.length <= 9 -> 48.sp
+            calc.display.length <= 13 -> 36.sp
+            calc.display.length <= 18 -> 28.sp
+            else -> 20.sp
+        }
         // Display zone (v4 blueprint): a PAPER WarmCard — history and the
         // pending expression whisper above a huge Baloo figure, end-aligned.
         WarmCard(
@@ -200,14 +242,16 @@ fun CalculatorScreen() {
             }
             Text(
                 calc.display,
-                style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp),
+                style = MaterialTheme.typography.displayLarge.copy(fontSize = displayFontSize),
                 // 1.5-A1: an error reads as an error — «خطأ» wears the
                 // error colour, not the figure colour.
                 color = if (calc.display == "خطأ") MaterialTheme.colorScheme.error
                 else MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth(),
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             if (calc.memory != 0.0) {
                 Text(
@@ -280,6 +324,7 @@ fun CalculatorScreen() {
         // The equals key (v4): a full-width AMBER pill under the grid.
         EqualsPill { calc.equals() }
         Spacer(Modifier.height(Spacing.sm))
+    }
     }
 }
 
