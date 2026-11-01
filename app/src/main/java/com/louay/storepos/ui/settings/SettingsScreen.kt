@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AttachMoney
@@ -40,8 +41,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FolderOpen
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -63,6 +67,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
@@ -73,15 +78,20 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -142,6 +152,94 @@ private sealed interface AiTestUiState {
 }
 
 // ---------------------------------------------------------------------------
+// 1.5 design round — Settings structure: the nine sections as an accordion
+// with a sticky index chip row, in-screen search over the Arabic row/block
+// labels, and deep links that land the owner AT a section. Presentation and
+// navigation structure only — every setting's storage, keys, defaults and
+// behavior are exactly what they were on the old endless scroll.
+// ---------------------------------------------------------------------------
+
+/** The nine Settings sections, in the screen's own order. */
+enum class SettingsSectionId {
+    SHOP, APPEARANCE, SECURITY, SOUNDS, BACKUP, PRINTER, EXCHANGE, ASSISTANT, ABOUT
+}
+
+/**
+ * Deep-link intent holder for Settings. Any surface that routes the owner
+ * into Settings «at a section» (gate cards, wizards…) calls [request] with
+ * the target section right before navigating here; [SettingsScreen]
+ * consumes the pending target once on entry — expanding that section and
+ * scrolling it into view. No pending target → plain Settings, as before.
+ */
+object SettingsDeepLink {
+    private var pending by mutableStateOf<SettingsSectionId?>(null)
+
+    fun request(section: SettingsSectionId) {
+        pending = section
+    }
+
+    internal fun consume(): SettingsSectionId? {
+        val target = pending
+        pending = null
+        return target
+    }
+}
+
+/** The normalized Settings search query broadcast to rows/blocks ("" = idle). */
+private val LocalSettingsSearchQuery = compositionLocalOf { "" }
+
+/**
+ * Search normalization for Arabic labels: folds ة→ه, the alef forms
+ * (أ/إ/آ/ٱ) → ا, ى→ي, ؤ→و, ئ→ي, and strips tatweel and harakat — so
+ * «طابعه» finds «الطابعة» and «اعدادات» style typing still lands.
+ */
+private fun normalizeSettingsSearch(raw: String): String =
+    raw.lowercase()
+        .replace('ة', 'ه')
+        .replace('أ', 'ا')
+        .replace('إ', 'ا')
+        .replace('آ', 'ا')
+        .replace('ٱ', 'ا')
+        .replace('ى', 'ي')
+        .replace('ؤ', 'و')
+        .replace('ئ', 'ي')
+        .replace("ـ", "")
+        .replace(Regex("[\u064B-\u065F\u0670]"), "")
+        .trim()
+
+/** True when every whitespace-separated query token appears in [label]. */
+private fun settingsSearchMatches(label: String, normalizedQuery: String): Boolean {
+    if (normalizedQuery.isBlank()) return true
+    val haystack = normalizeSettingsSearch(label)
+    return normalizedQuery.split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+        .all { token -> haystack.contains(token) }
+}
+
+/**
+ * Search gate for a whole block inside a section (a fields group, a radio
+ * block, a buttons block…): composed only while idle, or while any of its
+ * [labels] matches the active query. Rows gate themselves by their own
+ * label (see V3SettingsRow); sections gate by their keyword union.
+ */
+@Composable
+private fun SettingsSearchBlock(
+    labels: List<String>,
+    content: @Composable () -> Unit
+) {
+    val activeQuery = LocalSettingsSearchQuery.current
+    if (labels.any { settingsSearchMatches(it, activeQuery) }) content()
+}
+
+/** One Settings section: identity, caption, search keyword union, body. */
+private class SettingsSectionDef(
+    val id: SettingsSectionId,
+    val caption: String,
+    val searchLabels: List<String>,
+    val content: @Composable ColumnScope.() -> Unit
+)
+
+// ---------------------------------------------------------------------------
 // Design v4 settings anatomy («دافئ حرفي»): Baloo section captions, ONE
 // grouped paper WarmCard per section, 56dp rows (sand squircle icon +
 // Baloo SemiBold label + control). Labels and values only — no prose.
@@ -158,32 +256,65 @@ private fun artisanSwitchColors() = SwitchDefaults.colors(
     uncheckedBorderColor = Color.Transparent
 )
 
+/**
+ * One accordion section (1.5): the v4 caption becomes a tappable header
+ * row (caption + rotating chevron); the grouped paper WarmCard shows only
+ * while expanded. While searching, expansion is forced by the caller and
+ * the chevron is hidden ([showChevron] = false) — headers are inert then.
+ */
 @Composable
 private fun V3SettingsSection(
     caption: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    showChevron: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text(
-            caption,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontFamily = BalooFamily,
-                fontWeight = FontWeight.SemiBold
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-        WarmCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(0.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .then(if (showChevron) Modifier.clickable(onClick = onToggle) else Modifier)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(content = content)
+            Text(
+                caption,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = BalooFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (showChevron) {
+                Icon(
+                    Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "طيّ القسم" else "توسيع القسم",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(if (expanded) 180f else 0f)
+                )
+            }
+        }
+        if (expanded) {
+            WarmCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Column(content = content)
+            }
         }
     }
 }
 
 @Composable
 private fun V3SettingsDivider() {
+    // While searching, the hairlines hide with their non-matching
+    // neighbours — filtered results stack without orphaned separators.
+    if (LocalSettingsSearchQuery.current.isNotBlank()) return
     HorizontalDivider(
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
         modifier = Modifier.padding(horizontal = Spacing.md)
@@ -195,8 +326,14 @@ private fun V3SettingsRow(
     icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
+    searchable: Boolean = true,
     trailing: @Composable () -> Unit
 ) {
+    // Search gate: while a query is active, a row whose own Arabic label
+    // doesn't match hides itself. [searchable] = false opts out — for rows
+    // nested inside a SettingsSearchBlock that already gates as a unit.
+    val activeQuery = LocalSettingsSearchQuery.current
+    if (searchable && !settingsSearchMatches(label, activeQuery)) return
     Row(
         modifier
             .fillMaxWidth()
@@ -235,9 +372,10 @@ private fun V3SettingsSwitchRow(
     icon: ImageVector,
     label: String,
     checked: Boolean,
+    searchable: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    V3SettingsRow(icon = icon, label = label) {
+    V3SettingsRow(icon = icon, label = label, searchable = searchable) {
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -246,17 +384,20 @@ private fun V3SettingsSwitchRow(
     }
 }
 
-/** Vivid picker hue per identity (the swatch shows the HUE, both modes). */
-private fun themeSwatchColor(theme: com.louay.storepos.data.session.AppTheme): Color = when (theme) {
-    com.louay.storepos.data.session.AppTheme.WARM_ARTISAN -> Color(0xFFA34D1E)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_RED -> Color(0xFFD32F2F)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_ORANGE -> Color(0xFFF07D00)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_YELLOW -> Color(0xFFF2C618)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_GREEN -> Color(0xFF43A047)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_BLUE -> Color(0xFF1E88E5)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_INDIGO -> Color(0xFF3949AB)
-    com.louay.storepos.data.session.AppTheme.RAINBOW_VIOLET -> Color(0xFF8E24AA)
-}
+/**
+ * Picker hue per identity, read from the REAL scheme the picker applies
+ * (1.5 — the old hand-typed hex list had drifted from the schemes: red
+ * promised #D32F2F but applied #BA1A1A, blue #1E88E5 vs #1565C0…). The
+ * swatch shows the light scheme's primary — the hue the owner picks.
+ */
+private fun themeSwatchColor(theme: com.louay.storepos.data.session.AppTheme): Color =
+    com.louay.storepos.ui.theme.BrandIdentities.getValue(theme).exactLight?.primary
+        ?: com.louay.storepos.ui.theme.BrandIdentities.getValue(theme).light.primary
+
+/** The check-mark tint on a swatch: that scheme's own onPrimary. */
+private fun themeSwatchOnColor(theme: com.louay.storepos.data.session.AppTheme): Color =
+    com.louay.storepos.ui.theme.BrandIdentities.getValue(theme).exactLight?.onPrimary
+        ?: com.louay.storepos.ui.theme.BrandIdentities.getValue(theme).light.onPrimary
 
 private fun themeArabicName(theme: com.louay.storepos.data.session.AppTheme): String = when (theme) {
     com.louay.storepos.data.session.AppTheme.WARM_ARTISAN -> "دافئ حرفي"
@@ -306,11 +447,7 @@ private fun ThemeSwatchCell(
                 Icon(
                     Icons.Filled.Check,
                     contentDescription = "مختار",
-                    tint = if (theme == com.louay.storepos.data.session.AppTheme.RAINBOW_YELLOW) {
-                        Color(0xFF2E2300)
-                    } else {
-                        Color.White
-                    },
+                    tint = themeSwatchOnColor(theme),
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -352,6 +489,14 @@ private fun V3BlockTitle(text: String) {
  * long-gone removal remains the v1.5 cloud-share backup card (superseded
  * by the automatic folder backup) — manual file export/import stays, it
  * is the restore path.
+ *
+ * 1.5 structure (this round): the sections render as an ACCORDION in a
+ * LazyColumn (one item per section; bodies unchanged) under a fixed
+ * header carrying an in-screen search over the Arabic labels and a
+ * sticky section-index chip row. Expanded state is session-remembered;
+ * search forces matching sections open and hides non-matching rows and
+ * blocks (see LocalSettingsSearchQuery); [SettingsDeepLink] can land
+ * the owner directly at a section.
  */
 @Composable
 fun SettingsScreen(container: AppContainer) {
@@ -611,24 +756,46 @@ fun SettingsScreen(container: AppContainer) {
     // settings page reads as ONE centered column (max ~720dp) instead of
     // stretching edge to edge across a tablet; phones are untouched.
     val settingsSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = com.louay.storepos.ui.theme.contentMaxWidth(settingsSizeClass))
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-        ) {
-            Text(
-                "الإعدادات",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold
-            )
 
-            // ================= ١) المحل =================
-            V3SettingsSection("المحل") {
+    // ---- 1.5 structure state: search, accordion, deep links ----
+    // Search text is ephemeral (a fresh visit starts idle); the expanded
+    // set is rememberSaveable so it survives the nav graph's save/restore
+    // cycle — remembered for the session, defaulting to «المحل» open.
+    var searchQuery by remember { mutableStateOf("") }
+    val normalizedQuery = remember(searchQuery) { normalizeSettingsSearch(searchQuery) }
+    val searching = normalizedQuery.isNotBlank()
+    val listState = rememberLazyListState()
+    var expandedCsv by rememberSaveable { mutableStateOf(SettingsSectionId.SHOP.name) }
+    val expandedIds: Set<SettingsSectionId> = remember(expandedCsv) {
+        expandedCsv.split(',')
+            .mapNotNull { name ->
+                runCatching { SettingsSectionId.valueOf(name.trim()) }.getOrNull()
+            }
+            .toSet()
+    }
+    fun setSectionExpanded(id: SettingsSectionId, expanded: Boolean) {
+        val next = if (expanded) expandedIds + id else expandedIds - id
+        expandedCsv = next.joinToString(",") { it.name }
+    }
+
+    // The nine sections as data: SAME bodies, SAME order, SAME controls —
+    // only the emission changes (accordion items in a LazyColumn below).
+    // Each section's searchLabels are the union of its rows'/blocks'
+    // labels, used to decide section visibility while searching.
+    val sections: List<SettingsSectionDef> = listOf(
+        // ================= ١) المحل =================
+        SettingsSectionDef(
+            SettingsSectionId.SHOP, "المحل",
+            listOf(
+                "المحل", "بيانات المحل", "اسم المحل التجاري", "رقم هاتف صاحب المحل",
+                "شعار المحل", "اختيار شعار من المعرض", "تغيير الشعار", "إزالة الشعار",
+                "اختصار الشاشة الرئيسية", "تثبيت الاختصار", "الاشتراك والتفعيل"
+            )
+        ) {
                 // ---- بيانات المحل ----
+                SettingsSearchBlock(
+                    listOf("بيانات المحل", "اسم المحل التجاري", "رقم هاتف صاحب المحل")
+                ) {
                 Column(
                     Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -686,10 +853,14 @@ fun SettingsScreen(container: AppContainer) {
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                }
 
                 V3SettingsDivider()
 
                 // ---- شعار المحل (v1.9) ----
+                SettingsSearchBlock(
+                    listOf("شعار المحل", "اختيار شعار من المعرض", "تغيير الشعار", "إزالة الشعار")
+                ) {
                 Column(
                     Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -736,10 +907,14 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+                }
 
                 V3SettingsDivider()
 
                 // ---- اختصار الشاشة الرئيسية (v1.9.2) ----
+                SettingsSearchBlock(
+                    listOf("اختصار الشاشة الرئيسية", "اختصار باسم محلك", "تثبيت الاختصار")
+                ) {
                 Column(
                     Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -759,12 +934,15 @@ fun SettingsScreen(container: AppContainer) {
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(androidx.compose.ui.graphics.Color(0xFF0C0C0F)),
+                                    // 1.5: scheme colors in every theme —
+                                    // the old near-black + gold tile was a
+                                    // leftover of the retired luxury identity.
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
                                 BrandMark(
                                     modifier = Modifier.size(32.dp),
-                                    tint = androidx.compose.ui.graphics.Color(0xFFD4AF37)
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -790,6 +968,7 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+                }
 
                 V3SettingsDivider()
                 V3SettingsRow(
@@ -803,11 +982,22 @@ fun SettingsScreen(container: AppContainer) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
+            },
 
             // ================= ٢) المظهر =================
-            V3SettingsSection("المظهر") {
+            SettingsSectionDef(
+                SettingsSectionId.APPEARANCE, "المظهر",
+                listOf(
+                    "المظهر", "وضع العرض", "فاتح", "داكن", "حسب النظام",
+                    "لون التطبيق", "الثيم", "دافئ حرفي", "أحمر", "برتقالي",
+                    "أصفر", "أخضر", "أزرق", "نيلي", "بنفسجي",
+                    "حركات الأيقونات والأزرار"
+                )
+            ) {
                 // وضع العرض (فاتح / داكن / حسب النظام).
+                SettingsSearchBlock(
+                    listOf("وضع العرض", "فاتح", "داكن", "حسب النظام")
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -840,12 +1030,19 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
+                }
 
                 V3SettingsDivider()
 
                 // لون التطبيق (1.4-dev.7): الثيم الأساسي «دافئ حرفي» +
                 // سبعة ألوان قوس قزح إضافية — اللون يلوّن التطبيق فقط،
                 // والمستندات (PDF/حرارية/Excel) تبقى بهوية الأساسي دائمًا.
+                SettingsSearchBlock(
+                    listOf(
+                        "لون التطبيق", "الثيم", "دافئ حرفي", "أحمر", "برتقالي",
+                        "أصفر", "أخضر", "أزرق", "نيلي", "بنفسجي"
+                    )
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -875,6 +1072,7 @@ fun SettingsScreen(container: AppContainer) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                }
 
                 V3SettingsDivider()
 
@@ -887,10 +1085,16 @@ fun SettingsScreen(container: AppContainer) {
                         scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
                     }
                 )
-            }
+            },
 
             // ================= ٣) الأمان =================
-            V3SettingsSection("الأمان") {
+            SettingsSectionDef(
+                SettingsSectionId.SECURITY, "الأمان",
+                listOf(
+                    "الأمان", "قفل التطبيق", "الدخول بالبصمة", "الرقم السري",
+                    "تعيين رقم سري", "تغيير الرقم السري", "إزالة الرقم السري"
+                )
+            ) {
                 // ---- الأمان (v1.9: مفتاح رئيسي + بصمة؛ v1.9.2: القفل عند الإغلاق فقط) ----
                 V3SettingsSwitchRow(
                     icon = Icons.Filled.Lock,
@@ -922,6 +1126,12 @@ fun SettingsScreen(container: AppContainer) {
                     )
                 }
                 V3SettingsDivider()
+                SettingsSearchBlock(
+                    listOf(
+                        "الرقم السري", "تعيين رقم سري", "تغيير الرقم السري",
+                        "إزالة الرقم السري", "لا يوجد رقم سري"
+                    )
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -956,10 +1166,15 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
-            }
+                }
+            },
 
             // ================= ٤) الأصوات =================
-            V3SettingsSection("الأصوات") {
+            SettingsSectionDef(
+                SettingsSectionId.SOUNDS, "الأصوات",
+                listOf("الأصوات", "تشغيل الأصوات", "حزمة الأصوات") +
+                    com.louay.storepos.util.SoundEvent.entries.map { it.label }
+            ) {
                 // ---- الأصوات (v1.10) ----
                 V3SettingsSwitchRow(
                     icon = Icons.Filled.VolumeUp,
@@ -971,6 +1186,10 @@ fun SettingsScreen(container: AppContainer) {
                 )
                 if (soundEnabled) {
                     V3SettingsDivider()
+                    SettingsSearchBlock(
+                        listOf("حزمة الأصوات") +
+                            com.louay.storepos.util.SoundEvent.entries.map { it.label }
+                    ) {
                     Column(
                         Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1022,11 +1241,22 @@ fun SettingsScreen(container: AppContainer) {
                             )
                         }
                     }
+                    }
                 }
-            }
+            },
 
             // ================= ٥) النسخ الاحتياطي =================
-            V3SettingsSection("النسخ الاحتياطي") {
+            SettingsSectionDef(
+                SettingsSectionId.BACKUP, "النسخ الاحتياطي",
+                listOf(
+                    "النسخ الاحتياطي", "التشغيل التلقائي", "مجلد النسخ",
+                    "آخر نسخة تلقائية", "نسخة يدوية", "تصدير نسخة", "استيراد نسخة",
+                    "النسخ الاحتياطي السحابي", "تيليجرام", "ربط تيليجرام",
+                    "استعادة من تيليجرام", "كلمة المرور", "تغيير كلمة المرور",
+                    "إلغاء الربط", "انسخ الآن", "تشغيل الخلفية دون قيود",
+                    "التصدير الشامل", "ملف إكسل شامل", "إكسل"
+                )
+            ) {
                 // ---- النسخ الاحتياطي التلقائي (v1.10) ----
                 V3SettingsSwitchRow(
                     icon = Icons.Filled.Backup,
@@ -1050,6 +1280,7 @@ fun SettingsScreen(container: AppContainer) {
                         Text(if (autoBackupFolderName.isBlank()) "اختيار" else "تغيير")
                     }
                 }
+                SettingsSearchBlock(listOf("آخر نسخة تلقائية")) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 ) {
@@ -1078,10 +1309,14 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+                }
 
                 V3SettingsDivider()
 
                 // ---- النسخ الاحتياطي اليدوي (تصدير / استيراد) ----
+                SettingsSearchBlock(
+                    listOf("نسخة يدوية", "تصدير نسخة", "استيراد نسخة")
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1113,10 +1348,18 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+                }
 
                 V3SettingsDivider()
 
                 // ---- النسخ الاحتياطي السحابي — تيليجرام (v1.3-dev.5) ----
+                SettingsSearchBlock(
+                    listOf(
+                        "النسخ الاحتياطي السحابي", "تيليجرام", "ربط تيليجرام",
+                        "استعادة من تيليجرام", "كلمة المرور", "تغيير كلمة المرور",
+                        "إلغاء الربط", "انسخ الآن", "تشغيل الخلفية دون قيود"
+                    )
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1125,6 +1368,12 @@ fun SettingsScreen(container: AppContainer) {
                     V3SettingsSwitchRow(
                         icon = Icons.Filled.CloudUpload,
                         label = "التفعيل",
+                        // Nested inside the cloud block: the BLOCK gates
+                        // this row's visibility as one unit, so the row
+                        // itself opts out of label gating (otherwise a
+                        // «تيليجرام» search would show the block without
+                        // its own enable switch).
+                        searchable = false,
                         checked = cloudEnabled,
                         onCheckedChange = { enabled ->
                             scope.launch {
@@ -1253,10 +1502,14 @@ fun SettingsScreen(container: AppContainer) {
                         ) { Text("إلغاء الربط") }
                     }
                 }
+                }
 
                 V3SettingsDivider()
 
                 // ---- التصدير الشامل ----
+                SettingsSearchBlock(
+                    listOf("التصدير الشامل", "ملف إكسل شامل", "إكسل")
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1302,10 +1555,18 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
-            }
+                }
+            },
 
             // ================= ٦) الطابعة =================
-            V3SettingsSection("الطابعة") {
+            SettingsSectionDef(
+                SettingsSectionId.PRINTER, "الطابعة",
+                listOf(
+                    "الطابعة", "الطابعة الحرارية", "عرض الورق", "58 مم", "80 مم",
+                    "طباعة تلقائية بعد البيع", "فتح درج الكاش عند الطباعة",
+                    "طباعة تجريبية"
+                )
+            ) {
                 // ---- الطابعة الحرارية (بلوتوث ESC/POS) — v1.6 ----
                 V3SettingsRow(icon = Icons.Filled.Print, label = "الطابعة الحرارية") {
                     Column(horizontalAlignment = Alignment.End) {
@@ -1327,6 +1588,9 @@ fun SettingsScreen(container: AppContainer) {
                     }
                 }
                 V3SettingsDivider()
+                SettingsSearchBlock(
+                    listOf("عرض الورق", "58 مم", "80 مم")
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1352,6 +1616,7 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
+                }
                 V3SettingsDivider()
                 V3SettingsSwitchRow(
                     icon = Icons.Filled.Print,
@@ -1365,6 +1630,7 @@ fun SettingsScreen(container: AppContainer) {
                     checked = thermal.drawerPulse,
                     onCheckedChange = { persistThermal(thermal.copy(drawerPulse = it)) }
                 )
+                SettingsSearchBlock(listOf("طباعة تجريبية", "صفحة الاختبار")) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 ) {
@@ -1399,17 +1665,30 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
-            }
+                }
+            },
 
             // ================= ٧) سعر الصرف =================
-            V3SettingsSection("سعر الصرف") {
+            SettingsSectionDef(
+                SettingsSectionId.EXCHANGE, "سعر الصرف",
+                listOf(
+                    "سعر الصرف", "سعر صرف الدولار", "الليرة اليوم",
+                    "تفعيل الدولار", "عملة العرض", "الليرة الجديدة",
+                    "الليرة القديمة", "تحديث تلقائي كل 30 دقيقة",
+                    "جلب السعر الآن", "آخر سعر محفوظ", "مسح السعر المحفوظ", "دولار"
+                )
+            ) {
                 // ---- سعر الدولار من «الليرة اليوم» (v1.2) ----
                 // Hidden-WebView fetch exactly as the owner specified; the
                 // card keeps numbers, source, timestamp and buttons only.
+                SettingsSearchBlock(
+                    listOf("سعر صرف الدولار", "الليرة اليوم")
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 ) {
                     V3BlockTitle("سعر صرف الدولار — «الليرة اليوم»")
+                }
                 }
                 // تفعيل الدولار (v1.2-dev.3): المفتاح الرئيسي للعملتين.
                 V3SettingsSwitchRow(
@@ -1423,6 +1702,9 @@ fun SettingsScreen(container: AppContainer) {
                 // عملة العرض (v1.3): وحدة الليرة الواحدة لكل الشاشات
                 // والحقول والملفات — الافتراضي هي الجديدة، والتغيير فوري
                 // بلا إعادة تشغيل (نفس نمط صفوف اختيار «وضع العرض»).
+                SettingsSearchBlock(
+                    listOf("عملة العرض", "الليرة الجديدة", "الليرة القديمة")
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1458,6 +1740,7 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
+                }
                 // التحديث التلقائي (v1.2-dev.2): عامل خلفي كل 30 دقيقة
                 // + تحديث عند فتح التطبيق إذا كان السعر أقدم من ذلك.
                 V3SettingsSwitchRow(
@@ -1468,6 +1751,9 @@ fun SettingsScreen(container: AppContainer) {
                         scope.launch { container.settingsRepository.setRateAutoRefresh(enabled) }
                     }
                 )
+                SettingsSearchBlock(
+                    listOf("جلب السعر الآن", "سعر الصرف", "آخر سعر محفوظ", "مسح السعر المحفوظ")
+                ) {
                 Column(
                     Modifier.padding(Spacing.md),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1548,12 +1834,21 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
-            }
+                }
+            },
 
             // ================= ٨) المساعد الذكي (Gemini — Wave 1) =================
             // طبقة اختيارية تعمل بمفتاح صاحب المحل نفسه (BYOK): التفعيل،
             // المفتاح، اختبار اتصال حقيقي، عدّاد طلبات اليوم، ونص الخصوصية.
-            V3SettingsSection("المساعد الذكي") {
+            SettingsSectionDef(
+                SettingsSectionId.ASSISTANT, "المساعد الذكي",
+                listOf(
+                    "المساعد الذكي", "تفعيل المساعد الذكي", "مفتاح Gemini",
+                    "Gemini", "حفظ المفتاح", "شرح إنشاء المفتاح",
+                    "اختبار الاتصال", "طلبات اليوم", "اسم النموذج", "متقدم",
+                    "خصوصية", "مفتاح"
+                )
+            ) {
                 V3SettingsSwitchRow(
                     icon = Icons.Filled.AutoAwesome,
                     label = "تفعيل المساعد الذكي",
@@ -1562,6 +1857,12 @@ fun SettingsScreen(container: AppContainer) {
                         scope.launch { container.settingsRepository.setAiEnabled(enabled) }
                     }
                 )
+                SettingsSearchBlock(
+                    listOf(
+                        "مفتاح Gemini", "Gemini", "حفظ المفتاح", "شرح إنشاء المفتاح",
+                        "اختبار الاتصال", "طلبات اليوم", "اسم النموذج", "متقدم", "خصوصية"
+                    )
+                ) {
                 Column(
                     Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1732,10 +2033,17 @@ fun SettingsScreen(container: AppContainer) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
+                }
+            },
 
             // ================= ٩) حول التطبيق =================
-            V3SettingsSection("حول التطبيق") {
+            SettingsSectionDef(
+                SettingsSectionId.ABOUT, "حول التطبيق",
+                listOf("حول التطبيق", "الإصدار", "متجري POS", "لؤي خالد")
+            ) {
+                SettingsSearchBlock(
+                    listOf("حول التطبيق", "الإصدار", "متجري POS", "لؤي خالد")
+                ) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -1769,8 +2077,187 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+                }
+            }
+    )
+
+    val visibleSections = if (!searching) sections else sections.filter { def ->
+        settingsSearchMatches(def.caption, normalizedQuery) ||
+            def.searchLabels.any { settingsSearchMatches(it, normalizedQuery) }
+    }
+
+    // The section at the top of the viewport drives the index chips'
+    // highlight; null until the first layout pass names one.
+    val activeSectionId by remember {
+        derivedStateOf {
+            val firstKey = listState.layoutInfo.visibleItemsInfo
+                .firstOrNull { (it.key as? String)?.startsWith("section-") == true }
+                ?.key as? String
+            firstKey?.removePrefix("section-")?.let { name ->
+                runCatching { SettingsSectionId.valueOf(name) }.getOrNull()
+            }
+        }
+    }
+
+    fun scrollToSection(id: SettingsSectionId) {
+        setSectionExpanded(id, true)
+        val index = sections.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            scope.launch {
+                // Let a just-cleared search land before measuring, then
+                // glide to the section's item.
+                androidx.compose.runtime.withFrameNanos { }
+                listState.animateScrollToItem(index)
+            }
+        }
+    }
+
+    // Deep-link arrival: consume a pending target once — expand its
+    // section and bring it to the top. No pending target → nothing.
+    LaunchedEffect(Unit) {
+        SettingsDeepLink.consume()?.let { target ->
+            setSectionExpanded(target, true)
+            val index = sections.indexOfFirst { it.id == target }
+            if (index >= 0) listState.animateScrollToItem(index)
+        }
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = com.louay.storepos.ui.theme.contentMaxWidth(settingsSizeClass))
+        ) {
+            // Header (fixed): the v4 title + the in-screen search field.
+            Column(
+                modifier = Modifier.padding(
+                    start = 20.dp, end = 20.dp, top = Spacing.md, bottom = Spacing.sm
+                )
+            ) {
+                Text(
+                    "الإعدادات",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("ابحث في الإعدادات…") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null)
+                    },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "مسح البحث"
+                                )
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
+            // Sticky section index (fixed under the header): one chip per
+            // section — the section at the top of the viewport is selected;
+            // tapping a chip expands that section and glides to it (and
+            // exits search first, if a query was active).
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                sections.forEach { def ->
+                    val isActive = activeSectionId == def.id
+                    FilterChip(
+                        selected = isActive,
+                        onClick = {
+                            if (searching) searchQuery = ""
+                            scrollToSection(def.id)
+                        },
+                        modifier = Modifier.height(
+                            com.louay.storepos.ui.components.ChipTokens.Height
+                        ),
+                        label = {
+                            Text(
+                                def.caption,
+                                style = com.louay.storepos.ui.components.ChipTextStyle,
+                                maxLines = 1
+                            )
+                        },
+                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isActive,
+                            borderColor = Color.Transparent,
+                            selectedBorderColor = Color.Transparent,
+                            borderWidth = 0.dp,
+                            selectedBorderWidth = 0.dp
+                        )
+                    )
+                }
+            }
+
+            CompositionLocalProvider(LocalSettingsSearchQuery provides normalizedQuery) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp, top = Spacing.sm, bottom = Spacing.md
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+                ) {
+                    visibleSections.forEach { def ->
+                        item(key = "section-" + def.id.name) {
+                            V3SettingsSection(
+                                caption = def.caption,
+                                expanded = searching || def.id in expandedIds,
+                                onToggle = {
+                                    setSectionExpanded(def.id, def.id !in expandedIds)
+                                },
+                                showChevron = !searching
+                            ) {
+                                def.content(this)
+                            }
+                        }
+                    }
+                    if (searching && visibleSections.isEmpty()) {
+                        item(key = "settings-no-results") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = Spacing.lg),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                            ) {
+                                Text(
+                                    "لا نتائج مطابقة في الإعدادات",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = { searchQuery = "" }) {
+                                    Text("إعادة تعيين البحث")
+                                }
+                            }
+                        }
+                    }
+                    if (!searching) {
+                        item(key = "settings-logout") {
             Button(
                 onClick = { scope.launch { container.sessionRepository.logout() } },
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -1785,7 +2272,10 @@ fun SettingsScreen(container: AppContainer) {
                 Spacer(Modifier.width(8.dp))
                 Text("تسجيل الخروج", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(Spacing.sm))
+                        }
+                    }
+                }
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.md))
     }
