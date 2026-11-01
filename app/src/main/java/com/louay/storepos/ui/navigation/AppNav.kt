@@ -102,9 +102,7 @@ import com.louay.storepos.ui.settings.SettingsDeepLink
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.settings.SettingsSectionId
 import com.louay.storepos.ui.theme.GlassBackdrop
-import com.louay.storepos.ui.theme.LocalHazeState
 import com.louay.storepos.util.CrashTrap
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -171,8 +169,7 @@ private val SECTION_GROUPS = listOf(
  * was reversed by the owner as too annoying). With the switch OFF the gate
  * behaves exactly as it always did (the persisted loggedIn flag decides).
  *
- * This root also renders the active identity's backdrop and publishes its
- * [HazeState] so bars/drawer/sheets can frost themselves against it.
+ * This root also renders the active identity's backdrop.
  */
 @Composable
 fun AppRoot(container: AppContainer) {
@@ -197,7 +194,6 @@ fun AppRoot(container: AppContainer) {
     val unlockedInProcess by container.sessionRepository.unlockedInProcess
         .collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val hazeState = remember { HazeState() }
 
     val current = session
     val needsSetup = current != null && !current.hasProfile
@@ -219,9 +215,8 @@ fun AppRoot(container: AppContainer) {
         autoBackupTreeUri?.isBlank() == true && backupIntroDone == false
 
     Box(Modifier.fillMaxSize()) {
-        GlassBackdrop(state = hazeState, modifier = Modifier.fillMaxSize())
+        GlassBackdrop(modifier = Modifier.fillMaxSize())
         CompositionLocalProvider(
-            LocalHazeState provides hazeState,
             // v1.10: the shared motion/sound system roots here — wrappers
             // app-wide read the owner's masters + the sound sink from these.
             LocalAnimationsEnabled provides animationsEnabled,
