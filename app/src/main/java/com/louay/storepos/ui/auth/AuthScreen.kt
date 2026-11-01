@@ -1,6 +1,8 @@
 package com.louay.storepos.ui.auth
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -22,11 +24,14 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,11 +43,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.session.IdentityCheckResult
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.ui.components.GradientButton
@@ -90,6 +98,12 @@ fun AuthScreen(container: AppContainer) {
     var pin by remember { mutableStateOf("") }
     var enteredPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // Wave C task 6: PIN recovery dialog state (unlock branch only).
+    var showPinRecovery by remember { mutableStateOf(false) }
+    var recoveryCode by remember { mutableStateOf("") }
+    var recoveryPin by remember { mutableStateOf("") }
+    var recoveryError by remember { mutableStateOf<String?>(null) }
+    var recoveryBusy by remember { mutableStateOf(false) }
 
     val current = session
 
@@ -283,6 +297,25 @@ fun AuthScreen(container: AppContainer) {
                             },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        // Wave C task 6: PIN recovery — the owner who
+                        // forgot his PIN had no in-app way out. A fresh
+                        // activation code for THIS shop (proved by
+                        // LicenseManager.verifyIdentityOnly, never
+                        // redeemed, never touching paid days) clears
+                        // the PIN; the owner then sets a new one, or
+                        // leaves it blank (which also switches the app
+                        // lock off, mirroring Settings).
+                        if (current.pin.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    recoveryCode = ""
+                                    recoveryPin = ""
+                                    recoveryError = null
+                                    showPinRecovery = true
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("نسيت رمز PIN؟") }
+                        }
                         if (biometricReady) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -322,5 +355,126 @@ fun AuthScreen(container: AppContainer) {
             )
             Spacer(Modifier.height(Spacing.lg))
         }
+    }
+
+    // Wave C task 6: PIN recovery dialog (unlock branch only — the
+    // entry button above is what opens it). Verification is a FRESH
+    // activation code for this shop, checked by
+    // LicenseManager.verifyIdentityOnly: the code is never redeemed
+    // and no paid day is granted or consumed, so the same code stays
+    // usable for activation afterwards. On MATCH the PIN is replaced
+    // (or cleared when the new-PIN field is blank); the old PIN is
+    // never displayed, logged or put in a backup — it is simply
+    // overwritten, exactly like the Settings PIN change.
+    if (showPinRecovery) {
+        AlertDialog(
+            onDismissRequest = { if (!recoveryBusy) showPinRecovery = false },
+            title = { Text("استعادة رمز PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                    Text(
+                        "أدخل كود تفعيل جديداً لمحلك (لم يُستخدم من قبل) — " +
+                            "يثبت الكود هويتك ويعيد تعيين رمز PIN دون المساس " +
+                            "بأيام اشتراكك: الكود يبقى صالحاً للتفعيل بعدها. " +
+                            "ليس لديك كود؟ اطلبه من المطوّر عبر واتساب.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    // Same support channel as the activation sheet:
+                    // the request carries the stored shop name + phone
+                    // EXACTLY, because codes are generated from them.
+                    current?.let { profile ->
+                        TextButton(onClick = {
+                            val message = "طلب كود استعادة رمز PIN — متجري POS\n" +
+                                "اسم المحل: ${profile.storeName}\n" +
+                                "الرقم: ${profile.ownerPhone}"
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://wa.me/963992705838?text=" + Uri.encode(message))
+                            )
+                            runCatching { context.startActivity(intent) }
+                                .onFailure { recoveryError = "تعذّر فتح واتساب" }
+                        }) { Text("طلب كود عبر واتساب 0992705838") }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        PremiumTextField(
+                            value = recoveryCode,
+                            onValueChange = { recoveryCode = it; recoveryError = null },
+                            label = "كود الاستعادة",
+                            keyboardType = KeyboardType.Ascii
+                        )
+                    }
+                    PremiumTextField(
+                        value = recoveryPin,
+                        onValueChange = {
+                            recoveryPin = Numbers.sanitizeInteger(it).take(6); recoveryError = null
+                        },
+                        label = "رمز PIN الجديد (4 إلى 6 أرقام — فارغاً لإلغاء القفل)",
+                        keyboardType = KeyboardType.NumberPassword,
+                        isPassword = true
+                    )
+                    recoveryError?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !recoveryBusy,
+                    onClick = {
+                        when {
+                            recoveryCode.isBlank() -> recoveryError = "أدخل كود الاستعادة"
+                            recoveryPin.isNotEmpty() && recoveryPin.length !in 4..6 ->
+                                recoveryError = "رمز PIN: من 4 إلى 6 أرقام"
+                            else -> {
+                                recoveryBusy = true
+                                scope.launch {
+                                    when (val result =
+                                        container.licenseManager.verifyIdentityOnly(recoveryCode.trim())) {
+                                        IdentityCheckResult.MATCH -> {
+                                            sessionRepository.setPin(recoveryPin)
+                                            if (recoveryPin.isEmpty() && securityEnabled) {
+                                                container.settingsRepository.setSecurityEnabled(false)
+                                            }
+                                            container.soundManager.play(com.louay.storepos.util.SoundEvent.UNLOCK)
+                                            sessionRepository.unlock()
+                                            recoveryBusy = false
+                                            showPinRecovery = false
+                                        }
+                                        IdentityCheckResult.NO_MATCH -> {
+                                            recoveryError = "كود غير صحيح"
+                                            recoveryBusy = false
+                                        }
+                                        IdentityCheckResult.ALREADY_USED -> {
+                                            recoveryError = "هذا الكود استُخدم من قبل — اطلب كوداً جديداً"
+                                            recoveryBusy = false
+                                        }
+                                        is IdentityCheckResult.LOCKED -> {
+                                            recoveryError =
+                                                "محاولات كثيرة — أعد المحاولة بعد ${result.minutesLeft} دقيقة"
+                                            recoveryBusy = false
+                                        }
+                                        IdentityCheckResult.NO_PROFILE -> {
+                                            recoveryError = "تعذّرت قراءة هوية المحل"
+                                            recoveryBusy = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ) { Text("استعادة") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (!recoveryBusy) {
+                        showPinRecovery = false
+                    }
+                }) { Text("إلغاء") }
+            }
+        )
     }
 }
