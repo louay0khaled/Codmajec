@@ -3,8 +3,10 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- v4 Warm Artisan: solid cream field matching the storefront icon art. -->
+    <!-- 1.4.0 (owner's explicit call, 2026-11-01): FULLY TRANSPARENT
+         background — the storefront cutout floats on whatever is behind
+         the icon; no cream field, no filled square. -->
     <path
-        android:fillColor="#FDF1DC"
+        android:fillColor="#00000000"
         android:pathData="M0,0 L108,0 L108,108 L0,108 Z" />
 </vector>
