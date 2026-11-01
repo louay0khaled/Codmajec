@@ -52,12 +52,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.PurchaseWithItems
+import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.repo.SupplierLedger
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.ui.customers.SupplierSettleDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.BalanceChip
 import com.louay.storepos.ui.components.MoneyText
+import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.Currency
@@ -68,6 +70,7 @@ import com.louay.storepos.util.SoundEvent
 import com.louay.storepos.util.ThermalPrinter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -165,6 +168,18 @@ fun PurchaseDetailScreen(
     val supplierId = data?.purchase?.supplierId
     val ledger by produceState<SupplierLedger?>(null, supplierId, settleTick) {
         value = supplierId?.let { container.purchaseRepository.loadSupplierLedger(it) }
+    }
+    // Wave C task 2: this supplier's settlement history (supplier-level
+    // money — observeSupplierPayments is the existing ledger source, the
+    // same flow the supplier account dialog reads). Re-keyed on
+    // settleTick so a settlement recorded from this screen refreshes it.
+    // Empty for unregistered purchases («بدون مورّد»).
+    val supplierPayments by produceState<List<SupplierPaymentEntity>>(
+        emptyList(), supplierId, settleTick
+    ) {
+        value = supplierId?.let {
+            container.purchaseRepository.observeSupplierPayments(it).first()
+        } ?: emptyList()
     }
     // Owner logo for every output of this screen (PDF + thermal), like sales.
     val logoBitmap by produceState<android.graphics.Bitmap?>(null, session?.logoPath) {
@@ -424,6 +439,82 @@ fun PurchaseDetailScreen(
                             unit = displayUnit,
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            // ===== Payment history (Wave C task 2) =====
+            // The purchase-time payment is the invoice's own record
+            // (purchase.paid — no payment row is ever written for it, by
+            // construction); every later row is a supplier settlement
+            // from the ledger. The displayed «المدفوع» above is NOT
+            // recomputed here — it stays total − live remaining, exactly
+            // as before; this card only lists the rows behind it.
+            // Supplier settlements are supplier-level money (never pinned
+            // to one invoice — the ledger allocates them FIFO), so the
+            // footnote says so instead of implying this invoice alone
+            // received them.
+            WarmCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    SectionHeader("سجل الدفعات")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            "عند الشراء — ${Numbers.formatDateTime(purchase.createdAt)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Currency.displayMoney(purchase.paid, displayUnit),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (purchase.supplierId == null) {
+                        Text(
+                            "فاتورة بدون مورّد مسجّل: لا توجد تسديدات لاحقة",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (supplierPayments.isEmpty()) {
+                        Text(
+                            "لا تسديدات لاحقة لهذا المورّد بعد",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        supplierPayments.forEach { payment ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    "${payment.note.ifBlank { "تسديد دفعة" }} — ${Numbers.formatDateTime(payment.createdAt)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    Currency.displayMoney(payment.amount, displayUnit),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(Spacing.xs))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("مجموع تسديدات المورّد", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                Currency.displayMoney(supplierPayments.sumOf { it.amount }, displayUnit),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            "تسديدات المورّد مال على مستوى حسابه كله، وتوزَّع على فواتيره الأقدم أولًا؛ وهي ليست دفعات مقيَّدة بهذه الفاتورة وحدها",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
