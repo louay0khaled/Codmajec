@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PointOfSale
@@ -62,6 +63,7 @@ import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.KindBadge
+import com.louay.storepos.ui.components.ListSkeleton
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.LargeTitle
@@ -71,13 +73,17 @@ import com.louay.storepos.ui.components.SegmentedGroup
 import com.louay.storepos.ui.components.StatTile
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.theme.MoneyRowStyle
+import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -159,6 +165,17 @@ class InvoicesViewModel(
     /** 1.5-A1: false until the merged ledger emits once — «لا فواتير بعد» never precedes data. */
     val entriesLoaded = MutableStateFlow(false)
 
+    /**
+     * Wave C task 4: the register's error state — this screen previously
+     * had NO error branch, so a DB failure in the merged combine left
+     * the spinner up forever (or, worse, read as «لا فواتير»). A
+     * failure is now surfaced, never swallowed into an empty list:
+     * [entries] `.catch` records it, sets this, and emits an empty
+     * list only so the flow terminates — the screen branches on this
+     * FIRST, before loading/empty, exactly like POS / Inventory.
+     */
+    val entriesError = MutableStateFlow<String?>(null)
+
     val entries: StateFlow<List<InvoiceListEntry>> = combine(
         salesRepository.observeInvoices(),
         purchaseRepository.observePurchases(),
@@ -208,7 +225,16 @@ class InvoicesViewModel(
                 }.thenByDescending { it.createdAt }
             )
         }
-    }.onEach { entriesLoaded.value = true }
+    }.onEach {
+        entriesLoaded.value = true
+        entriesError.value = null
+    }
+        .catch { e ->
+            if (e is CancellationException) throw e
+            CrashTrap.recordNonFatal(e, "invoices_entries")
+            entriesError.value = "تعذّر تحميل الفواتير"
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** What customers still owe the shop (Σ positive shared-ledger balances). */
@@ -252,6 +278,7 @@ fun InvoicesScreen(
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val entriesLoaded by viewModel.entriesLoaded.collectAsStateWithLifecycle()
+    val entriesError by viewModel.entriesError.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
@@ -409,12 +436,18 @@ fun InvoicesScreen(
         }
 
         when {
-            !entriesLoaded -> Box(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
+            // Wave C task 4: error FIRST (a DB failure is an error
+            // state, never an empty register), then the structural
+            // skeleton while loading, then the true empty states.
+            entriesError != null -> EmptyState(
+                icon = Icons.Filled.ErrorOutline,
+                title = "تعذّر تحميل الفواتير",
+                hint = "حدث خطأ أثناء قراءة الفواتير — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
+                modifier = Modifier.weight(1f)
+            )
+            !entriesLoaded -> ListSkeleton(
+                modifier = Modifier.weight(1f)
+            )
             entries.isEmpty() -> EmptyState(
                 icon = if (query.isBlank() && !unpaidOnly) Icons.Filled.ReceiptLong
                 else Icons.Filled.SearchOff,
@@ -658,7 +691,8 @@ private fun SaleInvoiceRow(
                 MoneyText(
                     value = invoice.total,
                     unit = displayUnit,
-                    style = MaterialTheme.typography.titleLarge
+                    // Wave C task 4: the row total is MoneyRowStyle.
+                    style = MoneyRowStyle
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // 1.5-A1: the kind is a WORD, not only a colour.
@@ -723,7 +757,8 @@ private fun PurchaseInvoiceRow(
                 MoneyText(
                     value = purchase.total,
                     unit = displayUnit,
-                    style = MaterialTheme.typography.titleLarge
+                    // Wave C task 4: the row total is MoneyRowStyle.
+                    style = MoneyRowStyle
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // 1.5-A1: the kind is a WORD, not only a colour.
