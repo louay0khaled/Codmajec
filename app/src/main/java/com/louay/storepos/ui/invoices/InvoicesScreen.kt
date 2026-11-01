@@ -663,6 +663,15 @@ private fun SaleInvoiceRow(
     onClick: () -> Unit
 ) {
     WarmCard(onClick = onClick) {
+        // Layout law (build-165 device defect): the meta column and the
+        // amounts column must NOT share one Row. In a Row the unweighted
+        // amounts column is measured first, and its no-wrap texts (the
+        // total, and «المتبقي…» with softWrap = false) claim their full
+        // intrinsic width, leaving the weighted meta column a sliver in
+        // which the serial and the date wrapped letter-by-letter. So:
+        // header row on top (kind circle + meta at the full remaining
+        // width), the amounts block below it at full card width, and
+        // the serial/date pinned to a single non-wrapping line each.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -671,7 +680,9 @@ private fun SaleInvoiceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     invoice.serial,
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     invoice.customerName,
@@ -681,40 +692,45 @@ private fun SaleInvoiceRow(
                 Text(
                     Numbers.formatDateTime(invoice.createdAt),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            MoneyText(
+                value = invoice.total,
+                unit = displayUnit,
+                // Wave C task 4: the row total is MoneyRowStyle.
+                style = MoneyRowStyle
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MoneyText(
-                    value = invoice.total,
-                    unit = displayUnit,
-                    // Wave C task 4: the row total is MoneyRowStyle.
-                    style = MoneyRowStyle
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // 1.5-A1: the kind is a WORD, not only a colour.
-                    KindBadge("بيع", purchase = false)
-                    if (invoice.isUsd) MoneyChip("بالدولار $")
-                    if (remaining > 0.0) {
-                        Text(
-                            "المتبقي: ${Currency.displayMoney(remaining, displayUnit)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    } else {
-                        Text(
-                            "مدفوعة",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
+                // 1.5-A1: the kind is a WORD, not only a colour.
+                KindBadge("بيع", purchase = false)
+                if (invoice.isUsd) MoneyChip("بالدولار $")
+                if (remaining > 0.0) {
+                    Text(
+                        "المتبقي: ${Currency.displayMoney(remaining, displayUnit)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        "مدفوعة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
                 }
             }
         }
@@ -729,6 +745,11 @@ private fun PurchaseInvoiceRow(
     onClick: () -> Unit
 ) {
     WarmCard(onClick = onClick) {
+        // Same layout law as SaleInvoiceRow above: header row (kind
+        // circle + meta at full remaining width, serial/date pinned to
+        // one non-wrapping line each), amounts block below at full
+        // card width — never side-by-side in one Row, where the
+        // amounts' no-wrap texts starved the meta column to a sliver.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -737,7 +758,9 @@ private fun PurchaseInvoiceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     purchase.serial,
-                    style = MaterialTheme.typography.titleLarge
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     purchase.supplierName,
@@ -747,40 +770,45 @@ private fun PurchaseInvoiceRow(
                 Text(
                     Numbers.formatDateTime(purchase.createdAt),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            MoneyText(
+                value = purchase.total,
+                unit = displayUnit,
+                // Wave C task 4: the row total is MoneyRowStyle.
+                style = MoneyRowStyle
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MoneyText(
-                    value = purchase.total,
-                    unit = displayUnit,
-                    // Wave C task 4: the row total is MoneyRowStyle.
-                    style = MoneyRowStyle
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // 1.5-A1: the kind is a WORD, not only a colour.
-                    KindBadge("شراء", purchase = true)
-                    if (purchase.isUsd) MoneyChip("بالدولار $")
-                    if (remaining > 0.0) {
-                        Text(
-                            "المتبقي للمورّد: ${Currency.displayMoney(remaining, displayUnit)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    } else {
-                        Text(
-                            "مدفوعة",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
+                // 1.5-A1: the kind is a WORD, not only a colour.
+                KindBadge("شراء", purchase = true)
+                if (purchase.isUsd) MoneyChip("بالدولار $")
+                if (remaining > 0.0) {
+                    Text(
+                        "المتبقي للمورّد: ${Currency.displayMoney(remaining, displayUnit)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text(
+                        "مدفوعة",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
                 }
             }
         }
