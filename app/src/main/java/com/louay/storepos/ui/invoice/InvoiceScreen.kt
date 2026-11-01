@@ -780,31 +780,30 @@ fun InvoiceScreen(
             }
             Spacer(Modifier.height(Spacing.md))
         }
-    }
-
-    // Wave C task 2: the pinned-settlement dialog — the scope is stated
-    // in the dialog itself («لهذه الفاتورة فقط»), never implied.
-    if (showSettleDialog) {
-        InvoiceSettleDialog(
-            serial = invoice.serial,
-            remaining = displayRemaining,
-            displayUnit = displayUnit,
-            onDismiss = { showSettleDialog = false },
-            onConfirm = { amount ->
-                scope.launch {
-                    runCatching { viewModel.settleInvoice(amount) }
-                        .onSuccess {
-                            container.soundManager.play(com.louay.storepos.util.SoundEvent.PAYMENT)
-                        }
-                        .onFailure { e ->
-                            Toast.makeText(
-                                context, e.message ?: "تعذر تسجيل الدفعة", Toast.LENGTH_LONG
-                            ).show()
-                        }
+        // Wave C task 2: the pinned-settlement dialog — the scope is stated
+        // in the dialog itself («لهذه الفاتورة فقط»), never implied.
+        if (showSettleDialog) {
+            InvoiceSettleDialog(
+                serial = invoice.serial,
+                remaining = displayRemaining,
+                displayUnit = displayUnit,
+                onDismiss = { showSettleDialog = false },
+                onConfirm = { amount ->
+                    scope.launch {
+                        runCatching { viewModel.settleInvoice(amount) }
+                            .onSuccess {
+                                container.soundManager.play(com.louay.storepos.util.SoundEvent.PAYMENT)
+                            }
+                            .onFailure { e ->
+                                Toast.makeText(
+                                    context, e.message ?: "تعذر تسجيل الدفعة", Toast.LENGTH_LONG
+                                ).show()
+                            }
+                    }
+                    showSettleDialog = false
                 }
-                showSettleDialog = false
-            }
-        )
+            )
+        }
     }
 }
 
