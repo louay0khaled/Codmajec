@@ -58,6 +58,7 @@ import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.KindBadge
 import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.LargeTitle
 import com.louay.storepos.ui.components.MoneyText
@@ -74,6 +75,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -121,6 +123,9 @@ class InvoicesViewModel(
         purchaseRepository.observePurchaseRemaining()
     ) { salesRemaining, purchaseRemaining -> salesRemaining to purchaseRemaining }
 
+    /** 1.5-A1: false until the merged ledger emits once — «لا فواتير بعد» never precedes data. */
+    val entriesLoaded = MutableStateFlow(false)
+
     val entries: StateFlow<List<InvoiceListEntry>> = combine(
         salesRepository.observeInvoices(),
         purchaseRepository.observePurchases(),
@@ -152,7 +157,8 @@ class InvoicesViewModel(
             InvoiceKindFilter.PURCHASES -> purchaseEntries
         }
         merged.sortedByDescending { it.createdAt }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.onEach { entriesLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** What customers still owe the shop (Σ positive shared-ledger balances). */
     val salesOutstanding: StateFlow<Double> = salesRepository.observeCustomerBalances()
@@ -194,6 +200,7 @@ fun InvoicesScreen(
     val displayUnit by container.settingsRepository.displayUnit
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val entriesLoaded by viewModel.entriesLoaded.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val salesOutstanding by viewModel.salesOutstanding.collectAsStateWithLifecycle()
@@ -209,7 +216,7 @@ fun InvoicesScreen(
         ) {
             LargeTitle(
                 title = "الفواتير",
-                subtitle = "${Numbers.int(entries.size)} فاتورة"
+                subtitle = if (entriesLoaded) "${Numbers.int(entries.size)} فاتورة" else null
             ) {
                 if (exporting) {
                     CircularProgressIndicator(Modifier.size(28.dp))
@@ -274,6 +281,12 @@ fun InvoicesScreen(
         }
 
         when {
+            !entriesLoaded -> Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
             entries.isEmpty() && query.isBlank() -> EmptyState(
                 icon = Icons.Filled.ReceiptLong,
                 title = "لا فواتير بعد",
@@ -378,6 +391,8 @@ private fun SaleInvoiceRow(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // 1.5-A1: the kind is a WORD, not only a colour.
+                    KindBadge("بيع", purchase = false)
                     if (invoice.isUsd) MoneyChip("بالدولار $")
                     if (remaining > 0.0) {
                         Text(
@@ -441,6 +456,8 @@ private fun PurchaseInvoiceRow(
                     style = MaterialTheme.typography.titleLarge
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // 1.5-A1: the kind is a WORD, not only a colour.
+                    KindBadge("شراء", purchase = true)
                     if (purchase.isUsd) MoneyChip("بالدولار $")
                     if (remaining > 0.0) {
                         Text(
