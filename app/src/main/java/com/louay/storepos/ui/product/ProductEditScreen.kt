@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,7 +33,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.relocation.rememberBringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -144,6 +144,7 @@ class VariantDraft(
     /** 1.5-B: collapsed by the user; new drafts start expanded. */
     var expanded by mutableStateOf(true)
     /** 1.5-B: scroll target when this draft is the first validation error. */
+    @OptIn(ExperimentalFoundationApi::class)
     val bringRequester = BringIntoViewRequester()
 
     /**
@@ -303,7 +304,7 @@ class ProductEditViewModel(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ProductEditScreen(
     container: AppContainer,
@@ -344,9 +345,9 @@ fun ProductEditScreen(
     // scroll-to-first-error behaviour, and which field the error
     // belongs to ("name" / "quantity" / "price" / "variant:<i>").
     val scrollState = rememberScrollState()
-    val nameRequester = rememberBringIntoViewRequester()
-    val priceRequester = rememberBringIntoViewRequester()
-    val quantityRequester = rememberBringIntoViewRequester()
+    val nameRequester = remember { BringIntoViewRequester() }
+    val priceRequester = remember { BringIntoViewRequester() }
+    val quantityRequester = remember { BringIntoViewRequester() }
     var errorField by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(productId, displayUnit) {
