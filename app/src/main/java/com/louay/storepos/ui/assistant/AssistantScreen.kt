@@ -1,7 +1,13 @@
 package com.louay.storepos.ui.assistant
 
+import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -30,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -55,6 +62,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -281,6 +289,85 @@ private fun ChatBody(
 ) {
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+
+    // Wave C task 7 — voice input: the PLATFORM speech recognizer
+    // (RecognizerIntent, no new dependency, no new API key; whatever
+    // network the recognizer itself uses is its own). The recognized
+    // text only FILLS [draft] for review/editing — it is never sent
+    // on its own, so the confirmation-gated write-tool flow is
+    // untouched: voice composes input, the owner's «إرسال» tap (and
+    // later «نفّذ» on a card) still authorizes everything.
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                // Never clobber typed text: append after it so a
+                // half-typed question survives a voice addition.
+                draft = if (draft.isBlank()) spoken else "${draft.trimEnd()} $spoken"
+            } else {
+                Toast.makeText(
+                    context,
+                    "لم يتم التعرف على كلام واضح — حاول مجددًا بصوت أوضح",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        // RESULT_CANCELED = the owner dismissed the recognizer: silent
+        // by design, no nagging toast for backing out.
+    }
+    fun launchRecognizer() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "تكلّم الآن…")
+        }
+        // No recognizer app on the device (no Google app / no voice
+        // service): the launch throws — caught here into a human
+        // message instead of a crash.
+        runCatching { voiceLauncher.launch(intent) }.onFailure {
+            Toast.makeText(
+                context,
+                "جهازك لا يدعم الإدخال الصوتي — لا يوجد تطبيق تعرّف على الكلام",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    // The recognizer records through the microphone, so the permission
+    // is requested at the mic tap (same pattern as BarcodeScanner's
+    // camera gate): a denial is explained in Arabic instead of
+    // failing silently inside the recognizer.
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchRecognizer()
+        } else {
+            Toast.makeText(
+                context,
+                "الإدخال الصوتي يحتاج إذن الميكروفون — يمكنك منحه من إعدادات التطبيق ثم المحاولة مجددًا",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+    fun startVoiceInput() {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            launchRecognizer()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     // Keep the newest bubble visible as the conversation grows.
     LaunchedEffect(state.messages.size, state.sending) {
@@ -440,6 +527,23 @@ private fun ChatBody(
                 maxLines = 4,
                 enabled = !state.sending
             )
+            Spacer(Modifier.size(8.dp))
+            // Wave C task 7: mic fills the field above; sending still
+            // needs the owner's explicit send tap.
+            IconButton(
+                onClick = { startVoiceInput() },
+                enabled = !state.sending,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = "إدخال صوتي",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.size(8.dp))
             IconButton(
                 onClick = {
