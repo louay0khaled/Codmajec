@@ -138,8 +138,21 @@ fun BackupFolderIntroScreen(container: AppContainer) {
                     verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
                     SectionHeader("مجلد النسخ الاحتياطي")
+                    // 1.5 A2: three short bullets that carry the real
+                    // stakes (the 1.3.0 lesson: an owner who never picks
+                    // a folder loses everything on an accidental delete).
                     Text(
-                        "تُحفظ نسخة من بياناتك في هذا المجلد تلقائيًا عند كل عملية.",
+                        "• إذا حذفت التطبيق بالخطأ أو تعطّل هاتفك، تبقى بياناتك محفوظة في هذا المجلد ويمكنك استرجاعها كاملة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "• النسخ تلقائي بالكامل: تُحفظ نسخة جديدة عند كل عملية، دون أن تفعل شيئًا.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "• اختر مجلدًا ظاهرًا يسهل عليك الوصول إليه، مثل مجلد «التنزيلات».",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -168,6 +181,14 @@ fun BackupFolderIntroScreen(container: AppContainer) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    // 1.5 A2: «لاحقاً» must not read as "never" — name
+                    // the exact place the step can be completed later.
+                    Text(
+                        "يمكنك إكمال هذا لاحقاً من الإعدادات ← النسخ الاحتياطي",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                 }
             }
             Spacer(Modifier.height(Spacing.lg))
