@@ -2,6 +2,11 @@ package com.louay.storepos.ui.inventory
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,8 +30,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -60,6 +67,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -342,6 +350,24 @@ fun InventoryScreen(
         viewModel.sellRate.value = rateQuote?.sellOld
         viewModel.buyRate.value = rateQuote?.buyOld
     }
+    // 1.5-B: the ~370dp header collapses with scroll — the title + search
+    // stay pinned, while the stats, actions and filter chips fold away
+    // (AnimatedVisibility) once the list moves, and return on scroll-up.
+    // Grid and list modes keep separate scroll states; the active one
+    // drives the collapse.
+    val invListState = rememberLazyListState()
+    val invGridState = rememberLazyGridState()
+    val invHeaderCollapsed by remember(gridMode) {
+        derivedStateOf {
+            if (gridMode) {
+                invGridState.firstVisibleItemIndex > 0 ||
+                    invGridState.firstVisibleItemScrollOffset > 0
+            } else {
+                invListState.firstVisibleItemIndex > 0 ||
+                    invListState.firstVisibleItemScrollOffset > 0
+            }
+        }
+    }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
@@ -368,6 +394,13 @@ fun InventoryScreen(
                 onScan = { showScanner = true }
             )
             Spacer(Modifier.height(12.dp))
+            // 1.5-B: collapsible block — stats, actions, filter chips.
+            AnimatedVisibility(
+                visible = !invHeaderCollapsed,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+            Column {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -527,6 +560,8 @@ fun InventoryScreen(
                     onClick = { viewModel.lowStockOnly.value = !lowOnly }
                 )
             }
+            } // collapsible Column
+            } // AnimatedVisibility
         }
 
         when {
@@ -553,6 +588,7 @@ fun InventoryScreen(
                 modifier = Modifier.weight(1f)
             )
             gridMode -> LazyVerticalGrid(
+                state = invGridState,
                 columns = GridCells.Fixed(invColumns),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 84.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -575,6 +611,7 @@ fun InventoryScreen(
                 }
             }
             else -> LazyColumn(
+                state = invListState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 84.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
