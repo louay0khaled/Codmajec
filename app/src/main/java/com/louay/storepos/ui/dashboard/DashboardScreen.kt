@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,7 +88,7 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.StatusBadge
 import com.louay.storepos.ui.components.entranceRise
-import com.louay.storepos.ui.theme.AccentRed
+import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.Currency
@@ -526,232 +527,6 @@ fun DashboardScreen(
             }
         }
 
-        // -------- Quick actions grid (v3) --------
-        // Tonal tiles: the moves the owner makes all day, one tap from
-        // the dashboard. «نقطة البيع» is where a sale is made;
-        // «فاتورة شراء» opens the purchase creator directly.
-        // 1.5-A1: the duplicate «فاتورة بيع» tile (same POS destination
-        // as «نقطة البيع») is removed — one destination, one tile.
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SectionHeader("إجراءات سريعة")
-            // Responsive pass: 3-across on normal widths, 2-across on
-            // ~320dp phones so «الزبائن والموردون» never clips its tile.
-            val quickActions = listOf(
-                Triple(Icons.Filled.PointOfSale, "نقطة البيع", onOpenPos),
-                Triple(Icons.Filled.ShoppingBag, "فاتورة شراء", onCreatePurchase),
-                Triple(Icons.Filled.Add, "منتج جديد", onAddProduct),
-                Triple(Icons.Filled.People, "الزبائن والموردون", onOpenCustomers),
-                Triple(Icons.Filled.ReceiptLong, "الفواتير", onOpenInvoices)
-            )
-            val quickPerRow = if (dashNarrow) 2 else 3
-            quickActions.chunked(quickPerRow).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    rowItems.forEach { (icon, label, action) ->
-                        QuickActionTile(
-                            icon = icon,
-                            label = label,
-                            modifier = Modifier.weight(1f),
-                            onClick = action
-                        )
-                    }
-                    repeat(quickPerRow - rowItems.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        // One period selector drives the whole money study below.
-        SegmentedGroup(
-            options = StudyPeriod.entries.map { it.label },
-            selectedIndex = period.ordinal,
-            onSelect = { index -> viewModel.period.value = StudyPeriod.entries[index] },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // ---------------- المبيعات والربح ----------------
-        StudySection(title = "المبيعات والربح") {
-            if (current == null) {
-                ShimmerBox(Modifier.fillMaxWidth().height(120.dp))
-            } else {
-                FigureRow(
-                    label = "إيراد المبيعات",
-                    value = Currency.displayMoney(current.revenue, displayUnit),
-                    valueColor = MaterialTheme.colorScheme.primary
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "عدد الفواتير",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Numbers.int(current.invoiceCount),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "متوسط قيمة الفاتورة",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Currency.displayMoney(current.averageInvoice, displayUnit),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                FigureRow(
-                    label = "الربح التقديري",
-                    value = Currency.displayMoney(current.estimatedProfit, displayUnit)
-                )
-                FigureRow(
-                    label = "مرتجعات الفترة",
-                    value = Currency.displayMoney(current.returnsTotal, displayUnit)
-                )
-            }
-        }
-
-        // ---------------- إيراد آخر 7 أيام ----------------
-        StudySection(title = "إيراد آخر 7 أيام") {
-            WeekBarStrip(bars = weekBars, unit = displayUnit)
-        }
-
-        // ---------------- النقد والديون ----------------
-        StudySection(title = "النقد والديون") {
-            if (current == null) {
-                ShimmerBox(Modifier.fillMaxWidth().height(60.dp))
-            } else {
-                FigureRow(
-                    label = "المقبوضات (${period.label})",
-                    value = Currency.displayMoney(current.paymentsCollected, displayUnit)
-                )
-            }
-            FigureRow(
-                label = "إجمالي الديون المعلّقة",
-                value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
-                valueColor = AccentRed
-            )
-            // v1.8.1: the other side of the ledger — credits customers hold
-            // with the shop (overpayments and returns kept as credit). Shown
-            // only when such money actually exists.
-            val customerCredits = stats?.customerCredits ?: 0.0
-            if (customerCredits > 0.0) {
-                FigureRow(
-                    label = "أرصدة دائنة للزبائن",
-                    value = Currency.displayMoney(customerCredits, displayUnit),
-                    valueColor = MaterialTheme.colorScheme.primary
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Text(
-                "أكبر المدينين",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            if (topDebtors.isEmpty()) {
-                Text(
-                    "لا ديون معلّقة",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                topDebtors.forEachIndexed { index, debtor ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onOpenCustomer(debtor.customerId) }
-                            // 1.5-A1: ≥48dp touch — the row's content plus
-                            // 12dp vertical padding clears the floor.
-                            .padding(horizontal = 6.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        RankDisc(index + 1)
-                        Text(
-                            debtor.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            Currency.displayMoney(debtor.balance, displayUnit),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = AccentRed
-                        )
-                    }
-                }
-            }
-        }
-
-        // ---------------- الأكثر مبيعًا ----------------
-        StudySection(title = "الأكثر مبيعًا — هذا الشهر") {
-            if (topProducts.isEmpty()) {
-                Text(
-                    "لا مبيعات هذا الشهر",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                topProducts.forEachIndexed { index, product ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        RankDisc(index + 1)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                product.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                "الكمية المباعة: ${Numbers.qty(product.soldQty)} • الإيراد: ${Currency.displayMoney(product.revenue, displayUnit)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---------------- قيمة المخزون ----------------
-        StudySection(title = "قيمة المخزون") {
-            val cost = inventoryCost
-            val sale = inventorySale
-            if (cost == null || sale == null) {
-                ShimmerBox(Modifier.fillMaxWidth().height(80.dp))
-            } else {
-                FigureRow(
-                    label = "قيمة المخزون بسعر الشراء (التكلفة)",
-                    value = Currency.displayMoney(cost, displayUnit)
-                )
-                FigureRow(
-                    label = "قيمة المخزون بسعر البيع",
-                    value = Currency.displayMoney(sale, displayUnit),
-                    valueColor = MaterialTheme.colorScheme.primary
-                )
-                FigureRow(
-                    label = "الهامش المتوقع عند بيع الكل",
-                    value = Currency.displayMoney(sale - cost, displayUnit)
-                )
-                Text(
-                    "عدد المنتجات: ${Numbers.int(stats?.productCount ?: 0)} صنف • عدد الزبائن: ${Numbers.int(stats?.customerCount ?: 0)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
         // ------- Low-stock section (v1.7: relocated here from its standalone
         // page at the owner's request — same computation, same rows). -------
         Row(
@@ -761,7 +536,7 @@ fun DashboardScreen(
             Icon(
                 Icons.Filled.WarningAmber,
                 contentDescription = null,
-                tint = AccentRed,
+                tint = LocalSemanticColors.current.danger,
                 modifier = Modifier.size(22.dp)
             )
             Spacer(Modifier.size(8.dp))
@@ -889,6 +664,239 @@ fun DashboardScreen(
                 }
             }
         }
+        // -------- Quick actions grid (v3) --------
+        // Tonal tiles: the moves the owner makes all day, one tap from
+        // the dashboard. «نقطة البيع» is where a sale is made;
+        // «فاتورة شراء» opens the purchase creator directly.
+        // 1.5-A1: the duplicate «فاتورة بيع» tile (same POS destination
+        // as «نقطة البيع») is removed — one destination, one tile.
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SectionHeader("إجراءات سريعة")
+            // Responsive pass: 3-across on normal widths, 2-across on
+            // ~320dp phones so «الزبائن والموردون» never clips its tile.
+            val quickActions = listOf(
+                Triple(Icons.Filled.PointOfSale, "نقطة البيع", onOpenPos),
+                Triple(Icons.Filled.ShoppingBag, "فاتورة شراء", onCreatePurchase),
+                Triple(Icons.Filled.Add, "منتج جديد", onAddProduct),
+                Triple(Icons.Filled.People, "الزبائن والموردون", onOpenCustomers),
+                Triple(Icons.Filled.ReceiptLong, "الفواتير", onOpenInvoices)
+            )
+            val quickPerRow = if (dashNarrow) 2 else 3
+            quickActions.chunked(quickPerRow).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    rowItems.forEach { (icon, label, action) ->
+                        QuickActionTile(
+                            icon = icon,
+                            label = label,
+                            modifier = Modifier.weight(1f),
+                            onClick = action
+                        )
+                    }
+                    repeat(quickPerRow - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        // One period selector drives the whole money study below.
+        SegmentedGroup(
+            options = StudyPeriod.entries.map { it.label },
+            selectedIndex = period.ordinal,
+            onSelect = { index -> viewModel.period.value = StudyPeriod.entries[index] },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // ---------------- المبيعات والربح ----------------
+        StudySection(title = "المبيعات والربح") {
+            if (current == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(120.dp))
+            } else {
+                // 1.5-B dedupe: the hero money card already shows TODAY's
+                // revenue + estimated profit — the study repeats them only
+                // for WEEK/MONTH, where they are genuinely new figures.
+                if (period != StudyPeriod.TODAY) {
+                    FigureRow(
+                        label = "إيراد المبيعات",
+                        value = Currency.displayMoney(current.revenue, displayUnit),
+                        valueColor = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "عدد الفواتير",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Numbers.int(current.invoiceCount),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "متوسط قيمة الفاتورة",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            Currency.displayMoney(current.averageInvoice, displayUnit),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                if (period != StudyPeriod.TODAY) {
+                    FigureRow(
+                        label = "الربح التقديري",
+                        value = Currency.displayMoney(current.estimatedProfit, displayUnit)
+                    )
+                }
+                FigureRow(
+                    label = "مرتجعات الفترة",
+                    value = Currency.displayMoney(current.returnsTotal, displayUnit)
+                )
+            }
+        }
+
+        // ---------------- إيراد آخر 7 أيام ----------------
+        StudySection(title = "إيراد آخر 7 أيام") {
+            WeekBarStrip(bars = weekBars, unit = displayUnit)
+        }
+
+        // ---------------- النقد والديون ----------------
+        // 1.5-B dedupe: the dues card above is the single source for the
+        // outstanding-debts figure (and it is tappable) — this study no
+        // longer repeats it; likewise today's collections live in the hero
+        // chips, so the payments row appears only for WEEK/MONTH.
+        StudySection(title = "النقد والديون") {
+            if (current == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(60.dp))
+            } else if (period != StudyPeriod.TODAY) {
+                FigureRow(
+                    label = "المقبوضات (${period.label})",
+                    value = Currency.displayMoney(current.paymentsCollected, displayUnit)
+                )
+            }
+            // v1.8.1: the other side of the ledger — credits customers hold
+            // with the shop (overpayments and returns kept as credit). Shown
+            // only when such money actually exists.
+            val customerCredits = stats?.customerCredits ?: 0.0
+            if (customerCredits > 0.0) {
+                FigureRow(
+                    label = "أرصدة دائنة للزبائن",
+                    value = Currency.displayMoney(customerCredits, displayUnit),
+                    valueColor = MaterialTheme.colorScheme.primary
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Text(
+                "أكبر المدينين",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            if (topDebtors.isEmpty()) {
+                Text(
+                    "لا ديون معلّقة",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                topDebtors.forEachIndexed { index, debtor ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 1.5-B: ≥48dp GUARANTEED (heightIn floor, not
+                            // just padding arithmetic) for every debtor row.
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenCustomer(debtor.customerId) }
+                            .padding(horizontal = 6.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RankDisc(index + 1)
+                        Text(
+                            debtor.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            Currency.displayMoney(debtor.balance, displayUnit),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = LocalSemanticColors.current.danger
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---------------- الأكثر مبيعًا ----------------
+        StudySection(title = "الأكثر مبيعًا — هذا الشهر") {
+            if (topProducts.isEmpty()) {
+                Text(
+                    "لا مبيعات هذا الشهر",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                topProducts.forEachIndexed { index, product ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RankDisc(index + 1)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                product.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "الكمية المباعة: ${Numbers.qty(product.soldQty)} • الإيراد: ${Currency.displayMoney(product.revenue, displayUnit)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------- قيمة المخزون ----------------
+        StudySection(title = "قيمة المخزون") {
+            val cost = inventoryCost
+            val sale = inventorySale
+            if (cost == null || sale == null) {
+                ShimmerBox(Modifier.fillMaxWidth().height(80.dp))
+            } else {
+                FigureRow(
+                    label = "قيمة المخزون بسعر الشراء (التكلفة)",
+                    value = Currency.displayMoney(cost, displayUnit)
+                )
+                FigureRow(
+                    label = "قيمة المخزون بسعر البيع",
+                    value = Currency.displayMoney(sale, displayUnit),
+                    valueColor = MaterialTheme.colorScheme.primary
+                )
+                FigureRow(
+                    label = "الهامش المتوقع عند بيع الكل",
+                    value = Currency.displayMoney(sale - cost, displayUnit)
+                )
+                Text(
+                    "عدد المنتجات: ${Numbers.int(stats?.productCount ?: 0)} صنف • عدد الزبائن: ${Numbers.int(stats?.customerCount ?: 0)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -1203,9 +1211,9 @@ private fun DuesCard(
                 style = MaterialTheme.typography.titleLarge.copy(fontFamily = BalooFamily),
                 fontWeight = FontWeight.ExtraBold,
                 // 1.5-A1: ONE debt-colour rule for this screen — every
-                // owed figure wears AccentRed (study FigureRow + debtor
+                // owed figure wears LocalSemanticColors.current.danger (study FigureRow + debtor
                 // rows already did; the dues cards now match).
-                color = AccentRed,
+                color = LocalSemanticColors.current.danger,
                 maxLines = 1
             )
             Text(
