@@ -43,8 +43,34 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/**
+ * Translates a raw network failure into one human line the owner can act
+ * on (1.5 wave B). The raw exception text — hostnames, status codes,
+ * stack fragments — never reaches the screen.
+ */
+private fun friendlyCloudError(error: Throwable): String {
+    val message = error.message.orEmpty()
+    return when {
+        message.contains("401", ignoreCase = true) ||
+            message.contains("Unauthorized", ignoreCase = true) ||
+            message.contains("unauthorized", ignoreCase = true) ->
+            "التوكن مرفوض من تيليجرام — تأكد أنك نسخت التوكن كاملًا من رسالة BotFather ثم أعد المحاولة"
+        message.contains("UnknownHost", ignoreCase = true) ||
+            message.contains("Unable to resolve host", ignoreCase = true) ||
+            message.contains("No route to host", ignoreCase = true) ||
+            message.contains("Network is unreachable", ignoreCase = true) ->
+            "لا يوجد اتصال بالإنترنت الآن — تحقق من الشبكة ثم أعد المحاولة"
+        message.contains("SocketTimeout", ignoreCase = true) ||
+            message.contains("timeout", ignoreCase = true) ||
+            message.contains("timed out", ignoreCase = true) ->
+            "انتهت مهلة الاتصال — الشبكة بطيئة الآن، أعد المحاولة"
+        else -> "تعذّر الاتصال بتيليجرام — أعد المحاولة، وإن تكرر الأمر تحقق من التوكن والشبكة"
+    }
+}
 
 /**
  * Telegram linking wizard (v1.3-dev.5, owner architecture د — a personal
@@ -83,8 +109,12 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
     var tokenInput by remember(botToken) { mutableStateOf(botToken) }
     var tokenBusy by remember { mutableStateOf(false) }
     var tokenError by remember { mutableStateOf<String?>(null) }
+    var tokenJob by remember { mutableStateOf<Job?>(null) }
+    var tokenGen by remember { mutableStateOf(0) }
     var bindBusy by remember { mutableStateOf(false) }
     var bindError by remember { mutableStateOf<String?>(null) }
+    var bindJob by remember { mutableStateOf<Job?>(null) }
+    var bindGen by remember { mutableStateOf(0) }
     var password by remember { mutableStateOf("") }
     var passwordConfirm by remember { mutableStateOf("") }
     var passwordError by remember { mutableStateOf<String?>(null) }
@@ -95,6 +125,17 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
     }
+
+    // Step completion (1.5 wave B): a step is done only when its result
+    // is actually stored — a created bot counts once its token verified,
+    // the chat counts once bound, the password counts once saved.
+    val step1Done = botUsername.isNotBlank()
+    val step2Done = botUsername.isNotBlank()
+    val step3Done = chatId != 0L
+    val step4Done = keyB64.isNotBlank() || passwordSaved
+    val doneCount = listOf(step1Done, step2Done, step3Done, step4Done).count { it }
+    fun stepTitle(number: Int, label: String, done: Boolean) =
+        "$number — $label" + if (done) " ✓" else ""
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -118,13 +159,20 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                 .padding(horizontal = Spacing.lg, vertical = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
+            Text(
+                "اكتمل $doneCount من 4 خطوات" +
+                    if (doneCount == 4) " — الربط جاهز ✓" else " — أكمل الخطوات بالترتيب",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
             // ---- Step 1: create the bot ----
             PremiumCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    SectionHeader("1 — إنشاء بوت")
+                    SectionHeader(stepTitle(1, "إنشاء بوت", step1Done))
                     Text("افتح BotFather في تيليجرام وأرسل الأمر /newbot", style = MaterialTheme.typography.bodyMedium)
                     Text("اختر اسمًا للبوت، ثم اسم مستخدم ينتهي بـ bot", style = MaterialTheme.typography.bodyMedium)
                     Text("انسخ رمز التوكن الذي يصلك في الرسالة الأخيرة", style = MaterialTheme.typography.bodyMedium)
@@ -142,11 +190,17 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                     modifier = Modifier.padding(Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    SectionHeader("2 — توكن البوت")
+                    SectionHeader(stepTitle(2, "توكن البوت", step2Done))
                     OutlinedTextField(
                         value = tokenInput,
-                        onValueChange = { tokenInput = it; tokenError = null },
+                        // A token never contains whitespace — strip it so
+                        // a copy-paste with a stray space cannot fail.
+                        onValueChange = { tokenInput = it.filterNot { c -> c.isWhitespace() }; tokenError = null },
                         label = { Text("توكن البوت") },
+                        placeholder = { Text("123456789:AAE…") },
+                        supportingText = {
+                            Text("شكله: أرقام، ثم نقطتان، ثم حروف وأرقام طويلة — انسخه كاملًا من رسالة BotFather دون فراغات")
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -166,11 +220,13 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                             val token = tokenInput.trim()
                             if (token.isNotBlank() && !tokenBusy) {
                             tokenBusy = true
-                            scope.launch {
+                            val gen = tokenGen
+                            tokenJob = scope.launch {
                                 runCatching { TelegramClient(token).getMe() }
                                     .onSuccess { info ->
+                                        if (gen != tokenGen) return@onSuccess
                                         if (info.username.isBlank()) {
-                                            tokenError = "توكن غير صالح"
+                                            tokenError = "توكن غير صالح — تأكد أنك نسخت التوكن كاملًا من رسالة BotFather"
                                         } else {
                                             // A different bot invalidates the old chat binding.
                                             if (token != settings.cloudBotToken.first()) {
@@ -181,13 +237,32 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                                             tokenError = null
                                         }
                                     }
-                                    .onFailure { tokenError = "تعذّر التحقق: ${it.message}" }
-                                tokenBusy = false
+                                    .onFailure {
+                                        if (gen != tokenGen) return@onFailure
+                                        tokenError = friendlyCloudError(it)
+                                    }
+                                if (gen == tokenGen) tokenBusy = false
                             }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (tokenBusy) {
+                        TextButton(
+                            onClick = {
+                                // The in-flight poll may run to its own
+                                // timeout, but its result is discarded
+                                // (generation guard above) — the owner
+                                // regains the screen immediately.
+                                tokenGen++
+                                tokenJob?.cancel()
+                                tokenJob = null
+                                tokenBusy = false
+                                tokenError = "أُلغي التحقق — يمكنك المحاولة مجددًا"
+                            },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) { Text("إلغاء التحقق") }
+                    }
                 }
             }
 
@@ -197,7 +272,7 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                     modifier = Modifier.padding(Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    SectionHeader("3 — ربط حسابك")
+                    SectionHeader(stepTitle(3, "ربط حسابك", step3Done))
                     if (chatId != 0L) {
                         Text(
                             "مربوط: $ownerName",
@@ -225,7 +300,8 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                             } else {
                             bindBusy = true
                             bindError = null
-                            scope.launch {
+                            val gen = bindGen
+                            bindJob = scope.launch {
                                 runCatching {
                                     val client = TelegramClient(token)
                                     var offset = settings.cloudUpdatesOffset.first()
@@ -246,6 +322,7 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                                     }
                                     bound
                                 }.onSuccess { bound ->
+                                    if (gen != bindGen) return@onSuccess
                                     if (bound != null && bound.first != 0L) {
                                         settings.setCloudChat(bound.first, bound.second)
                                         settings.setCloudUpdatesOffset(bound.third)
@@ -254,15 +331,33 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                                         bindError = "لم تصل رسالة بعد — افتح البوت واضغط Start ثم أعد المحاولة"
                                     }
                                 }.onFailure {
-                                    bindError = "تعذّر التحقق: ${it.message}"
+                                    if (gen != bindGen) return@onFailure
+                                    bindError = friendlyCloudError(it)
                                 }
-                                bindBusy = false
+                                if (gen == bindGen) bindBusy = false
                             }
                             }
                         },
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     ) {
                         Text(if (bindBusy) "جارٍ التحقق…" else "تحقق من الربط", fontWeight = FontWeight.Bold)
+                    }
+                    if (bindBusy) {
+                        Text(
+                            "ينتظر وصول رسالتك حتى دقيقة تقريبًا — يمكنك الإلغاء والمحاولة لاحقًا",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(
+                            onClick = {
+                                bindGen++
+                                bindJob?.cancel()
+                                bindJob = null
+                                bindBusy = false
+                                bindError = "أُلغي الانتظار — افتح البوت واضغط Start ثم أعد المحاولة متى شئت"
+                            },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) { Text("إلغاء الانتظار") }
                     }
                 }
             }
@@ -273,7 +368,7 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
                     modifier = Modifier.padding(Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    SectionHeader("4 — كلمة مرور النسخ")
+                    SectionHeader(stepTitle(4, "كلمة مرور النسخ", step4Done))
                     Text(
                         "نسيان كلمة المرور يعني تعذّر استعادة النسخ السحابية نهائيًا.",
                         style = MaterialTheme.typography.bodyMedium,
