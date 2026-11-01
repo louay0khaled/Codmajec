@@ -9,10 +9,20 @@ import java.util.zip.ZipOutputStream
 /** Number presentation for numeric cells, wired to styles.xml number formats. */
 enum class XlsxNumFormat { PLAIN, MONEY, QTY }
 
-/** One spreadsheet cell: text (inline string) or a real number (formatted by Excel). */
+/** One spreadsheet cell: text (inline string), a real number (formatted by Excel),
+ * or a real date (an Excel serial with a date number format — sortable and
+ * filterable as a date in Excel/Sheets, unlike a date-shaped text string). */
 sealed interface XlsxCell {
     data class Text(val value: String) : XlsxCell
     data class Num(val value: Double, val format: XlsxNumFormat = XlsxNumFormat.PLAIN) : XlsxCell
+
+    /**
+     * A real date cell: [epochMs] is wall-clock milliseconds (device
+     * timezone) rendered as an Excel serial, so the column sorts and
+     * filters chronologically. [withTime] keeps the time-of-day part;
+     * false renders a date-only cell (time truncated to midnight).
+     */
+    data class Date(val epochMs: Long, val withTime: Boolean = true) : XlsxCell
 }
 
 /**
@@ -77,6 +87,19 @@ object XlsxWriter {
     private const val STYLE_MONEY = 4  // #,##0.00
     private const val STYLE_TOTAL_MONEY = 5 // bold #,##0.00 (totals row, 1.5 A2)
     private const val STYLE_TOTAL_LABEL = 6 // bold plain (totals label, 1.5 A2)
+    private const val STYLE_DATE_TIME = 7 // yyyy-mm-dd hh:mm (1.5 wave B)
+    private const val STYLE_DATE = 8 // yyyy-mm-dd (1.5 wave B)
+    // Alternating-row (zebra) variants, 1.5 wave B: the same formats on
+    // the cream stripe fill, so long registers stay readable row by row.
+    private const val STYLE_TEXT_STRIPE = 9
+    private const val STYLE_NUMBER_STRIPE = 10
+    private const val STYLE_QTY_STRIPE = 11
+    private const val STYLE_MONEY_STRIPE = 12
+    private const val STYLE_DATE_TIME_STRIPE = 13
+    private const val STYLE_DATE_STRIPE = 14
+
+    /** [DocBrand.ZEBRA] (cream) as an OOXML ARGB hex string for styles.xml. */
+    private const val STRIPE_HEX: String = "FFFAF2E3"
 
     fun write(file: File, sheets: List<XlsxSheet>) {
         require(sheets.isNotEmpty()) { "لا توجد أوراق للتصدير" }
@@ -293,24 +316,27 @@ object XlsxWriter {
     private fun styles(): String =
         """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
             """<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""" +
-            """<numFmts count="3">""" +
+            """<numFmts count="5">""" +
             """<numFmt numFmtId="164" formatCode="#,##0"/>""" +
             """<numFmt numFmtId="165" formatCode="#,##0.###"/>""" +
             """<numFmt numFmtId="166" formatCode="#,##0.00"/>""" +
+            """<numFmt numFmtId="167" formatCode="yyyy-mm-dd hh:mm"/>""" +
+            """<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/>""" +
             """</numFmts>""" +
             """<fonts count="3">""" +
             """<font><sz val="11"/><name val="Calibri"/></font>""" +
             """<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>""" +
             """<font><b/><sz val="11"/><name val="Calibri"/></font>""" +
             """</fonts>""" +
-            """<fills count="3">""" +
+            """<fills count="4">""" +
             """<fill><patternFill patternType="none"/></fill>""" +
             """<fill><patternFill patternType="gray125"/></fill>""" +
             """<fill><patternFill patternType="solid"><fgColor rgb="${DocBrand.BAND_HEX}"/><bgColor rgb="${DocBrand.BAND_HEX}"/></patternFill></fill>""" +
+            """<fill><patternFill patternType="solid"><fgColor rgb="$STRIPE_HEX"/><bgColor rgb="$STRIPE_HEX"/></patternFill></fill>""" +
             """</fills>""" +
             """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
             """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
-            """<cellXfs count="7">""" +
+            """<cellXfs count="15">""" +
             """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
             """<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>""" +
             """<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
@@ -318,6 +344,14 @@ object XlsxWriter {
             """<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """<xf numFmtId="166" fontId="2" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>""" +
             """<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>""" +
+            """<xf numFmtId="167" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="168" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>""" +
+            """<xf numFmtId="164" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
+            """<xf numFmtId="165" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
+            """<xf numFmtId="166" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
+            """<xf numFmtId="167" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
+            """<xf numFmtId="168" fontId="0" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFill="1"/>""" +
             """</cellXfs>""" +
             """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
             """</styleSheet>"""
@@ -362,12 +396,19 @@ object XlsxWriter {
         sb.append("</row>")
         sheet.rows.forEachIndexed { rowIndex, row ->
             val r = headerRow + 1 + rowIndex
+            // Zebra striping (1.5 wave B): every second data row rides
+            // the cream fill; the header and totals rows never stripe.
+            val striped = rowIndex % 2 == 1
             sb.append("""<row r="$r">""")
             row.forEachIndexed { col, cell ->
                 sb.append(
                     when (cell) {
-                        is XlsxCell.Text -> inlineStringCell(cellRef(col, r), cell.value, STYLE_DEFAULT)
-                        is XlsxCell.Num -> numberCell(cellRef(col, r), cell)
+                        is XlsxCell.Text -> inlineStringCell(
+                            cellRef(col, r), cell.value,
+                            if (striped) STYLE_TEXT_STRIPE else STYLE_DEFAULT
+                        )
+                        is XlsxCell.Num -> numberCell(cellRef(col, r), cell, striped)
+                        is XlsxCell.Date -> dateCell(cellRef(col, r), cell, striped)
                     }
                 )
             }
@@ -417,15 +458,40 @@ object XlsxWriter {
     private fun inlineStringCell(ref: String, value: String, style: Int): String =
         """<c r="$ref" s="$style" t="inlineStr"><is><t xml:space="preserve">${escape(value)}</t></is></c>"""
 
-    private fun numberCell(ref: String, cell: XlsxCell.Num): String {
+    private fun numberCell(ref: String, cell: XlsxCell.Num, striped: Boolean = false): String {
         val style = when (cell.format) {
-            XlsxNumFormat.QTY -> STYLE_QTY
+            XlsxNumFormat.QTY -> if (striped) STYLE_QTY_STRIPE else STYLE_QTY
             // MONEY shows its cents (dev.7 audit): the old #,##0 hid them,
             // so a $5.34 conversion printed as 5.
-            XlsxNumFormat.MONEY -> STYLE_MONEY
-            XlsxNumFormat.PLAIN -> STYLE_NUMBER
+            XlsxNumFormat.MONEY -> if (striped) STYLE_MONEY_STRIPE else STYLE_MONEY
+            XlsxNumFormat.PLAIN -> if (striped) STYLE_NUMBER_STRIPE else STYLE_NUMBER
         }
         return """<c r="$ref" s="$style"><v>${formatNumber(cell.value)}</v></c>"""
+    }
+
+    /**
+     * A real Excel date cell: the wall-clock value as an Excel serial
+     * (days since 1899-12-30, which already absorbs Excel's 1900 leap
+     * bug), rendered by the date number format. The device timezone
+     * offset at that instant keeps the displayed date/time the same
+     * one the owner saw in the app.
+     */
+    private fun dateCell(ref: String, cell: XlsxCell.Date, striped: Boolean = false): String {
+        val zoneOffsetMs = java.util.TimeZone.getDefault().getOffset(cell.epochMs)
+        var localMs = cell.epochMs + zoneOffsetMs
+        if (!cell.withTime) {
+            // Truncate to local midnight so a date-only cell never
+            // carries a stray time-of-day into a sort or filter.
+            localMs -= localMs % 86_400_000L
+        }
+        val serial = localMs / 86_400_000.0 + 25569.0
+        val style = when {
+            cell.withTime && striped -> STYLE_DATE_TIME_STRIPE
+            cell.withTime -> STYLE_DATE_TIME
+            striped -> STYLE_DATE_STRIPE
+            else -> STYLE_DATE
+        }
+        return """<c r="$ref" s="$style"><v>${formatNumber(serial)}</v></c>"""
     }
 
     /** SpreadsheetML column letters for a 0-based column index. */
