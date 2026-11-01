@@ -23,6 +23,7 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.core.content.FileProvider
+import com.louay.storepos.data.local.InvoiceItemEntity
 import com.louay.storepos.data.local.InvoiceWithItems
 import com.louay.storepos.data.local.PaymentModes
 import java.io.File
@@ -98,9 +99,34 @@ object InvoiceRenderer {
     private fun totalsHeight(data: InvoiceWithItems): Float =
         if (data.invoice.isUsd) TOTALS_H + USD_TOTALS_EXTRA_H else TOTALS_H
 
+    /** Row height for an item: one name line keeps the classic 30pt row;
+     *  a wrapped two-line name grows by exactly one text line (16pt), so
+     *  neighbouring columns stay vertically centred in the taller row. */
+    private fun rowHeightFor(lineCount: Int): Float =
+        if (lineCount <= 1) ROW_H else ROW_H + 16f
+
+    /**
+     * Per-item row heights for one invoice: the name column's width
+     * (40% of the content width, minus cell padding) decides how many
+     * lines each name wraps to. [namePaint] must be the paint the name
+     * column is drawn with, or pagination and rendering can disagree.
+     */
+    private fun itemHeights(
+        items: List<InvoiceItemEntity>,
+        pageWidth: Float,
+        margin: Float,
+        namePaint: Paint
+    ): List<Float> {
+        val width = pageWidth - 2 * margin
+        val nameMaxWidth = width * 0.40f - 16f
+        return items.map { item ->
+            rowHeightFor(DocHelpers.wrapName(namePaint, item.displayName, nameMaxWidth).size)
+        }
+    }
+
     /** Deterministic pagination shared by [pageCount] and [renderPage] — they can never disagree. */
     private fun layout(
-        itemCount: Int,
+        itemHeights: List<Float>,
         pageHeight: Float,
         margin: Float,
         totalsH: Float = TOTALS_H
@@ -108,40 +134,55 @@ object InvoiceRenderer {
         val slices = mutableListOf<Slice>()
         var from = 0
         var page = 0
+        fun heightsSum(until: Int): Float {
+            var sum = 0f
+            for (i in from until until) sum += itemHeights[i]
+            return sum
+        }
+        fun fitCount(avail: Float): Int {
+            var count = 0
+            var used = 0f
+            while (from + count < itemHeights.size &&
+                used + itemHeights[from + count] <= avail
+            ) {
+                used += itemHeights[from + count]
+                count++
+            }
+            return count
+        }
         while (true) {
             val avail = bottomLimit(pageHeight, margin) - tableTop(page) - TABLE_HEADER_H
-            val capacity = (avail / ROW_H).toInt().coerceAtLeast(0)
-            val remaining = itemCount - from
+            val remaining = itemHeights.size - from
             when {
                 remaining <= 0 -> {
                     slices += Slice(from, from, totals = true)
                     break
                 }
-                remaining <= capacity -> {
-                    if (avail - remaining * ROW_H >= totalsH) {
-                        slices += Slice(from, itemCount, totals = true)
+                heightsSum(itemHeights.size) <= avail -> {
+                    if (avail - heightsSum(itemHeights.size) >= totalsH) {
+                        slices += Slice(from, itemHeights.size, totals = true)
                         break
                     }
-                    val withTotals = ((avail - totalsH) / ROW_H).toInt().coerceAtLeast(0)
+                    val withTotals = fitCount(avail - totalsH)
                     if (withTotals in 1 until remaining) {
                         slices += Slice(from, from + withTotals, totals = false)
                         from += withTotals
                         page++
                     } else {
                         // No room for totals next to any items: fill the page, totals overflow.
-                        val fill = capacity.coerceAtLeast(1)
-                        slices += Slice(from, minOf(itemCount, from + fill), totals = false)
+                        val fill = fitCount(avail).coerceAtLeast(1)
+                        slices += Slice(from, minOf(itemHeights.size, from + fill), totals = false)
                         from += fill
                         page++
-                        if (from >= itemCount) {
+                        if (from >= itemHeights.size) {
                             slices += Slice(from, from, totals = true)
                             break
                         }
                     }
                 }
                 else -> {
-                    val fill = capacity.coerceAtLeast(1)
-                    slices += Slice(from, from + fill, totals = false)
+                    val fill = fitCount(avail).coerceAtLeast(1)
+                    slices += Slice(from, minOf(itemHeights.size, from + fill), totals = false)
                     from += fill
                     page++
                 }
@@ -155,8 +196,12 @@ object InvoiceRenderer {
         data: InvoiceWithItems,
         pageWidth: Float,
         pageHeight: Float,
-        margin: Float
-    ): Int = layout(data.items.size, pageHeight, margin, totalsHeight(data)).size
+        margin: Float,
+        emphasisTypeface: Typeface? = null
+    ): Int = layout(
+        itemHeights(data.items, pageWidth, margin, DocHelpers.namePaint(emphasisTypeface)),
+        pageHeight, margin, totalsHeight(data)
+    ).size
 
     fun renderPage(
         canvas: Canvas,
@@ -180,9 +225,18 @@ object InvoiceRenderer {
         // reservation); body paints are switched right below.
         regularTypeface: Typeface? = null,
         emphasisTypeface: Typeface? = null,
-        shopNameTypeface: Typeface? = null
+        shopNameTypeface: Typeface? = null,
+        // 1.5 B: optional verification QR (serial + total + shop
+        // phone) beside the totals box. Default off — the invoice
+        // keeps its exact current shape for everyone who does not ask
+        // for it; nothing moves when it is off.
+        showQr: Boolean = false
     ) {
-        val slices = layout(data.items.size, pageHeight, margin, totalsHeight(data))
+        val nameMaxWidthForItems = (pageWidth - 2 * margin) * 0.40f - 16f
+        val slices = layout(
+            itemHeights(data.items, pageWidth, margin, DocHelpers.namePaint(emphasisTypeface)),
+            pageHeight, margin, totalsHeight(data)
+        )
         val slice = slices.getOrElse(pageIndex) { slices.last() }
         val invoice = data.invoice
         // v1.8.1 outputs audit: «المتبقي» (and the status derived from it)
@@ -206,7 +260,6 @@ object InvoiceRenderer {
                 0f, 0f, pageWidth, 0f, BAND_DEEP, BAND, Shader.TileMode.CLAMP
             )
         }
-        val logoPlatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textSize = 27f; typeface = shopNameTypeface ?: Typeface.DEFAULT_BOLD
         }
@@ -281,20 +334,9 @@ object InvoiceRenderer {
         // to v1.8.1.
         var titleRight = right
         if (logo != null && pageIndex == 0 && logo.width > 0 && logo.height > 0) {
-            val fit = minOf(118f / logo.width, 58f / logo.height).coerceAtMost(2.5f)
-            val logoW = logo.width * fit
-            val logoH = logo.height * fit
-            val logoLeft = right - logoW
-            val logoTop = (BAND_H - logoH) / 2f
-            // 1.5 A2: a white rounded plate behind the logo — drawn
-            // straight onto the band gradient, a transparent or dark
-            // logo turned to mud.
-            canvas.drawRoundRect(
-                RectF(logoLeft - 6f, logoTop - 6f, right, logoTop + logoH + 6f),
-                8f, 8f, logoPlatePaint
-            )
-            canvas.drawBitmap(logo, null, RectF(logoLeft, logoTop, right, logoTop + logoH), null)
-            titleRight = logoLeft - 12f
+            // 1.5 B: the shared white plate (DocHelpers) — the same
+            // geometry the sales renderer drew inline since 1.5 A2.
+            titleRight = DocHelpers.drawLogoPlate(canvas, logo, right, BAND_H)
         }
         titlePaint.textAlign = Paint.Align.RIGHT
         canvas.drawText(storeName, titleRight, 46f, titlePaint)
@@ -324,11 +366,7 @@ object InvoiceRenderer {
                 label: String, value: String, anchorRight: Float, baseline: Float,
                 valuePaint: Paint
             ) {
-                metaLabel.textAlign = Paint.Align.RIGHT
-                canvas.drawText(label, anchorRight, baseline, metaLabel)
-                val labelW = metaLabel.measureText(label)
-                valuePaint.textAlign = Paint.Align.RIGHT
-                canvas.drawText(value, anchorRight - labelW - 6f, baseline, valuePaint)
+                DocHelpers.metaPair(canvas, metaLabel, label, value, anchorRight, baseline, valuePaint)
             }
 
             metaPair("الزبون:", invoice.customerName, labelRx, row1, metaValueBold)
@@ -354,15 +392,24 @@ object InvoiceRenderer {
         val totalRight = priceRight - width * 0.18f
 
         val tableY = tableTop(pageIndex)
-        val rowCount = slice.to - slice.from
-        val tableBottom = tableY + TABLE_HEADER_H + rowCount * ROW_H
+        // 1.5 B: each row is as tall as its wrapped name needs — one
+        // line keeps the classic 30pt row (byte-identical to before),
+        // two lines grow the row by one text line. The wrapped names
+        // are measured once here with the exact drawing paint.
+        val wrappedNames = data.items.map { item ->
+            DocHelpers.wrapName(cellBold, item.displayName, nameMaxWidthForItems)
+        }
+        val rowHeights = wrappedNames.map { rowHeightFor(it.size) }
+        val sliceHeights = (slice.from until slice.to).map { rowHeights[it] }
+        val tableBottom = tableY + TABLE_HEADER_H + sliceHeights.sum()
 
         canvas.drawRect(left, tableY, right, tableY + TABLE_HEADER_H, bandFill)
-        for (index in slice.from until slice.to) {
-            if ((index - slice.from) % 2 == 1) {
-                val rowY = tableY + TABLE_HEADER_H + (index - slice.from) * ROW_H
-                canvas.drawRect(left, rowY, right, rowY + ROW_H, zebraPaint)
+        var zebraTop = tableY + TABLE_HEADER_H
+        for (offset in sliceHeights.indices) {
+            if (offset % 2 == 1) {
+                canvas.drawRect(left, zebraTop, right, zebraTop + sliceHeights[offset], zebraPaint)
             }
+            zebraTop += sliceHeights[offset]
         }
 
         val hy = tableY + 20f
@@ -374,21 +421,28 @@ object InvoiceRenderer {
         canvas.drawText("سعر الوحدة", totalRight + 8f, hy, headerCell)
         canvas.drawText("المجموع", left + 8f, hy, headerCell)
 
+        var rowTop = tableY + TABLE_HEADER_H
         for (index in slice.from until slice.to) {
             val item = data.items[index]
-            val ty = tableY + TABLE_HEADER_H + (index - slice.from) * ROW_H + 20f
+            val rowH = rowHeights[index]
+            val nameLines = wrappedNames[index]
             cellBold.textAlign = Paint.Align.RIGHT
-            val nameMaxWidth = (nameRight - unitRight) - 16f
-            canvas.drawText(
-                ellipsize(cellBold, item.displayName, nameMaxWidth),
-                nameRight - 8f, ty, cellBold
-            )
+            if (nameLines.size <= 1) {
+                canvas.drawText(nameLines[0], nameRight - 8f, rowTop + 20f, cellBold)
+            } else {
+                // Two-line name: baselines one text line apart, inside
+                // the grown row; the other cells centre on the row.
+                canvas.drawText(nameLines[0], nameRight - 8f, rowTop + 17f, cellBold)
+                canvas.drawText(nameLines[1], nameRight - 8f, rowTop + 33f, cellBold)
+            }
+            val valueBaseline = if (rowH <= ROW_H) rowTop + 20f else rowTop + rowH / 2f + 4f
             cellPaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(item.unit, unitRight - 8f, ty, cellPaint)
+            canvas.drawText(item.unit, unitRight - 8f, valueBaseline, cellPaint)
             cellPaint.textAlign = Paint.Align.LEFT
-            canvas.drawText(Numbers.qty(item.quantity), priceRight + 8f, ty, cellPaint)
-            canvas.drawText(Currency.displayNumber(item.unitPrice, displayUnit), totalRight + 8f, ty, cellPaint)
-            canvas.drawText(Currency.displayNumber(item.lineTotal, displayUnit), left + 8f, ty, cellPaint)
+            canvas.drawText(Numbers.qty(item.quantity), priceRight + 8f, valueBaseline, cellPaint)
+            canvas.drawText(Currency.displayNumber(item.unitPrice, displayUnit), totalRight + 8f, valueBaseline, cellPaint)
+            canvas.drawText(Currency.displayNumber(item.lineTotal, displayUnit), left + 8f, valueBaseline, cellPaint)
+            rowTop += rowH
         }
 
         // Grid lines: horizontals after the header and every row, verticals at every column edge.
@@ -396,8 +450,8 @@ object InvoiceRenderer {
         canvas.drawLine(left, lineY, right, lineY, gridPaint)
         lineY += TABLE_HEADER_H
         canvas.drawLine(left, lineY, right, lineY, gridPaint)
-        for (i in 0 until rowCount) {
-            lineY += ROW_H
+        for (rowH in sliceHeights) {
+            lineY += rowH
             canvas.drawLine(left, lineY, right, lineY, gridPaint)
         }
         for (edge in listOf(left, totalRight, priceRight, qtyRight, unitRight, right)) {
@@ -480,12 +534,7 @@ object InvoiceRenderer {
             val words = Tafqeet.amountWords(Currency.toDisplay(invoice.total, displayUnit))
             if (words != null) {
                 val line = "المبلغ بالأحرف: $words فقط لا غير"
-                var size = 11.5f
-                wordsPaint.textSize = size
-                while (wordsPaint.measureText(line) > width && size > 8f) {
-                    size -= 0.5f
-                    wordsPaint.textSize = size
-                }
+                DocHelpers.fitTafqeetLine(wordsPaint, line, width)
                 wordsPaint.textAlign = Paint.Align.RIGHT
                 canvas.drawText(line, right, boxTop + boxH + 28f, wordsPaint)
             }
@@ -500,6 +549,30 @@ object InvoiceRenderer {
             canvas.drawText("توقيع المستلم:", left, sigY, sigPaint)
             val receiverW = sigPaint.measureText("توقيع المستلم:")
             canvas.drawLine(left + receiverW + 10f, sigY + 2f, left + receiverW + 118f, sigY + 2f, dashPaint)
+
+            // 1.5 B optional QR: serial + total + shop phone, in the
+            // free space right of the totals box. Drawn only when it
+            // fits clear of the box, the tafqeet line and the signature
+            // row — otherwise silently skipped, never overlapping.
+            if (showQr) {
+                val qrSize = 72f
+                val qrLeft = right - qrSize
+                if (qrLeft > boxRight + 8f && boxTop + qrSize + 16f <= sigY) {
+                    val qrContent = buildString {
+                        append("فاتورة: ").append(invoice.serial).append('\n')
+                        append("الإجمالي: ")
+                            .append(Currency.displayNumber(invoice.total, displayUnit)).append('\n')
+                        if (storePhone.isNotBlank()) append("الهاتف: ").append(storePhone)
+                    }
+                    if (DocHelpers.drawQr(canvas, qrContent, qrLeft, boxTop, qrSize)) {
+                        cornerPaint.textAlign = Paint.Align.CENTER
+                        canvas.drawText(
+                            "امسح للتحقق", qrLeft + qrSize / 2f,
+                            boxTop + qrSize + 12f, cornerPaint
+                        )
+                    }
+                }
+            }
         }
 
         // ---- Footer ----
@@ -515,13 +588,6 @@ object InvoiceRenderer {
             canvas.drawText(storePhone, right, footerY, cornerPaint)
         }
     }
-
-    private fun ellipsize(paint: Paint, text: String, maxWidth: Float): String {
-        if (maxWidth <= 0f || paint.measureText(text) <= maxWidth) return text
-        val count = paint.breakText(text, true, maxWidth, null)
-        if (count <= 0) return text
-        return text.take(count).trimEnd() + "…"
-    }
 }
 
 /** Share/save PDF generator: renders the invoice at A4 through [InvoiceRenderer]. */
@@ -535,14 +601,18 @@ class InvoicePdfGenerator(private val context: Context) {
         logo: Bitmap? = null,
         paidOverride: Double? = null,
         returnsTotal: Double = 0.0,
-        displayUnit: DisplayUnit = DisplayUnit.OLD
+        displayUnit: DisplayUnit = DisplayUnit.OLD,
+        showQr: Boolean = false
     ): File {
         val dir = File(context.filesDir, "invoices").apply { mkdirs() }
         val file = File(dir, "${data.invoice.serial}.pdf")
         val pageWidth = 595
         val pageHeight = 842
         val margin = 36f
-        val pages = InvoiceRenderer.pageCount(data, pageWidth.toFloat(), pageHeight.toFloat(), margin)
+        val pages = InvoiceRenderer.pageCount(
+            data, pageWidth.toFloat(), pageHeight.toFloat(), margin,
+            emphasisTypeface = AppFonts.medium(context)
+        )
         val doc = PdfDocument()
         for (pageIndex in 0 until pages) {
             val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
@@ -564,7 +634,8 @@ class InvoicePdfGenerator(private val context: Context) {
                 displayUnit = displayUnit,
                 regularTypeface = AppFonts.regular(context),
                 emphasisTypeface = AppFonts.medium(context),
-                shopNameTypeface = AppFonts.black(context)
+                shopNameTypeface = AppFonts.black(context),
+                showQr = showQr
             )
             doc.finishPage(page)
         }
@@ -587,7 +658,8 @@ class InvoicePdfGenerator(private val context: Context) {
         logo: Bitmap? = null,
         paidOverride: Double? = null,
         returnsTotal: Double = 0.0,
-        displayUnit: DisplayUnit = DisplayUnit.OLD
+        displayUnit: DisplayUnit = DisplayUnit.OLD,
+        showQr: Boolean = false
     ) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
         val jobName = data.invoice.serial
@@ -596,7 +668,8 @@ class InvoicePdfGenerator(private val context: Context) {
             InvoicePrintAdapter(
                 data, storeName, storePhone, jobName, remainingOverride, logo,
                 paidOverride, returnsTotal, displayUnit,
-                AppFonts.regular(context), AppFonts.medium(context), AppFonts.black(context)
+                AppFonts.regular(context), AppFonts.medium(context), AppFonts.black(context),
+                showQr
             ),
             null
         )
@@ -676,7 +749,8 @@ class InvoicePrintAdapter(
     private val displayUnit: DisplayUnit = DisplayUnit.OLD,
     private val regularTypeface: Typeface? = null,
     private val emphasisTypeface: Typeface? = null,
-    private val shopNameTypeface: Typeface? = null
+    private val shopNameTypeface: Typeface? = null,
+    private val showQr: Boolean = false
 ) : PrintDocumentAdapter() {
 
     private var pageWidthPt = 595
@@ -708,7 +782,8 @@ class InvoicePrintAdapter(
             data,
             contentRect.width().toFloat(),
             contentRect.height().toFloat(),
-            CONTENT_MARGIN
+            CONTENT_MARGIN,
+            emphasisTypeface = emphasisTypeface
         )
         val changed = oldAttributes == null ||
             oldAttributes.mediaSize != newAttributes.mediaSize ||
@@ -760,7 +835,8 @@ class InvoicePrintAdapter(
                     displayUnit = displayUnit,
                     regularTypeface = regularTypeface,
                     emphasisTypeface = emphasisTypeface,
-                    shopNameTypeface = shopNameTypeface
+                    shopNameTypeface = shopNameTypeface,
+                    showQr = showQr
                 )
                 canvas.restore()
                 doc.finishPage(page)
