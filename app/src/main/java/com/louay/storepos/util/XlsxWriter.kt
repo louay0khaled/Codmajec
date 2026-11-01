@@ -46,12 +46,24 @@ data class XlsxSheet(
      * image can never overlap table data (the v1.9 layout floated it over
      * the header corner and the first data rows).
      */
-    val headerImage: XlsxImage? = null
+    val headerImage: XlsxImage? = null,
+    /**
+     * Register sheets (1.5 round, A2): emit an AutoFilter over the header
+     * row + data rows so the owner can filter the register in Excel.
+     */
+    val autoFilter: Boolean = false,
+    /**
+     * Register sheets (1.5 round, A2): 0-based indices of the money
+     * columns a trailing totals row sums with real SUM formulas (the
+     * computed value rides along as each formula's cached result). The
+     * «المجموع» label rides in the first column. Empty = no totals row.
+     */
+    val totalsColumns: Set<Int> = emptySet()
 )
 
 /**
  * Minimal hand-rolled OOXML (.xlsx) writer — ZipOutputStream + XML strings, no dependencies.
- * Print-ready output: bold white header row on the primary teal fill, frozen top row,
+ * Print-ready output: bold white header row on the Warm Artisan band fill ([DocBrand]), frozen top row,
  * landscape + fit-to-page setup, and print titles repeating the header row on every page.
  * Opens in Microsoft Excel and Google Sheets.
  */
@@ -63,6 +75,8 @@ object XlsxWriter {
     private const val STYLE_NUMBER = 2 // #,##0
     private const val STYLE_QTY = 3    // #,##0.###
     private const val STYLE_MONEY = 4  // #,##0.00
+    private const val STYLE_TOTAL_MONEY = 5 // bold #,##0.00 (totals row, 1.5 A2)
+    private const val STYLE_TOTAL_LABEL = 6 // bold plain (totals label, 1.5 A2)
 
     fun write(file: File, sheets: List<XlsxSheet>) {
         require(sheets.isNotEmpty()) { "لا توجد أوراق للتصدير" }
@@ -284,23 +298,26 @@ object XlsxWriter {
             """<numFmt numFmtId="165" formatCode="#,##0.###"/>""" +
             """<numFmt numFmtId="166" formatCode="#,##0.00"/>""" +
             """</numFmts>""" +
-            """<fonts count="2">""" +
+            """<fonts count="3">""" +
             """<font><sz val="11"/><name val="Calibri"/></font>""" +
             """<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>""" +
+            """<font><b/><sz val="11"/><name val="Calibri"/></font>""" +
             """</fonts>""" +
             """<fills count="3">""" +
             """<fill><patternFill patternType="none"/></fill>""" +
             """<fill><patternFill patternType="gray125"/></fill>""" +
-            """<fill><patternFill patternType="solid"><fgColor rgb="FF0B7A5C"/><bgColor rgb="FF0B7A5C"/></patternFill></fill>""" +
+            """<fill><patternFill patternType="solid"><fgColor rgb="${DocBrand.BAND_HEX}"/><bgColor rgb="${DocBrand.BAND_HEX}"/></patternFill></fill>""" +
             """</fills>""" +
             """<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>""" +
             """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
-            """<cellXfs count="5">""" +
+            """<cellXfs count="7">""" +
             """<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
             """<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>""" +
             """<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
             """<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>""" +
+            """<xf numFmtId="166" fontId="2" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>""" +
+            """<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>""" +
             """</cellXfs>""" +
             """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
             """</styleSheet>"""
@@ -356,7 +373,37 @@ object XlsxWriter {
             }
             sb.append("</row>")
         }
+        // Totals row (1.5 A2): real SUM formulas over the sheet's money
+        // columns. Each formula carries its computed value as the cached
+        // result, so a reader that does not recalculate on open still
+        // shows the figure; the «المجموع» label rides in the first column.
+        if (sheet.totalsColumns.isNotEmpty() && sheet.rows.isNotEmpty()) {
+            val totalsRow = headerRow + 1 + sheet.rows.size
+            val lastDataRow = headerRow + sheet.rows.size
+            sb.append("""<row r="$totalsRow">""")
+            if (0 !in sheet.totalsColumns) {
+                sb.append(inlineStringCell(cellRef(0, totalsRow), "المجموع", STYLE_TOTAL_LABEL))
+            }
+            for (col in sheet.totalsColumns.sorted()) {
+                val letters = columnLetters(col)
+                val cached = sheet.rows.sumOf { row ->
+                    (row.getOrNull(col) as? XlsxCell.Num)?.value ?: 0.0
+                }
+                sb.append(
+                    """<c r="$letters$totalsRow" s="$STYLE_TOTAL_MONEY">""" +
+                        """<f>SUM($letters$firstDataRow:$letters$lastDataRow)</f>""" +
+                        """<v>${formatNumber(cached)}</v></c>"""
+                )
+            }
+            sb.append("</row>")
+        }
         sb.append("</sheetData>")
+        // AutoFilter (1.5 A2) on register sheets: header row + data rows.
+        if (sheet.autoFilter && sheet.headers.isNotEmpty() && sheet.rows.isNotEmpty()) {
+            val lastCol = columnLetters(sheet.headers.size - 1)
+            val lastRow = headerRow + sheet.rows.size
+            sb.append("""<autoFilter ref="A$headerRow:$lastCol$lastRow"/>""")
+        }
         sb.append("""<pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>""")
         sb.append("""<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>""")
         // Schema order: <drawing> comes after <pageSetup> in CT_Worksheet.
@@ -381,16 +428,19 @@ object XlsxWriter {
         return """<c r="$ref" s="$style"><v>${formatNumber(cell.value)}</v></c>"""
     }
 
-    /** SpreadsheetML cell reference: column letters + 1-based row (0-based col input). */
-    private fun cellRef(col: Int, row: Int): String {
+    /** SpreadsheetML column letters for a 0-based column index. */
+    private fun columnLetters(col: Int): String {
         var c = col
         val letters = StringBuilder()
         do {
             letters.append('A' + (c % 26))
             c = c / 26 - 1
         } while (c >= 0)
-        return letters.reverse().toString() + row
+        return letters.reverse().toString()
     }
+
+    /** SpreadsheetML cell reference: column letters + 1-based row (0-based col input). */
+    private fun cellRef(col: Int, row: Int): String = columnLetters(col) + row
 
     /** Plain decimal notation, no scientific form, no trailing zeros. */
     private fun formatNumber(value: Double): String =

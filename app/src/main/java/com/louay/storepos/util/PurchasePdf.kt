@@ -53,16 +53,18 @@ object PurchaseRenderer {
     private const val USD_TOTALS_EXTRA_H = 52f
     private const val FOOTER_RESERVE = 104f
 
-    private const val INK = 0xFF0F1B24.toInt()
-    private const val MUTED = 0xFF5A6B76.toInt()
-    private const val WORDS_INK = 0xFF44524B.toInt()
-    private const val GRID = 0xFFD8E0DC.toInt()
-    private const val ZEBRA = 0xFFF5F8F7.toInt()
-    private const val META_FILL = 0xFFF2F6F4.toInt()
-    private const val TOTALS_FILL = 0xFFF8FAF9.toInt()
-    private const val TEAL = 0xFF0B7A5C.toInt()
-    private const val TEAL_LIGHT = 0xFF0E9370.toInt()
-    private const val DEBT_RED = 0xFFC62828.toInt()
+    // Document identity (1.5 round, A2): the shared Warm Artisan
+    // [DocBrand] — this renderer no longer carries its own palette copy.
+    private val INK = DocBrand.INK
+    private val MUTED = DocBrand.MUTED
+    private val WORDS_INK = DocBrand.WORDS_INK
+    private val GRID = DocBrand.GRID
+    private val ZEBRA = DocBrand.ZEBRA
+    private val META_FILL = DocBrand.META_FILL
+    private val TOTALS_FILL = DocBrand.TOTALS_FILL
+    private val BAND = DocBrand.BAND
+    private val BAND_DEEP = DocBrand.BAND_DEEP
+    private val DEBT_RED = DocBrand.DEBT_RED
     private const val WHITE_DIM = 0xB3FFFFFF.toInt()
 
     private class Slice(val from: Int, val to: Int, val totals: Boolean)
@@ -184,7 +186,7 @@ object PurchaseRenderer {
 
         val bandPaint = Paint().apply {
             shader = LinearGradient(
-                0f, 0f, pageWidth, 0f, TEAL, TEAL_LIGHT, Shader.TileMode.CLAMP
+                0f, 0f, pageWidth, 0f, BAND_DEEP, BAND, Shader.TileMode.CLAMP
             )
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -207,7 +209,7 @@ object PurchaseRenderer {
         }
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12f }
         val cellBold = Paint(cellPaint).apply { typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD }
-        val tealFill = Paint().apply { color = TEAL }
+        val bandFill = Paint().apply { color = BAND }
         val zebraPaint = Paint().apply { color = ZEBRA }
         val gridPaint = Paint().apply {
             color = GRID; strokeWidth = 1f; style = Paint.Style.STROKE
@@ -320,7 +322,7 @@ object PurchaseRenderer {
         val rowCount = slice.to - slice.from
         val tableBottom = tableY + TABLE_HEADER_H + rowCount * ROW_H
 
-        canvas.drawRect(left, tableY, right, tableY + TABLE_HEADER_H, tealFill)
+        canvas.drawRect(left, tableY, right, tableY + TABLE_HEADER_H, bandFill)
         for (index in slice.from until slice.to) {
             if ((index - slice.from) % 2 == 1) {
                 val rowY = tableY + TABLE_HEADER_H + (index - slice.from) * ROW_H
@@ -381,9 +383,9 @@ object PurchaseRenderer {
             canvas.drawRoundRect(boxRect, 10f, 10f, gridPaint)
             val stripTop = boxTop + rowsH
             canvas.drawRoundRect(
-                RectF(boxLeft, stripTop, boxRight, boxTop + boxH), 10f, 10f, tealFill
+                RectF(boxLeft, stripTop, boxRight, boxTop + boxH), 10f, 10f, bandFill
             )
-            canvas.drawRect(boxLeft, stripTop, boxRight, stripTop + 10f, tealFill)
+            canvas.drawRect(boxLeft, stripTop, boxRight, stripTop + 10f, bandFill)
 
             fun totalRow(label: String, value: String, baseline: Float, valuePaint: Paint) {
                 totalLabel.textAlign = Paint.Align.RIGHT

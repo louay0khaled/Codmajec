@@ -1,5 +1,6 @@
 package com.louay.storepos.util
 
+import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -13,14 +14,22 @@ import java.util.Locale
  */
 object Numbers {
 
-    fun money(value: Double): String =
-        NumberFormat.getNumberInstance(Locale.US).apply {
-            minimumFractionDigits = 2
+    fun money(value: Double): String {
+        // 1.5-A1: whole amounts render WITHOUT the forced «.00» tail
+        // (1,250,000 ل.س, not 1,250,000.00 ل.س); fractional amounts keep
+        // exactly two digits. The figure is rounded ONCE at cent precision
+        // (HALF_UP — dev.7 audit: NumberFormat's default HALF_EVEN
+        // disagreed with Tafqeet's rounding on exact .005 figures), then
+        // formatted from the rounded value so the wholeness test and the
+        // printed digits can never disagree.
+        val rounded = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP)
+        val whole = rounded.stripTrailingZeros().scale() <= 0
+        return NumberFormat.getNumberInstance(Locale.US).apply {
+            minimumFractionDigits = if (whole) 0 else 2
             maximumFractionDigits = 2
-            // HALF_UP (dev.7 audit): NumberFormat's default HALF_EVEN
-            // disagreed with Tafqeet's rounding on exact .005 figures.
             roundingMode = RoundingMode.HALF_UP
-        }.format(value)
+        }.format(rounded.toDouble())
+    }
 
     /** Quantities: grouping, up to 3 decimals, trailing zeros trimmed (2.5 كيلو، 10 علبة). DISPLAY ONLY. */
     fun qty(value: Double): String =

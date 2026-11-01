@@ -67,16 +67,18 @@ object InvoiceRenderer {
     private const val USD_TOTALS_EXTRA_H = 52f
     private const val FOOTER_RESERVE = 104f
 
-    private const val INK = 0xFF0F1B24.toInt()
-    private const val MUTED = 0xFF5A6B76.toInt()
-    private const val WORDS_INK = 0xFF44524B.toInt()
-    private const val GRID = 0xFFD8E0DC.toInt()
-    private const val ZEBRA = 0xFFF5F8F7.toInt()
-    private const val META_FILL = 0xFFF2F6F4.toInt()
-    private const val TOTALS_FILL = 0xFFF8FAF9.toInt()
-    private const val TEAL = 0xFF0B7A5C.toInt()
-    private const val TEAL_LIGHT = 0xFF0E9370.toInt()
-    private const val DEBT_RED = 0xFFC62828.toInt()
+    // Document identity (1.5 round, A2): the shared Warm Artisan
+    // [DocBrand] — this renderer no longer carries its own palette copy.
+    private val INK = DocBrand.INK
+    private val MUTED = DocBrand.MUTED
+    private val WORDS_INK = DocBrand.WORDS_INK
+    private val GRID = DocBrand.GRID
+    private val ZEBRA = DocBrand.ZEBRA
+    private val META_FILL = DocBrand.META_FILL
+    private val TOTALS_FILL = DocBrand.TOTALS_FILL
+    private val BAND = DocBrand.BAND
+    private val BAND_DEEP = DocBrand.BAND_DEEP
+    private val DEBT_RED = DocBrand.DEBT_RED
     private const val WHITE_DIM = 0xB3FFFFFF.toInt()
 
     private class Slice(val from: Int, val to: Int, val totals: Boolean)
@@ -201,9 +203,10 @@ object InvoiceRenderer {
 
         val bandPaint = Paint().apply {
             shader = LinearGradient(
-                0f, 0f, pageWidth, 0f, TEAL, TEAL_LIGHT, Shader.TileMode.CLAMP
+                0f, 0f, pageWidth, 0f, BAND_DEEP, BAND, Shader.TileMode.CLAMP
             )
         }
+        val logoPlatePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE; textSize = 27f; typeface = shopNameTypeface ?: Typeface.DEFAULT_BOLD
         }
@@ -224,7 +227,7 @@ object InvoiceRenderer {
         }
         val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textSize = 12f }
         val cellBold = Paint(cellPaint).apply { typeface = emphasisTypeface ?: Typeface.DEFAULT_BOLD }
-        val tealFill = Paint().apply { color = TEAL }
+        val bandFill = Paint().apply { color = BAND }
         val zebraPaint = Paint().apply { color = ZEBRA }
         val gridPaint = Paint().apply {
             color = GRID; strokeWidth = 1f; style = Paint.Style.STROKE
@@ -283,6 +286,13 @@ object InvoiceRenderer {
             val logoH = logo.height * fit
             val logoLeft = right - logoW
             val logoTop = (BAND_H - logoH) / 2f
+            // 1.5 A2: a white rounded plate behind the logo — drawn
+            // straight onto the band gradient, a transparent or dark
+            // logo turned to mud.
+            canvas.drawRoundRect(
+                RectF(logoLeft - 6f, logoTop - 6f, right, logoTop + logoH + 6f),
+                8f, 8f, logoPlatePaint
+            )
             canvas.drawBitmap(logo, null, RectF(logoLeft, logoTop, right, logoTop + logoH), null)
             titleRight = logoLeft - 12f
         }
@@ -326,7 +336,13 @@ object InvoiceRenderer {
             if (invoice.customerPhone.isNotBlank()) {
                 metaPair("الهاتف:", invoice.customerPhone, labelRx, row2, metaValue)
             }
-            val status = if (displayRemaining == 0.0) "مدفوعة بالكامل" else "متبقٍّ جزئيًا"
+            // 1.5 A2: an invoice on which nothing at all was paid is
+            // «غير مدفوعة» — «متبقٍّ جزئيًا» only when part was paid.
+            val status = when {
+                displayRemaining == 0.0 -> "مدفوعة بالكامل"
+                displayPaid == 0.0 -> "غير مدفوعة"
+                else -> "متبقٍّ جزئيًا"
+            }
             metaPair("الحالة:", status, labelLx, row2, metaValue)
         }
 
@@ -341,7 +357,7 @@ object InvoiceRenderer {
         val rowCount = slice.to - slice.from
         val tableBottom = tableY + TABLE_HEADER_H + rowCount * ROW_H
 
-        canvas.drawRect(left, tableY, right, tableY + TABLE_HEADER_H, tealFill)
+        canvas.drawRect(left, tableY, right, tableY + TABLE_HEADER_H, bandFill)
         for (index in slice.from until slice.to) {
             if ((index - slice.from) % 2 == 1) {
                 val rowY = tableY + TABLE_HEADER_H + (index - slice.from) * ROW_H
@@ -407,9 +423,9 @@ object InvoiceRenderer {
             canvas.drawRoundRect(boxRect, 10f, 10f, gridPaint)
             val stripTop = boxTop + rowsH
             canvas.drawRoundRect(
-                RectF(boxLeft, stripTop, boxRight, boxTop + boxH), 10f, 10f, tealFill
+                RectF(boxLeft, stripTop, boxRight, boxTop + boxH), 10f, 10f, bandFill
             )
-            canvas.drawRect(boxLeft, stripTop, boxRight, stripTop + 10f, tealFill)
+            canvas.drawRect(boxLeft, stripTop, boxRight, stripTop + 10f, bandFill)
 
             fun totalRow(label: String, value: String, baseline: Float, valuePaint: Paint) {
                 totalLabel.textAlign = Paint.Align.RIGHT
