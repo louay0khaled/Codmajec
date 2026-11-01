@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,55 +63,115 @@ import kotlin.math.roundToInt
 
 /**
  * Wave C task 1 — the hot-sections bottom bar + the owner's signed
- * gesture (plan §«ميزة موقّعة»: long-press 0.7s → drag → release).
+ * gesture (plan §«ميزة موقّعة»: long-press → drag → release), with the
+ * behavior orders of 2026-11-02 folded in (see the parameters).
  *
  * The bar lives ALONGSIDE the drawer: the drawer keeps tools/settings
- * (dashboard, assistant, calculator, settings) and the bar carries only
- * the four hot sections, in the plan's order, plus «المزيد» which opens
- * the drawer. Route names are REUSED from [Routes] — no new destination
- * is invented here; «المزيد» is an action, not a destination.
+ * (dashboard, assistant, calculator, settings) and the bar carries the
+ * owner's own ordered pick of 1–5 shortcuts (owner refinement
+ * 2026-11-02 — see [BOTTOM_BAR_SHORTCUT_CATALOG] and the [shortcuts]
+ * parameter; the factory pick is the original five: the four hot
+ * sections plus «المزيد»). Route names are REUSED from [Routes] — no
+ * new destination is invented here; «المزيد» is an action, not a
+ * destination.
  *
  * Gesture contract (all inside one pointerInput, so tap and drag can
  * never double-fire):
  * - Normal tap: navigates instantly, exactly as the drawer rows do
  *   today (same CLICK sound, same section switch).
- * - Finger held 0.7s without sliding past touch slop: the bar WAKES —
- *   the indicator pill springs to the pressed section and the sections
- *   near the finger magnify like a Dock lens.
+ * - Finger held for the wake threshold ([longPressMillis], a Settings
+ *   value — 0.3s by default since the owner's 2026-11-02 order,
+ *   replacing the original fixed 0.7s) without sliding past touch slop:
+ *   the bar WAKES — the indicator pill springs to the pressed section
+ *   and the sections near the finger magnify like a Dock lens (unless
+ *   the lens is switched off in Settings via [lensEnabled]).
  * - Drag: the selection follows the finger with a spring lag (the
  *   [PressSpec] spring), with one light haptic tick per section
  *   boundary crossed (same [HapticFeedbackType.TextHandleMove] tick the
- *   shared AddButton already uses).
- * - Release: navigates to the section under the finger («المزيد»
- *   opens the drawer instead); releasing on the current section is a
- *   no-op, never a state-resetting re-navigate. A finger lifted before
- *   the 0.7s threshold, or slid off before it, is a plain tap/cancel.
+ *   shared AddButton already uses). With live switching ON
+ *   ([liveSwitchEnabled], the default and the owner's order), crossing
+ *   into a hot section switches the PAGE immediately, mid-drag;
+ *   «المزيد» never fires mid-drag.
+ * - Release: on «المزيد» it opens the drawer; on a hot section it
+ *   navigates only when live switching is off or the page is not there
+ *   yet — releasing on the current section is a no-op, never a
+ *   state-resetting re-navigate. A finger lifted before the wake
+ *   threshold, or slid off before it, is a plain tap/cancel.
  * - The owner's motion master switch ([LocalAnimationsEnabled]) turns
  *   the lens and the spring lag into instant jumps; the gesture itself,
  *   the tap and the haptics keep working.
  */
-private const val LONG_PRESS_MILLIS = 700L
+private const val DEFAULT_LONG_PRESS_MILLIS = 300L
 private const val LENS_MAX_BOOST = 0.30f
 
-/** One bar cell. `route == null` means the «المزيد» drawer action. */
-private data class BottomNavItem(
+/**
+ * One shortcut the bar can carry (owner refinement 2026-11-02: the
+ * bar's cells are the owner's own ordered pick, not a fixed five).
+ * [key] is the storage token: the destination's route, or
+ * [BOTTOM_BAR_MORE_KEY] for the drawer action (whose [route] is null).
+ * [barLabel] is the SHORT label that fits a bar cell; [fullLabel] is
+ * the full name the Settings editor and its picker show.
+ */
+data class BottomBarShortcut(
+    val key: String,
     val route: String?,
-    val label: String,
+    val barLabel: String,
+    val fullLabel: String,
     val icon: ImageVector
 )
 
-private val BOTTOM_NAV_ITEMS = listOf(
-    BottomNavItem(Routes.POS, "نقطة البيع", Icons.Filled.PointOfSale),
-    BottomNavItem(Routes.INVOICES, "الفواتير", Icons.Filled.ReceiptLong),
-    BottomNavItem(Routes.INVENTORY, "المخزون", Icons.Filled.Inventory),
-    // Bar label shortened to «الزبائن» (the task's own listing): the full
-    // «الزبائن والموردون» name cannot fit a one-fifth cell on one line
-    // and stays intact in the drawer.
-    BottomNavItem(Routes.CUSTOMERS, "الزبائن", Icons.Filled.People),
-    BottomNavItem(null, "المزيد", Icons.Filled.MoreHoriz)
+/** Storage token of the «المزيد» drawer action (it has no route). */
+const val BOTTOM_BAR_MORE_KEY = "more"
+
+/**
+ * Every shortcut the owner may place on the bar: all main destinations
+ * (the drawer's own set — labels and icons reused from it) plus the
+ * «المزيد» drawer action. Bar labels stay short (a cell is one fifth
+ * of the screen at most): «الزبائن والموردون» shortens to «الزبائن»
+ * and «لوحة المتابعة» to «المتابعة» on the bar only — the full names
+ * stay intact in the drawer and in the Settings editor.
+ */
+val BOTTOM_BAR_SHORTCUT_CATALOG: List<BottomBarShortcut> = listOf(
+    BottomBarShortcut(Routes.POS, Routes.POS, "نقطة البيع", "نقطة البيع", Icons.Filled.PointOfSale),
+    BottomBarShortcut(Routes.INVOICES, Routes.INVOICES, "الفواتير", "الفواتير", Icons.Filled.ReceiptLong),
+    BottomBarShortcut(Routes.INVENTORY, Routes.INVENTORY, "المخزون", "المخزون", Icons.Filled.Inventory),
+    BottomBarShortcut(Routes.CUSTOMERS, Routes.CUSTOMERS, "الزبائن", "الزبائن والموردون", Icons.Filled.People),
+    BottomBarShortcut(Routes.DASHBOARD, Routes.DASHBOARD, "المتابعة", "لوحة المتابعة", Icons.Filled.Dashboard),
+    BottomBarShortcut(Routes.ASSISTANT, Routes.ASSISTANT, "المساعد", "المساعد الذكي", Icons.Filled.AutoAwesome),
+    BottomBarShortcut(Routes.CALCULATOR, Routes.CALCULATOR, "الحاسبة", "الآلة الحاسبة", Icons.Filled.Calculate),
+    BottomBarShortcut(Routes.SETTINGS, Routes.SETTINGS, "الإعدادات", "الإعدادات", Icons.Filled.Settings),
+    BottomBarShortcut(BOTTOM_BAR_MORE_KEY, null, "المزيد", "المزيد — فتح القائمة الجانبية", Icons.Filled.MoreHoriz)
 )
 
-private val HOT_ROUTES = BOTTOM_NAV_ITEMS.mapNotNull { it.route }.toSet()
+/** The factory bar: the original five shortcuts, in their original order. */
+val DEFAULT_BOTTOM_BAR_SHORTCUT_KEYS: List<String> = listOf(
+    Routes.POS, Routes.INVOICES, Routes.INVENTORY, Routes.CUSTOMERS, BOTTOM_BAR_MORE_KEY
+)
+
+val DEFAULT_BOTTOM_BAR_SHORTCUTS: List<BottomBarShortcut> =
+    DEFAULT_BOTTOM_BAR_SHORTCUT_KEYS.map { key ->
+        BOTTOM_BAR_SHORTCUT_CATALOG.first { it.key == key }
+    }
+
+/** Storage encoding of an ordered shortcut key list (comma-joined keys). */
+fun encodeBottomBarShortcutKeys(keys: List<String>): String = keys.joinToString(",")
+
+/**
+ * Resolves a stored key string into bar items: unknown tokens drop,
+ * duplicates drop, the list caps at 5, and an empty/unusable stored
+ * value falls back to the factory five — the bar can never render an
+ * empty or broken list from a damaged stored value.
+ */
+fun decodeBottomBarShortcuts(encoded: String?): List<BottomBarShortcut> {
+    val byKey = BOTTOM_BAR_SHORTCUT_CATALOG.associateBy { it.key }
+    val resolved = encoded.orEmpty().split(',')
+        .map { it.trim() }
+        .filter { it in byKey }
+        .distinct()
+        .take(5)
+        .map { byKey.getValue(it) }
+    return resolved.ifEmpty { DEFAULT_BOTTOM_BAR_SHORTCUTS }
+}
 
 /** Physical slot (0 = leftmost) of a logical item under [isRtl]. */
 private fun physicalSlot(logicalIndex: Int, count: Int, isRtl: Boolean): Int =
@@ -125,22 +189,35 @@ fun HotSectionsBottomBar(
     currentRoute: String?,
     onNavigateToSection: (String) -> Unit,
     onOpenDrawer: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Bottom-bar customization (Settings → «المظهر», owner orders
+    // 2026-11-02), all read LIVE: the shell passes the stored values, so
+    // a Settings change reshapes the gesture with no restart.
+    liveSwitchEnabled: Boolean = true,
+    longPressMillis: Long = DEFAULT_LONG_PRESS_MILLIS,
+    lensEnabled: Boolean = true,
+    shortcuts: List<BottomBarShortcut> = DEFAULT_BOTTOM_BAR_SHORTCUTS
 ) {
     val animationsOn = LocalAnimationsEnabled.current
     val sounds = LocalSoundEffects.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val count = BOTTOM_NAV_ITEMS.size
+    // The bar renders the owner's CURRENT shortcut list (1–5 cells);
+    // every width/centre/lens computation below follows this live count.
+    val items = shortcuts
+    val count = items.size
 
-    // The selected cell: a hot route selects itself; any other section
-    // (dashboard / assistant / calculator / settings) selects «المزيد»,
-    // because those destinations live behind the drawer it opens.
+    // The selected cell (owner refinement 2026-11-02): the current
+    // route's own cell when the owner placed it on the bar; otherwise
+    // the «المزيد» cell when present (destinations reached through the
+    // drawer live there); otherwise nothing (-1) — the pill hides and
+    // no cell highlights.
     val selectedIndex = when {
-        currentRoute in HOT_ROUTES ->
-            BOTTOM_NAV_ITEMS.indexOfFirst { it.route == currentRoute }
-        currentRoute != null -> count - 1 // «المزيد» cell
+        currentRoute != null -> {
+            val own = items.indexOfFirst { it.route == currentRoute }
+            if (own >= 0) own else items.indexOfFirst { it.route == null }
+        }
         else -> -1
     }
 
@@ -171,6 +248,17 @@ fun HotSectionsBottomBar(
     val latestNavigate by rememberUpdatedState(onNavigateToSection)
     val latestOpenDrawer by rememberUpdatedState(onOpenDrawer)
     val latestSounds by rememberUpdatedState(sounds)
+    // The pointerInput(Unit) block below is created once, so it must
+    // read the CURRENT settings through updated state too — a duration
+    // or live-switch change in Settings applies to the very next press,
+    // not to the gesture machinery of the first composition.
+    val latestLiveSwitch by rememberUpdatedState(liveSwitchEnabled)
+    val latestLongPressMillis by rememberUpdatedState(longPressMillis)
+    // The pointer machinery is created once (pointerInput(Unit)); it
+    // reads the CURRENT item list through this updated state, so an
+    // edit in Settings (add / remove / reorder) applies to the very
+    // next press without restarting anything.
+    val latestItems by rememberUpdatedState(items)
     // The pointerInput(Unit) block below is created once, so activate()
     // must read the CURRENT route through updated state — comparing
     // against the captured `currentRoute` parameter would freeze on the
@@ -178,7 +266,7 @@ fun HotSectionsBottomBar(
     val latestCurrentRoute by rememberUpdatedState(currentRoute)
 
     fun activate(index: Int) {
-        val item = BOTTOM_NAV_ITEMS[index]
+        val item = latestItems.getOrNull(index) ?: return
         if (item.route != null) {
             if (item.route != latestCurrentRoute) {
                 latestSounds(SoundEvent.CLICK)
@@ -198,19 +286,20 @@ fun HotSectionsBottomBar(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val downIndex = indexAtX(
-                        down.position.x, size.width, count, isRtl
+                        down.position.x, size.width, latestItems.size, isRtl
                     )
                     pressedIndex = downIndex
                     fingerX = down.position.x
                     fingerIndex = downIndex
                     val touchSlop = viewConfiguration.touchSlop
                     var woke = false
-                    // Phase 1 — wait for the 0.7s threshold. A lift before
+                    // Phase 1 — wait for the wake threshold (the owner's
+                    // Settings duration, 0.3s by default). A lift before
                     // it is a tap; a slide past touch slop cancels. All
                     // decisions read the tracked pointer's own change
                     // (never the event's aggregate type), so a second
                     // finger cannot hijack the gesture.
-                    val timedOut = withTimeoutOrNull(LONG_PRESS_MILLIS) {
+                    val timedOut = withTimeoutOrNull(latestLongPressMillis) {
                         var done = false
                         while (!done) {
                             val event = awaitPointerEvent()
@@ -222,7 +311,7 @@ fun HotSectionsBottomBar(
                                     // still on the pressed cell.
                                     if (indexAtX(
                                             change.position.x, size.width,
-                                            count, isRtl
+                                            latestItems.size, isRtl
                                         ) == downIndex
                                     ) {
                                         activate(downIndex)
@@ -255,7 +344,7 @@ fun HotSectionsBottomBar(
                             val event = awaitPointerEvent()
                             // A fresh Press for another pointer means our
                             // gesture already ended (release exactly on
-                            // the 0.7s boundary) and a new one began:
+                            // the wake boundary) and a new one began:
                             // end without navigating rather than swallow
                             // the new gesture's events forever.
                             if (event.type == PointerEventType.Press &&
@@ -268,6 +357,12 @@ fun HotSectionsBottomBar(
                                 ?: continue
                             when {
                                 change.previousPressed && !change.pressed && !change.isConsumed -> {
+                                    // Release. With live switching the page
+                                    // is usually already under the finger, so
+                                    // activate() no-ops on hot routes; on
+                                    // «المزيد» it opens the drawer; with
+                                    // live switching OFF this is the classic
+                                    // navigate-on-release.
                                     activate(fingerIndex)
                                     dragging = false
                                 }
@@ -281,13 +376,27 @@ fun HotSectionsBottomBar(
                                     fingerX = change.position.x
                                     val next = indexAtX(
                                         change.position.x, size.width,
-                                        count, isRtl
+                                        latestItems.size, isRtl
                                     )
                                     if (next != fingerIndex) {
                                         fingerIndex = next
                                         haptics.performHapticFeedback(
                                             HapticFeedbackType.TextHandleMove
                                         )
+                                        // Live switching (owner order
+                                        // 2026-11-02): crossing into a HOT
+                                        // section switches the page NOW,
+                                        // mid-drag — activate() already
+                                        // no-ops when that route is current,
+                                        // so crossing back home stays
+                                        // silent. «المزيد» (route == null)
+                                        // NEVER fires here: it opens the
+                                        // drawer on release only.
+                                        if (latestLiveSwitch &&
+                                            latestItems.getOrNull(next)?.route != null
+                                        ) {
+                                            activate(next)
+                                        }
                                     }
                                 }
                             }
@@ -303,12 +412,19 @@ fun HotSectionsBottomBar(
         if (selectedIndex >= 0 || gestureActive) {
             val itemWidthPx = if (barWidthPx > 0) barWidthPx.toFloat() / count else 0f
             val pillWidthPx = itemWidthPx * 0.88f
-            val slotFloat = if (isRtl) {
-                count - 1 - laggedIndex
-            } else {
-                laggedIndex
-            }
-            val pillX = (slotFloat * itemWidthPx + (itemWidthPx - pillWidthPx) / 2f)
+            // NO manual RTL inversion here. The placement chain is
+            // already direction-aware: align(CenterStart) anchors to
+            // the start edge (physical right in RTL) and offset{} is
+            // rtlAware (placeRelative), so in RTL the framework maps
+            // this offset as pillLeft = (W - pillWidth) - pillX —
+            // exactly the mirror that turns a LOGICAL index into the
+            // physical slot of that same logical cell. Feeding
+            // laggedIndex straight through therefore seats the pill on
+            // the logical cell in BOTH directions; the old slotFloat
+            // inversion inverted a second time on top of the
+            // framework's mirror, so the pill slid opposite the finger
+            // and rested on the mirrored cell in RTL.
+            val pillX = (laggedIndex * itemWidthPx + (itemWidthPx - pillWidthPx) / 2f)
                 .coerceAtLeast(0f)
             Box(
                 Modifier
@@ -328,12 +444,13 @@ fun HotSectionsBottomBar(
                 .height(72.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BOTTOM_NAV_ITEMS.forEachIndexed { index, item ->
+            items.forEachIndexed { index, item ->
                 val isHighlighted = index == highlightIndex
                 // Dock lens: cells near the finger grow up to +30% while
-                // the gesture is awake (flat 1f when motion is off); a
-                // merely-pressed cell whispers with the PressSpec card
-                // scale until the bar wakes.
+                // the gesture is awake (flat 1f when motion is off or the
+                // owner's lens switch is off); a merely-pressed cell
+                // whispers with the PressSpec card scale until the bar
+                // wakes.
                 val itemCenterX = if (barWidthPx > 0) {
                     val itemWidthPx = barWidthPx.toFloat() / count
                     physicalSlot(index, count, isRtl) * itemWidthPx + itemWidthPx / 2f
@@ -345,7 +462,7 @@ fun HotSectionsBottomBar(
                 } else {
                     Float.MAX_VALUE
                 }
-                val lensScale = if (gestureActive && animationsOn) {
+                val lensScale = if (gestureActive && animationsOn && lensEnabled) {
                     1f + LENS_MAX_BOOST * (1f - (distanceCells / 1.5f)).coerceIn(0f, 1f)
                 } else {
                     1f
@@ -367,7 +484,7 @@ fun HotSectionsBottomBar(
                 ) {
                     Icon(
                         item.icon,
-                        contentDescription = item.label,
+                        contentDescription = item.barLabel,
                         modifier = Modifier.size(24.dp),
                         tint = if (isHighlighted) {
                             MaterialTheme.colorScheme.primary
@@ -377,7 +494,7 @@ fun HotSectionsBottomBar(
                     )
                     Spacer(Modifier.size(2.dp))
                     Text(
-                        item.label,
+                        item.barLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = BalooFamily
                         ),
