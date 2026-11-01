@@ -191,9 +191,30 @@ class VariantDraft(
             )
             draft.sellEntry.seed(variant.sellPrice, variant.usdSellPrice, displayUnit)
             draft.purchaseEntry.seed(variant.purchasePrice, variant.usdBuyPrice, displayUnit)
+            // Wave C task 6: saved variants load COLLAPSED behind their
+            // summary line; new and copied drafts still open expanded
+            // for immediate editing (see VariantDraft's default).
+            draft.expanded = false
             return draft
         }
     }
+}
+
+/**
+ * Wave C task 6: one-line summary shown while a variant row is
+ * collapsed — stock, sell price (or «سعر المنتج» when the variant
+ * carries no override) and barcode when set. Sell figures reuse the
+ * entry's own typed text/mode, so no rate resolution happens here.
+ */
+private fun variantSummaryText(draft: VariantDraft, unit: String): String {
+    val parts = mutableListOf<String>()
+    parts += "الكمية: ${Numbers.qty(Numbers.parseDecimal(draft.qtyText))} $unit"
+    parts += if (draft.sellEntry.hasValue) {
+        if (draft.sellEntry.mode == PriceEntryMode.USD) "البيع: \$${draft.sellEntry.text}"
+        else "البيع: ${draft.sellEntry.text} ل.س"
+    } else "البيع: سعر المنتج"
+    if (draft.barcode.isNotBlank()) parts += "الباركود: ${draft.barcode.trim()}"
+    return parts.joinToString(" • ")
 }
 
 /**
@@ -662,9 +683,14 @@ fun ProductEditScreen(
                         // 1.5-B: NUMBERED, collapsible header — «متغير 1/2/…»
                         // with the name as summary, نسخ (duplicate) and
                         // حذف. The fields below live inside if (expanded).
+                        // Wave C task 6: the whole header row toggles —
+                        // tap anywhere on it to expand/collapse; the
+                        // chevron, نسخ and حذف buttons keep working.
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { draft.expanded = !draft.expanded }
                         ) {
                             IconButton(onClick = { draft.expanded = !draft.expanded }) {
                                 Icon(
@@ -697,6 +723,17 @@ fun ProductEditScreen(
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             }
+                        }
+                        // Wave C task 6: collapsed rows show a summary
+                        // line (stock • sell price • barcode) instead of
+                        // hiding everything behind «متغير N».
+                        if (!draft.expanded) {
+                            Text(
+                                variantSummaryText(draft, form.unit),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 48.dp)
+                            )
                         }
                         if (draft.expanded) {
                             EditField(
