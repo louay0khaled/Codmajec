@@ -4,17 +4,20 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -23,24 +26,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.data.session.LicenseManager
 import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.VerifyResult
 import com.louay.storepos.ui.components.AppSheet
+import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.SandButton
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -88,6 +88,17 @@ fun ActivationContent(
             color = if (status is LicenseStatus.Expired) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurface
         )
+        // 1.5 A2: the sheet finally names the price and what a code
+        // buys — the paywall moment previously had zero salesmanship.
+        Text(
+            if (status is LicenseStatus.Trial) {
+                "التجربة مجانية الآن — وبعدها 5$ شهرياً: بيع ومخزون وفواتير بلا حدود"
+            } else {
+                "5$ شهرياً — بيع ومخزون وفواتير بلا حدود"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         if (profileIncomplete) {
             Text(
                 "أكمل اسم المحل والرقم في الإعدادات",
@@ -101,41 +112,48 @@ fun ActivationContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        // The code is Latin/digits: the field runs LTR even inside the RTL UI.
+        // 1.5 A2: codes arrive via WhatsApp — pasting beats typing 16
+        // characters by hand, the most error-prone step of this action.
+        val clipboard = LocalClipboardManager.current
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                onClick = {
+                    clipboard.getText()?.text?.let { pasted ->
+                        if (pasted.isNotBlank()) {
+                            code = formatCodeInput(pasted)
+                            error = null
+                        }
+                    }
+                }
+            ) {
+                Icon(
+                    Icons.Filled.ContentPaste,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("لصق الكود")
+            }
+        }
+        // The code is Latin/digits: the field runs LTR even inside the
+        // RTL UI. 1.5 A2: the app's PremiumTextField (the sand field
+        // every other form uses) instead of a hand-rolled TextField;
+        // the value is auto-grouped XXXX-XXXX-XXXX-XXXX as it is typed
+        // or pasted (LicenseCore.matches normalizes, so grouping is
+        // display-only and can never break verification).
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            TextField(
+            PremiumTextField(
                 value = code,
                 onValueChange = { typed ->
-                    code = typed.uppercase()
-                        .filter { it.isLetterOrDigit() || it == '-' }
-                        .take(19)
+                    code = formatCodeInput(typed)
                     error = null
                 },
-                placeholder = { Text("XXXX-XXXX-XXXX-XXXX") },
-                singleLine = true,
-                isError = error != null,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Ascii,
-                    capitalization = KeyboardCapitalization.Characters
-                ),
-                textStyle = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
-                shape = RoundedCornerShape(20.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    errorContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                    errorIndicatorColor = MaterialTheme.colorScheme.error,
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.fillMaxWidth()
+                label = "كود التفعيل",
+                keyboardType = KeyboardType.Ascii,
+                isError = error != null
             )
         }
         error?.let {
@@ -191,13 +209,37 @@ fun ActivationContent(
 /** The one functional status line — shared by the sheet, the POS strip and Settings. */
 fun licenseStatusLabel(status: LicenseStatus): String = when (status) {
     is LicenseStatus.Active ->
-        "الاشتراك مفعّل — حتى " + LocalDate.ofEpochDay(status.untilDay).format(ISO_DAY)
+        "الاشتراك مفعّل — حتى " + humanDayLabel(status.untilDay)
     is LicenseStatus.Trial -> "فترة تجريبية — متبقي ${daysLeftLabel(status.daysLeft)}"
     is LicenseStatus.Expired -> if (status.wasActive) "انتهى الاشتراك" else "انتهت الفترة التجريبية"
 }
 
-/** yyyy-MM-dd with Latin digits regardless of the device locale. */
-private val ISO_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
+/**
+ * Human date for owners (1.5 A2): «23 تشرين الثاني 2026» — Arabic
+ * month name, English digits, no ISO yyyy-MM-dd machine format.
+ * The month table is hardcoded (Levantine names, the owner's market)
+ * so the label never depends on the device locale.
+ */
+private fun humanDayLabel(epochDay: Long): String {
+    val date = LocalDate.ofEpochDay(epochDay)
+    return "${date.dayOfMonth} ${ARABIC_MONTHS[date.monthValue - 1]} ${date.year}"
+}
+
+private val ARABIC_MONTHS = listOf(
+    "كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
+    "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"
+)
+
+/**
+ * Display form of a typed or pasted code: uppercase alphanumerics,
+ * 16 chars max, grouped XXXX-XXXX-XXXX-XXXX as it is entered.
+ */
+private fun formatCodeInput(raw: String): String =
+    raw.uppercase()
+        .filter { it.isLetterOrDigit() }
+        .take(16)
+        .chunked(4)
+        .joinToString("-")
 
 private fun daysLeftLabel(daysLeft: Int): String = when (daysLeft) {
     1 -> "يوم واحد"
