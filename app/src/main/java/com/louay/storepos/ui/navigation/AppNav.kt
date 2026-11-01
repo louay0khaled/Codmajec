@@ -98,7 +98,9 @@ import com.louay.storepos.ui.invoices.InvoicesScreen
 import com.louay.storepos.ui.purchases.PurchaseCreateScreen
 import com.louay.storepos.ui.purchases.PurchaseDetailScreen
 import com.louay.storepos.ui.onboarding.BackupFolderIntroScreen
+import com.louay.storepos.ui.settings.SettingsDeepLink
 import com.louay.storepos.ui.settings.SettingsScreen
+import com.louay.storepos.ui.settings.SettingsSectionId
 import com.louay.storepos.ui.theme.GlassBackdrop
 import com.louay.storepos.ui.theme.LocalHazeState
 import com.louay.storepos.util.CrashTrap
@@ -632,7 +634,13 @@ private fun AppNavHost(
         composable(Routes.ASSISTANT) {
             com.louay.storepos.ui.assistant.AssistantScreen(
                 container = container,
-                onOpenSettings = { navController.navigateToSection(Routes.SETTINGS) }
+                // 1.5 deep link: the assistant's gate cards («فعّل المساعد
+                // من الإعدادات») land the owner AT the assistant section
+                // of Settings, not at the top of the page.
+                onOpenSettings = {
+                    SettingsDeepLink.request(SettingsSectionId.ASSISTANT)
+                    navController.navigateToSection(Routes.SETTINGS)
+                }
             )
         }
         composable(Routes.CALCULATOR) {
