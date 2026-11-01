@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,10 +46,18 @@ fun QuantityEditorDialog(
     var text by remember {
         mutableStateOf(if (initial == 0.0) "" else Numbers.editable(initial))
     }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إدخال الكمية") },
-        text = {
+        title = "إدخال الكمية",
+        confirmText = "تأكيد",
+        onConfirm = {
+            val parsed = if (text.isBlank()) 0.0 else Numbers.parseDecimal(text)
+            val clamped = parsed.coerceAtLeast(0.0).let {
+                if (maxQuantity != null) it.coerceAtMost(maxQuantity) else it
+            }
+            onConfirm(clamped)
+        },
+        content = {
             Column {
                 if (maxQuantity != null) {
                     Text(
@@ -71,18 +77,6 @@ fun QuantityEditorDialog(
                     keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number
                 )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val parsed = if (text.isBlank()) 0.0 else Numbers.parseDecimal(text)
-                val clamped = parsed.coerceAtLeast(0.0).let {
-                    if (maxQuantity != null) it.coerceAtMost(maxQuantity) else it
-                }
-                onConfirm(clamped)
-            }) { Text("تأكيد") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
