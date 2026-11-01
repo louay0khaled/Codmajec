@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -118,9 +117,11 @@ import com.louay.storepos.ui.components.ArtisanHeaderBand
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.GridSkeleton
 import com.louay.storepos.ui.components.LargeTitle
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.MoneyText
+import com.louay.storepos.ui.components.PosProductTile
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.activation.ActivationSheet
@@ -134,6 +135,8 @@ import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.MoneyCardStyle
+import com.louay.storepos.ui.theme.MoneyTileStyle
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
@@ -769,12 +772,10 @@ fun PosScreen(
                     hint = "حدث خطأ أثناء قراءة المنتجات — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
                     modifier = Modifier.weight(1f)
                 )
-                !productsLoaded -> Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
+                !productsLoaded -> GridSkeleton(
+                    columns = posColumns,
+                    modifier = Modifier.weight(1f)
+                )
                 allProducts.isEmpty() -> EmptyState(
                     icon = Icons.Filled.PointOfSale,
                     title = "لا منتجات بعد",
@@ -798,7 +799,7 @@ fun PosScreen(
                         contentType = { _, _ -> "pos_tile" }
                     ) { index, product ->
                         val inCartQty = cartQtyByProduct[product.id] ?: 0.0
-                        PosTile(
+                        PosProductTile(
                             product = product,
                             rateQuote = rateQuote,
                             displayUnit = displayUnit,
@@ -1307,164 +1308,6 @@ fun PosScreen(
 }
 
 /**
- * Product tile (v4 «Warm Artisan» — the F reference): a WarmCard with the
- * photo INSET at 20dp radius, the name in Baloo Bold, the EFFECTIVE price
- * as MoneyText (a pegged product shows its live dollar-following SYP
- * figure, exactly what a tap will charge) beside the terracotta squircle
- * [AddButton], the secondary money line, and a stock DOT + quantity
- * (never a wrappable chip). In-cart pools keep the v1.8 stepper strip /
- * variant strip anatomy on primaryContainer (peach).
- */
-@Composable
-private fun PosTile(
-    product: ProductWithStock,
-    rateQuote: RateQuote? = null,
-    displayUnit: DisplayUnit = DisplayUnit.NEW,
-    inCartQty: Double,
-    onTap: () -> Unit,
-    onPlus: () -> Unit,
-    onMinus: () -> Unit,
-    onQtyTap: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val inCart = inCartQty > 0.0
-    // dev.6: the primary price is the EFFECTIVE one.
-    val tilePrice = Currency.effectiveSellPrice(
-        product.sellPrice, product.usdSellPrice, rateQuote?.sellOld
-    )
-    // v1.2-dev.3: compact secondary line (new lira + USD) under the
-    // primary price. A pegged product names its USD base instead of a
-    // back-computed equivalent.
-    val tileSecondary = if (product.usdSellPrice != null && rateQuote != null) {
-        Currency.pegSecondaryLine(tilePrice, product.usdSellPrice, displayUnit)
-    } else {
-        Currency.secondaryLine(tilePrice, displayUnit, rateQuote?.sellOld)
-    }
-    WarmCard(
-        modifier = modifier,
-        onClick = onTap,
-        contentPadding = PaddingValues(12.dp)
-    ) {
-        ProductImage(
-            path = product.imagePath,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.25f)
-                .clip(RoundedCornerShape(20.dp)),
-            placeholderIcon = Icons.Filled.Image
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            product.name,
-            style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            minLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                Currency.displayMoney(tilePrice, displayUnit),
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                modifier = Modifier.weight(1f)
-            )
-            if (!inCart) {
-                AddButton(onClick = onTap)
-            }
-        }
-        tileSecondary?.let { secondary ->
-            Text(
-                secondary,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // 1.5-A1: the stock state is a WORD (متوفر / منخفض / نافد),
-            // never a colour-only 8dp dot — StatusBadge carries the word
-            // on its tinted pill; the quantity + unit stay beside it.
-            StatusBadge(quantity = product.quantity)
-            Text(
-                "${Numbers.qty(product.quantity)} ${product.unit}",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false
-            )
-            if (product.hasVariants) {
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "له متغيرات",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1
-                )
-            }
-        }
-        if (inCart && product.hasVariants) {
-            // Variant lines are managed in the picker / checkout sheet, not by
-            // the tile stepper (a stepper could not know which pool to move).
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "في السلة: ${Numbers.qty(inCartQty)} ${product.unit}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        } else if (inCart) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AnimatedIconButton(
-                    onClick = onMinus, modifier = Modifier.size(48.dp), playClick = false
-                ) {
-                    Icon(Icons.Filled.Remove, contentDescription = "إنقاص")
-                }
-                com.louay.storepos.ui.components.TappableQuantityText(
-                    quantity = inCartQty,
-                    unit = product.unit,
-                    onClick = onQtyTap,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                AnimatedIconButton(
-                    onClick = onPlus, modifier = Modifier.size(48.dp), playClick = false
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "زيادة")
-                }
-            }
-        }
-    }
-}
-
-/**
  * Bottom action zone (v4): a sand hold/resume row over the ATTACHED deep
  * earth [ArtisanBottomBar] — cart icon, «الإجمالي» with the animated
  * total in cream Baloo, the currency chip while a quote exists, and the
@@ -1554,12 +1397,12 @@ private fun CartSummaryBar(
     }
 }
 
-/** The cart total, rolling to its new figure on every change (v3 motion). */
+/** The cart total, rolling to its new figure on every change (v3 motion).
+ * Wave C task 4: the figure is [MoneyCardStyle] — the old
+ * headlineMedium-copied-to-28sp improvisation, now named. */
 @Composable
 private fun AnimatedCartTotal(total: Double, displayUnit: DisplayUnit = DisplayUnit.NEW) {
-    val style = MaterialTheme.typography.headlineMedium.copy(
-        fontSize = 28.sp,
-        fontWeight = FontWeight.ExtraBold,
+    val style = MoneyCardStyle.copy(
         color = MaterialTheme.colorScheme.inverseOnSurface
     )
     if (!LocalAnimationsEnabled.current) {
@@ -1707,9 +1550,9 @@ private fun CheckoutSheetContent(
             Text("إتمام البيع", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
                 displayMoney(total),
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 30.sp, fontWeight = FontWeight.ExtraBold
-                ),
+                // Wave C task 4: the checkout total is MoneyCardStyle (the
+                // old 30sp outlier normalizes to the named 28sp card size).
+                style = MoneyCardStyle,
                 color = MaterialTheme.colorScheme.primary
             )
         }
