@@ -117,6 +117,7 @@ import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.components.LogoImage
 import androidx.compose.material3.OutlinedTextField
 import com.louay.storepos.ui.components.PremiumTextField
@@ -1350,7 +1351,7 @@ fun SettingsScreen(container: AppContainer) {
                                 "تنبيه: المجلد المختار غير متاح؛ النسخة الداخلية محدّثة.",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = com.louay.storepos.ui.theme.AccentAmber
+                            color = LocalSemanticColors.current.warning
                         )
                         autoBackupStatus == 1 -> Text(
                             "آخر نسخة تلقائية: ${Numbers.formatDateTime(lastAutoBackupAt)} — في المجلد المختار.",
@@ -2345,7 +2346,8 @@ fun SettingsScreen(container: AppContainer) {
 
     if (showAiWizard) {
         com.louay.storepos.ui.assistant.AiSetupWizardDialog(
-            onDismiss = { showAiWizard = false }
+            onDismiss = { showAiWizard = false },
+            container = container
         )
     }
 
