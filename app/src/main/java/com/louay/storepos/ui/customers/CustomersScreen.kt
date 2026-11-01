@@ -27,8 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -73,16 +71,13 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.local.CustomerEntity
-import com.louay.storepos.data.local.PurchaseInvoiceEntity
 import com.louay.storepos.data.local.SupplierBalanceRow
 import com.louay.storepos.data.local.SupplierEntity
-import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
-import com.louay.storepos.data.repo.SupplierLedger
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.MoneyText
@@ -98,7 +93,6 @@ import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -176,19 +170,10 @@ class CustomersViewModel(
         purchaseRepository.observeSupplierBalances()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // ---- Supplier account streams + settlement (DB v11) ----
-    fun supplierLedger(supplierId: Long): Flow<SupplierLedger> =
-        purchaseRepository.observeSupplierLedger(supplierId)
-
-    fun supplierPayments(supplierId: Long): Flow<List<SupplierPaymentEntity>> =
-        purchaseRepository.observeSupplierPayments(supplierId)
-
-    fun supplierPurchases(supplierId: Long): Flow<List<PurchaseInvoiceEntity>> =
-        purchaseRepository.observePurchasesBySupplier(supplierId)
-
-    fun recordSupplierPayment(supplierId: Long, amount: Double) {
-        viewModelScope.launch { purchaseRepository.recordSupplierPayment(supplierId, amount) }
-    }
+    // Wave C task 3: the dialog-only supplier streams + settlement above
+    // are deleted with the retired SupplierAccountDialog (grep-proven
+    // zero references) — SupplierDetailViewModel now owns those streams,
+    // and the list-level settlement moved onto the detail screen.
 
     fun save(customer: CustomerEntity) {
         viewModelScope.launch {
@@ -341,7 +326,11 @@ private fun V3PhoneLine(phone: String) {
 @Composable
 fun CustomersScreen(
     container: AppContainer,
-    onOpenCustomer: (Long) -> Unit
+    onOpenCustomer: (Long) -> Unit,
+    // Wave C task 3: suppliers now open a full detail screen (like
+    // customers) instead of the text-only account dialog. Default keeps
+    // existing call sites compiling; AppNav passes the real navigation.
+    onOpenSupplier: (Long) -> Unit = {}
 ) {
     val viewModel: CustomersViewModel = viewModel(factory = viewModelFactory {
         initializer {
@@ -390,10 +379,8 @@ fun CustomersScreen(
     var showDialog by remember { mutableStateOf(false) }
     var editingSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
     var showSupplierDialog by remember { mutableStateOf(false) }
-    // Supplier account + settlement (DB v11): the account dialog is the
-    // suppliers' equivalent of the customer detail screen.
-    var accountSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
-    var settleSupplier by remember { mutableStateOf<SupplierEntity?>(null) }
+    // Wave C task 3: no list-level supplier settle state — settlement
+    // lives on the supplier detail screen (reached by tapping a row).
     var exporting by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -611,6 +598,18 @@ fun CustomersScreen(
                                                 Icon(Icons.Filled.Edit, contentDescription = "تعديل")
                                             }
                                         }
+                                        // Wave C task 3: debtor rows carry call +
+                                        // WhatsApp debt reminders (phone present only).
+                                        if (balance > 0.0 && customer.phone.isNotBlank()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            DebtReminderActions(
+                                                phone = customer.phone,
+                                                message = customerDebtReminderMessage(
+                                                    customer.name, balance, displayUnit
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -663,7 +662,7 @@ fun CustomersScreen(
                                         balance = balanceBySupplier[supplier.id] ?: 0.0,
                                         displayUnit = displayUnit,
                                         onEdit = { editingSupplier = supplier; showSupplierDialog = true },
-                                        onOpen = { accountSupplier = supplier }
+                                        onOpen = { onOpenSupplier(supplier.id) }
                                     )
                                 }
                             }
@@ -740,29 +739,11 @@ fun CustomersScreen(
         )
     }
 
-    accountSupplier?.let { supplier ->
-        SupplierAccountDialog(
-            viewModel = viewModel,
-            supplier = supplier,
-            displayUnit = displayUnit,
-            onDismiss = { accountSupplier = null },
-            onSettle = { settleSupplier = supplier }
-        )
-    }
-
-    settleSupplier?.let { supplier ->
-        SupplierSettleDialog(
-            supplierName = supplier.name,
-            outstanding = maxOf(0.0, balanceBySupplier[supplier.id] ?: 0.0),
-            displayUnit = displayUnit,
-            onDismiss = { settleSupplier = null },
-            onConfirm = { amount ->
-                viewModel.recordSupplierPayment(supplier.id, amount)
-                container.soundManager.play(SoundEvent.PAYMENT)
-                settleSupplier = null
-            }
-        )
-    }
+    // Wave C task 3: the supplier account dialog is retired — tapping a
+    // supplier row now opens SupplierDetailScreen, which owns the
+    // settlement action (via the shared SupplierSettleDialog) itself.
+    // No list-level settle state remains: it was reachable only through
+    // the retired dialog.
 }
 
 @Composable
@@ -837,6 +818,21 @@ private fun SupplierRow(
             IconButton(onClick = onEdit) {
                 Icon(Icons.Filled.Edit, contentDescription = "تعديل")
             }
+        }
+        // Wave C task 3: rows with a live balance carry call + WhatsApp
+        // contact actions (phone present only); the message words the
+        // live ledger figure — payable owed, or advance held.
+        if (balance != 0.0 && supplier.phone.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            DebtReminderActions(
+                phone = supplier.phone,
+                message = if (balance > 0.0) {
+                    supplierPayableReminderMessage(supplier.name, balance, displayUnit)
+                } else {
+                    supplierCreditReminderMessage(supplier.name, -balance, displayUnit)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -915,156 +911,6 @@ fun SupplierSettleDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
-}
-
-/**
- * Supplier account dialog (DB v11) — the suppliers' equivalent of the
- * customer detail screen, in dialog form (suppliers have no detail
- * screen): ledger summary, purchase history with truthful per-invoice
- * remaining, and the settlements history. All figures come from the
- * shared [SupplierLedger], never from stored per-invoice remaining.
- */
-@Composable
-private fun SupplierAccountDialog(
-    viewModel: CustomersViewModel,
-    supplier: SupplierEntity,
-    displayUnit: DisplayUnit,
-    onDismiss: () -> Unit,
-    onSettle: () -> Unit
-) {
-    val ledger by remember(supplier.id) { viewModel.supplierLedger(supplier.id) }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val payments by remember(supplier.id) { viewModel.supplierPayments(supplier.id) }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-    val purchases by remember(supplier.id) { viewModel.supplierPurchases(supplier.id) }
-        .collectAsStateWithLifecycle(initialValue = emptyList())
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text(supplier.name) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val current = ledger
-                if (current != null) {
-                    AccountFigureRow("إجمالي المشتريات", Currency.displayMoney(current.totalPurchases, displayUnit))
-                    AccountFigureRow("المدفوع عند الشراء", Currency.displayMoney(current.paidAtPurchase, displayUnit))
-                    AccountFigureRow("تسديدات لاحقة", Currency.displayMoney(current.settlements, displayUnit))
-                    if (current.creditAmount > 0.0) {
-                        AccountFigureRow(
-                            "رصيد لنا عند المورّد",
-                            Currency.displayMoney(current.creditAmount, displayUnit)
-                        )
-                    } else {
-                        AccountFigureRow(
-                            "المستحق الحالي",
-                            Currency.displayMoney(current.outstanding, displayUnit)
-                        )
-                    }
-                }
-                if (purchases.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "فواتير الشراء",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    purchases.forEach { purchase ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(purchase.serial, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    Numbers.formatDate(purchase.createdAt),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    Currency.displayMoney(purchase.total, displayUnit),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "المتبقي ${Currency.displayMoney(current?.remainingFor(purchase.id) ?: 0.0, displayUnit)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-                if (payments.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "سجل الدفعات",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    payments.forEach { payment ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    payment.note.ifBlank { "دفعة" },
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    Numbers.formatDateTime(payment.createdAt),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                Currency.displayMoney(payment.amount, displayUnit),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-                if (purchases.isEmpty() && payments.isEmpty()) {
-                    Text(
-                        "لا فواتير ولا دفعات بعد",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onSettle,
-                enabled = (ledger?.outstanding ?: 0.0) > 0.0
-            ) { Text("تسديد دفعة") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إغلاق") }
-        }
-    )
-}
-
-/** One label/value line of the supplier account summary. */
-@Composable
-private fun AccountFigureRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-    }
 }
 
 /**
