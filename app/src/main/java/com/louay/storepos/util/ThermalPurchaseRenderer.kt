@@ -3,6 +3,7 @@ package com.louay.storepos.util
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -78,14 +79,26 @@ object ThermalPurchaseRenderer {
         val smallPaint = textPaint(19f)
         val totalPaint = textPaint(27f, bold = true)
 
-        // Estimate, then crop — same approach as the sales renderer.
-        val logoAllowance = if (logo != null) 200f else 0f
-        // A USD purchase's currency block (2 rows + divider).
-        val usdAllowance = if (purchase.isUsd) 110f else 0f
-        val estHeight = ((760f + logoAllowance + usdAllowance + data.items.size * 118f) * s)
-            .toInt().coerceIn(400, 16000)
-        val bitmap = Bitmap.createBitmap(widthDots, estHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        // Two-pass exact height (1.5 B): pass 1 draws onto a 1px-tall
+        // probe canvas — every y advance is tracked in code, never read
+        // back from the canvas — so the measured height is exact, and
+        // pass 2 draws the real bitmap at exactly that height. No
+        // estimate, no 16000-dot cap clipping long receipts.
+        // The logo is dithered once here, at its exact print size, so
+        // both passes draw the same pure black/white dots.
+        val ditheredLogo = logo?.let { src ->
+            if (src.width <= 0 || src.height <= 0) null
+            else {
+                val fit = minOf(
+                    (contentW * 0.5f) / src.width,
+                    (170f * s) / src.height
+                ).coerceAtLeast(0.01f)
+                val dstW = (src.width * fit).toInt().coerceAtLeast(1)
+                val dstH = (src.height * fit).toInt().coerceAtLeast(1)
+                ditherLogoForThermal(src, dstW, dstH)
+            }
+        }
+        fun drawTo(canvas: Canvas): Float {
         canvas.drawColor(Color.WHITE)
         var y = 0f
 
@@ -128,6 +141,42 @@ object ThermalPurchaseRenderer {
             y += gap * s
         }
 
+        // 1.5 B: dotted separators BETWEEN items (section dividers stay
+        // solid) — the eye can tell an item boundary from a section
+        // boundary at a glance on a long receipt.
+        val dottedPaint = Paint().apply {
+            color = Color.BLACK
+            strokeWidth = (1.6f * s).coerceAtLeast(1f)
+            style = Paint.Style.STROKE
+            pathEffect = DashPathEffect(floatArrayOf(4f * s, 4f * s), 0f)
+        }
+
+        fun dottedDivider() {
+            y += 4f * s
+            canvas.drawLine(pad.toFloat(), y, (widthDots - pad).toFloat(), y, dottedPaint)
+            y += 4f * s
+        }
+
+        /** Grand-total strip: white type on a solid black bar. */
+        fun invertedRow(right: String, left: String, paint: TextPaint) {
+            val whitePaint = TextPaint(paint).apply { color = Color.WHITE }
+            val rightLayout = layoutOf(right, whitePaint, Layout.Alignment.ALIGN_NORMAL)
+            val leftW = (contentW * 0.42f).toInt()
+            val leftLayout = layoutOf(left, whitePaint, Layout.Alignment.ALIGN_OPPOSITE, leftW)
+            val h = maxOf(rightLayout.height, leftLayout.height)
+            val padV = 4f * s
+            canvas.drawRect(pad.toFloat(), y, (widthDots - pad).toFloat(), y + h + padV * 2, black)
+            canvas.save()
+            canvas.translate(pad.toFloat(), y + padV)
+            rightLayout.draw(canvas)
+            canvas.restore()
+            canvas.save()
+            canvas.translate((widthDots - pad - leftW).toFloat(), y + padV)
+            leftLayout.draw(canvas)
+            canvas.restore()
+            y += h + padV * 2
+        }
+
         fun gap(v: Float) { y += v * s }
 
         // ---- Identity band: black block, white store name / subtitle / phone ----
@@ -148,22 +197,19 @@ object ThermalPurchaseRenderer {
         }
         y = bandH + 8 * s
 
-        // ---- Owner logo: centered under the band, same fit as sales ----
-        if (logo != null && logo.width > 0 && logo.height > 0) {
-            val fit = minOf(
-                (contentW * 0.5f) / logo.width,
-                (170f * s) / logo.height
-            ).coerceAtLeast(0.01f)
-            val dstW = logo.width * fit
-            val dstH = logo.height * fit
-            val dstX = (widthDots - dstW) / 2f
-            val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        // ---- Owner logo (dithered 1.5 B): centered under the band at
+        // its exact print size. It is pre-dithered to pure black/white
+        // dots, so the printer's 160 luminance threshold preserves its
+        // shading instead of crushing it; the bitmap is drawn 1:1 with
+        // no filtering, so no dot is blurred. ----
+        if (ditheredLogo != null) {
+            val dstX = (widthDots - ditheredLogo.width) / 2f
             canvas.drawBitmap(
-                logo, null,
-                RectF(dstX, y, dstX + dstW, y + dstH),
-                logoPaint
+                ditheredLogo, null,
+                RectF(dstX, y, dstX + ditheredLogo.width, y + ditheredLogo.height),
+                null
             )
-            y += dstH + 8 * s
+            y += ditheredLogo.height + 8 * s
         }
 
         // ---- Serial / date / supplier ----
@@ -178,14 +224,14 @@ object ThermalPurchaseRenderer {
         divider()
         row("المنتج", "المجموع", boldPaint)
         divider(4f)
-        data.items.forEach { item ->
+        data.items.forEachIndexed { itemIndex, item ->
             drawWrapped(item.displayName, bodyPaint)
             row(
                 "${Numbers.qty(item.quantity)} ${item.unit} × ${Currency.displayNumber(item.unitCost, displayUnit)}",
                 Currency.displayNumber(item.lineTotal, displayUnit),
                 smallPaint
             )
-            gap(4f)
+            if (itemIndex < data.items.size - 1) dottedDivider() else gap(4f)
         }
 
         // ---- Totals + tafqeet ----
@@ -194,7 +240,7 @@ object ThermalPurchaseRenderer {
         row("المدفوع", Currency.displayMoney(displayPaid, displayUnit), bodyPaint)
         row("المتبقي للمورّد", Currency.displayMoney(displayRemaining, displayUnit), bodyPaint)
         gap(4f)
-        row("إجمالي الشراء", Currency.displayMoney(purchase.total, displayUnit), totalPaint)
+        invertedRow("إجمالي الشراء", Currency.displayMoney(purchase.total, displayUnit), totalPaint)
         row("طريقة الدفع:", PaymentModes.label(purchase.paymentMode), smallPaint)
         if (purchase.isUsd) {
             // Currency block, USD-issued purchases ONLY — the frozen dollar
@@ -225,10 +271,14 @@ object ThermalPurchaseRenderer {
         drawWrapped(storeName, smallPaint, Layout.Alignment.ALIGN_CENTER)
         gap(26f)
 
-        val finalHeight = y.toInt().coerceIn(1, bitmap.height)
-        if (finalHeight == bitmap.height) return bitmap
-        return Bitmap.createBitmap(bitmap, 0, 0, widthDots, finalHeight).also {
-            if (it !== bitmap) bitmap.recycle()
-        }
+        return y
+        } // drawTo
+        val probe = Bitmap.createBitmap(widthDots, 1, Bitmap.Config.ARGB_8888)
+        val exactHeight = Math.ceil(drawTo(Canvas(probe)).toDouble()).toInt().coerceAtLeast(1)
+        probe.recycle()
+        val bitmap = Bitmap.createBitmap(widthDots, exactHeight, Bitmap.Config.ARGB_8888)
+        drawTo(Canvas(bitmap))
+        ditheredLogo?.recycle()
+        return bitmap
     }
 }
