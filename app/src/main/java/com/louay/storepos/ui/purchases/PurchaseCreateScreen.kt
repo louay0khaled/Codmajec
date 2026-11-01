@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -78,6 +77,7 @@ import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.NewProductSpec
 import com.louay.storepos.data.repo.PurchaseLine
 import com.louay.storepos.data.repo.PurchaseSellPriceUpdate
+import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.IconActionButton
@@ -878,10 +878,13 @@ fun PurchaseCreateScreen(
     // Variant chooser for a variant-managed product (mirrors the POS picker).
     pickerProduct?.let { product ->
         val productVariants = variantsByProduct[product.id].orEmpty()
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pickerProduct = null },
-            title = { Text(product.name) },
-            text = {
+            title = product.name,
+            confirmText = "إلغاء",
+            onConfirm = { pickerProduct = null },
+            dismissText = null,
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "اختر المتغير الذي اشتريته:",
@@ -903,9 +906,6 @@ fun PurchaseCreateScreen(
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { pickerProduct = null }) { Text("إلغاء") }
             }
         )
     }
@@ -968,12 +968,51 @@ private fun NewProductDialog(
     var categoryMenuOpen by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("منتج جديد") },
-        text = {
+        title = "منتج جديد",
+        confirmText = "إضافة للفاتورة",
+        onConfirm = {
+            val buyRateOld = rateQuote?.buyOld
+            val sellRateOld = rateQuote?.sellOld
+            error = when {
+                name.isBlank() -> "اسم المنتج مطلوب"
+                // Unified entries (v1.3): each price counts only in
+                // its chosen mode — typed lira, or a positive peg.
+                !purchaseEntry.hasValue -> "أدخل سعر شراء المنتج"
+                !sellEntry.hasValue -> "أدخل سعر بيع المنتج"
+                // $ mode on a CREATE with no saved quote: the peg
+                // has nothing to resolve against and no stored
+                // fallback exists — same guard as the product form.
+                rateQuote == null &&
+                    (purchaseEntry.mode == PriceEntryMode.USD ||
+                        sellEntry.mode == PriceEntryMode.USD) ->
+                    "أدخل سعر الليرة أو اجلب سعر الصرف"
+                (purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false) ?: 0.0) < 0.0 ->
+                    "سعر الشراء غير صالح"
+                (sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true) ?: 0.0) < 0.0 ->
+                    "سعر البيع غير صالح"
+                else -> null
+            }
+            if (error == null) {
+                onConfirm(
+                    NewProductSpec(
+                        name = name.trim(),
+                        unit = unit,
+                        sellPrice = sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true) ?: 0.0,
+                        purchasePrice = purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false) ?: 0.0,
+                        barcode = barcode.trim().ifBlank { null },
+                        categoryId = categoryId,
+                        sellUsdPrice = sellEntry.resolvedPeg(),
+                        purchaseUsdPrice = purchaseEntry.resolvedPeg()
+                    )
+                )
+            }
+        },
+        content = {
+            // AppDialog scrolls its own body, so this inner column does
+            // not carry a second verticalScroll (nested scrolling).
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
                 BuyField(
@@ -1049,48 +1088,6 @@ private fun NewProductDialog(
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val buyRateOld = rateQuote?.buyOld
-                val sellRateOld = rateQuote?.sellOld
-                error = when {
-                    name.isBlank() -> "اسم المنتج مطلوب"
-                    // Unified entries (v1.3): each price counts only in
-                    // its chosen mode — typed lira, or a positive peg.
-                    !purchaseEntry.hasValue -> "أدخل سعر شراء المنتج"
-                    !sellEntry.hasValue -> "أدخل سعر بيع المنتج"
-                    // $ mode on a CREATE with no saved quote: the peg
-                    // has nothing to resolve against and no stored
-                    // fallback exists — same guard as the product form.
-                    rateQuote == null &&
-                        (purchaseEntry.mode == PriceEntryMode.USD ||
-                            sellEntry.mode == PriceEntryMode.USD) ->
-                        "أدخل سعر الليرة أو اجلب سعر الصرف"
-                    (purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false) ?: 0.0) < 0.0 ->
-                        "سعر الشراء غير صالح"
-                    (sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true) ?: 0.0) < 0.0 ->
-                        "سعر البيع غير صالح"
-                    else -> null
-                }
-                if (error == null) {
-                    onConfirm(
-                        NewProductSpec(
-                            name = name.trim(),
-                            unit = unit,
-                            sellPrice = sellEntry.resolvedSyp(displayUnit, sellRateOld, isSell = true) ?: 0.0,
-                            purchasePrice = purchaseEntry.resolvedSyp(displayUnit, buyRateOld, isSell = false) ?: 0.0,
-                            barcode = barcode.trim().ifBlank { null },
-                            categoryId = categoryId,
-                            sellUsdPrice = sellEntry.resolvedPeg(),
-                            purchaseUsdPrice = purchaseEntry.resolvedPeg()
-                        )
-                    )
-                }
-            }) { Text("إضافة للفاتورة") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
