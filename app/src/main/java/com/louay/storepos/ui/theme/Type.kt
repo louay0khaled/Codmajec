@@ -130,3 +130,42 @@ val StorePosTypography = Typography(
         fontSize = 12.sp, lineHeight = 16.sp
     )
 )
+
+/**
+ * Wave C task 4 — the NAMED money scale. Money figures must use one of
+ * these four styles instead of ad-hoc
+ * `MaterialTheme.typography.X.copy(fontSize = ...)` improvisation at
+ * call sites (the POS cart total, the checkout total, POS tile prices
+ * and invoice row totals all did exactly that, each with its own size).
+ *
+ * All four speak [ThmanyahFamily] only (the owner's Thmanyah-only rule)
+ * with the same weights the old call sites already used, so wiring a
+ * call site onto a named style changes its identity, not its look:
+ * - [MoneyHeroStyle] — the dominant figure (dashboard hero, 40/48,
+ *   ExtraBold): identical to displayLarge, named for money.
+ * - [MoneyCardStyle] — the cart/checkout total (28/36, ExtraBold):
+ *   the old POS cart total (28sp) and checkout total (30sp) both land
+ *   here; the 30sp outlier normalizes to 28sp.
+ * - [MoneyTileStyle] — the POS product-tile price (19/26, Bold):
+ *   the old tile price (titleLarge copied to 19sp) verbatim.
+ * - [MoneyRowStyle] — a money figure inside a list row (17/24, Bold):
+ *   the old invoice-row totals (titleLarge) verbatim.
+ * Screens NOT wired yet keep their old styles — this scale is adopted
+ * call site by call site, never by a sweeping reformat.
+ */
+val MoneyHeroStyle = TextStyle(
+    fontFamily = ThmanyahFamily, fontWeight = FontWeight.ExtraBold,
+    fontSize = 40.sp, lineHeight = 48.sp
+)
+val MoneyCardStyle = TextStyle(
+    fontFamily = ThmanyahFamily, fontWeight = FontWeight.ExtraBold,
+    fontSize = 28.sp, lineHeight = 36.sp
+)
+val MoneyTileStyle = TextStyle(
+    fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
+    fontSize = 19.sp, lineHeight = 26.sp
+)
+val MoneyRowStyle = TextStyle(
+    fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
+    fontSize = 17.sp, lineHeight = 24.sp
+)
