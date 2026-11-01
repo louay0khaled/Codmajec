@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -150,8 +151,11 @@ fun PurchaseDetailScreen(
     val storeName = session?.storeName ?: ""
     val storePhone = session?.ownerPhone ?: ""
 
+    // 1.5-A1: false until the load settles — «غير موجودة» never flashes first.
+    var dataLoaded by remember(purchaseId) { mutableStateOf(false) }
     val data by produceState<PurchaseWithItems?>(null, purchaseId) {
         value = container.purchaseRepository.purchaseWithItems(purchaseId)
+        dataLoaded = true
     }
     // Supplier ledger (DB v11): reloaded after every settlement recorded
     // from this screen (settleTick). Null for unregistered purchases
@@ -207,6 +211,15 @@ fun PurchaseDetailScreen(
         }
 
         val purchaseData = data
+        if (purchaseData == null && !dataLoaded) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+            return@Column
+        }
         if (purchaseData == null) {
             EmptyState(
                 icon = Icons.Filled.ReceiptLong,
@@ -221,6 +234,10 @@ fun PurchaseDetailScreen(
         // figure for this invoice (after later settlements) — the stored
         // pair remains only the purchase-time record / unregistered case.
         val displayRemaining = ledger?.remainingFor(purchase.id) ?: purchase.remaining
+        // 1.5-A1 (sales parity): المدفوع is DERIVED from the live
+        // remaining — the stored purchase.paid is frozen at purchase time
+        // and stopped footing after any later supplier settlement.
+        val displayPaid = (purchase.total - displayRemaining).coerceAtLeast(0.0)
         // Responsive pass (2026-10-30): receipt column centers on tablets.
         val detailSidePad = com.louay.storepos.ui.theme.rememberContentSidePadding()
         Column(
@@ -301,7 +318,7 @@ fun PurchaseDetailScreen(
                     ) {
                         Text("المدفوع", style = MaterialTheme.typography.bodyMedium)
                         MoneyText(
-                            value = purchase.paid,
+                            value = displayPaid,
                             unit = displayUnit,
                             style = MaterialTheme.typography.titleMedium
                         )
@@ -376,7 +393,7 @@ fun PurchaseDetailScreen(
                             Text("المدفوع بالدولار", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 buyRate?.let { rate ->
-                                    if (rate > 0.0) Currency.moneyUsd(purchase.paid / rate) else null
+                                    if (rate > 0.0) Currency.moneyUsd(displayPaid / rate) else null
                                 } ?: "—",
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -499,7 +516,9 @@ fun PurchaseDetailScreen(
                 if (purchase.supplierId != null && (ledger?.outstanding ?: 0.0) > 0.0) {
                     V3ActionButton(
                         icon = Icons.Filled.Payments,
-                        label = "تسديد",
+                        // 1.5-A1: the action names its scope — this is a
+                        // SUPPLIER-level settlement, not a per-invoice one.
+                        label = "تسديد للمورّد",
                         modifier = Modifier.weight(1f),
                         onClick = { showSettleDialog = true }
                     )
