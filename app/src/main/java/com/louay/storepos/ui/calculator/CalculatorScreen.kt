@@ -201,6 +201,10 @@ fun CalculatorScreen() {
             Text(
                 calc.display,
                 style = MaterialTheme.typography.displayLarge.copy(fontSize = 48.sp),
+                // 1.5-A1: an error reads as an error — «خطأ» wears the
+                // error colour, not the figure colour.
+                color = if (calc.display == "خطأ") MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth(),
                 maxLines = 1
@@ -227,7 +231,7 @@ fun CalculatorScreen() {
         val keys: List<List<KeyDef>> = listOf(
             listOf(
                 KeyDef.Text("C", KeyKind.DANGER) { calc.clearAll() },
-                KeyDef.Icon(Icons.AutoMirrored.Filled.Backspace, KeyKind.OPERATOR) { calc.backspace() },
+                KeyDef.Icon(Icons.AutoMirrored.Filled.Backspace, KeyKind.OPERATOR, "مسح") { calc.backspace() },
                 KeyDef.Text("%", KeyKind.OPERATOR) { calc.percent() },
                 KeyDef.Text("÷", KeyKind.OPERATOR) { calc.applyOp("÷") }
             ),
@@ -251,17 +255,24 @@ fun CalculatorScreen() {
             ),
             listOf(
                 KeyDef.Text("+/-", KeyKind.OPERATOR) { calc.toggleSign() },
-                KeyDef.Text("0", KeyKind.DIGIT) { calc.inputDigit('0') },
+                // 1.5-A1: «0» is DOUBLE-WIDTH — no spacer hole in the grid.
+                KeyDef.Text("0", KeyKind.DIGIT, wide = true) { calc.inputDigit('0') },
                 KeyDef.Text(".", KeyKind.DIGIT) { calc.inputDot() }
             )
         )
         keys.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 row.forEach { key ->
-                    CalcKey(key, Modifier.weight(1f))
+                    val wide = (key as? KeyDef.Text)?.wide == true
+                    CalcKey(key, Modifier.weight(if (wide) 2f else 1f))
                 }
-                // The last row holds three keys: keep the 4-column rhythm.
-                if (row.size == 3) {
+                // A short row WITHOUT a wide key keeps the 4-column rhythm
+                // with a spacer (the last row's wide «0» fills it instead).
+                if (row.size == 3 && row.none { (it as? KeyDef.Text)?.wide == true }) {
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -278,8 +289,21 @@ private sealed interface KeyDef {
     val kind: KeyKind
     val action: () -> Unit
 
-    data class Text(val label: String, override val kind: KeyKind, override val action: () -> Unit) : KeyDef
-    data class Icon(val icon: ImageVector, override val kind: KeyKind, override val action: () -> Unit) : KeyDef
+    data class Text(
+        val label: String,
+        override val kind: KeyKind,
+        val wide: Boolean = false,
+        override val action: () -> Unit
+    ) : KeyDef
+
+    data class Icon(
+        val icon: ImageVector,
+        override val kind: KeyKind,
+        // 1.5-A1: icon keys carry a spoken label (مسح) — never a null
+        // contentDescription on an interactive key.
+        val description: String,
+        override val action: () -> Unit
+    ) : KeyDef
 }
 
 /**
@@ -333,9 +357,11 @@ private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
     }
     val interaction = remember { MutableInteractionSource() }
     val sounds = LocalSoundEffects.current
+    // 1.5-A1: a wide key is a 2:1 PILL (the CircleShape clip rounds it).
+    val wide = (def as? KeyDef.Text)?.wide == true
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .aspectRatio(if (wide) 2f else 1f)
             .clip(CircleShape)
             .background(colors.first)
             .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Icon)
@@ -354,7 +380,7 @@ private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
             )
             is KeyDef.Icon -> Icon(
                 def.icon,
-                contentDescription = null,
+                contentDescription = def.description,
                 tint = colors.second,
                 modifier = Modifier.size(26.dp)
             )
