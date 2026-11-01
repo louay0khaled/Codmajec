@@ -73,7 +73,6 @@ import com.louay.storepos.data.session.SettingsRepository
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
-import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Store
@@ -497,13 +496,15 @@ fun DashboardScreen(
                     title = "ديون لي — على الزبائن",
                     value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
                     icon = Icons.Filled.People,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenCustomers
                 )
                 DuesCard(
                     title = "ديون عليّ — للمورّدين",
                     value = Currency.displayMoney(supplierPayables, displayUnit),
                     icon = Icons.Filled.LocalShipping,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenCustomers
                 )
             }
         } else {
@@ -512,22 +513,25 @@ fun DashboardScreen(
                     title = "ديون لي — على الزبائن",
                     value = Currency.displayMoney(stats?.outstandingDebts ?: 0.0, displayUnit),
                     icon = Icons.Filled.People,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenCustomers
                 )
                 DuesCard(
                     title = "ديون عليّ — للمورّدين",
                     value = Currency.displayMoney(supplierPayables, displayUnit),
                     icon = Icons.Filled.LocalShipping,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenCustomers
                 )
             }
         }
 
         // -------- Quick actions grid (v3) --------
-        // 2 rows × 3 tonal tiles: the six moves the owner makes all day,
-        // one tap from the dashboard. «فاتورة بيع» and «نقطة البيع» both
-        // land on the POS (a sale IS made there); «فاتورة شراء» opens the
-        // purchase creator directly.
+        // Tonal tiles: the moves the owner makes all day, one tap from
+        // the dashboard. «نقطة البيع» is where a sale is made;
+        // «فاتورة شراء» opens the purchase creator directly.
+        // 1.5-A1: the duplicate «فاتورة بيع» tile (same POS destination
+        // as «نقطة البيع») is removed — one destination, one tile.
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeader("إجراءات سريعة")
             // Responsive pass: 3-across on normal widths, 2-across on
@@ -536,7 +540,6 @@ fun DashboardScreen(
                 Triple(Icons.Filled.PointOfSale, "نقطة البيع", onOpenPos),
                 Triple(Icons.Filled.ShoppingBag, "فاتورة شراء", onCreatePurchase),
                 Triple(Icons.Filled.Add, "منتج جديد", onAddProduct),
-                Triple(Icons.Filled.Receipt, "فاتورة بيع", onOpenPos),
                 Triple(Icons.Filled.People, "الزبائن والموردون", onOpenCustomers),
                 Triple(Icons.Filled.ReceiptLong, "الفواتير", onOpenInvoices)
             )
@@ -664,7 +667,9 @@ fun DashboardScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { onOpenCustomer(debtor.customerId) }
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                            // 1.5-A1: ≥48dp touch — the row's content plus
+                            // 12dp vertical padding clears the floor.
+                            .padding(horizontal = 6.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -1170,10 +1175,13 @@ private fun DuesCard(
     title: String,
     value: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // 1.5-A1: the whole card is a door to the people page.
+    onClick: () -> Unit
 ) {
     WarmCard(
         modifier = modifier,
+        onClick = onClick,
         contentPadding = PaddingValues(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1194,6 +1202,10 @@ private fun DuesCard(
                 value,
                 style = MaterialTheme.typography.titleLarge.copy(fontFamily = BalooFamily),
                 fontWeight = FontWeight.ExtraBold,
+                // 1.5-A1: ONE debt-colour rule for this screen — every
+                // owed figure wears AccentRed (study FigureRow + debtor
+                // rows already did; the dues cards now match).
+                color = AccentRed,
                 maxLines = 1
             )
             Text(
