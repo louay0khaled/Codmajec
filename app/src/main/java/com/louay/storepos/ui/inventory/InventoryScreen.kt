@@ -101,6 +101,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.EmptyState
+import com.louay.storepos.ui.components.GridSkeleton
+import com.louay.storepos.ui.components.ListSkeleton
 import com.louay.storepos.ui.components.IconActionButton
 import com.louay.storepos.ui.components.LargeTitle
 import com.louay.storepos.ui.components.MoneyText
@@ -571,12 +573,16 @@ fun InventoryScreen(
                 hint = "حدث خطأ أثناء قراءة المخزون — أعد فتح الشاشة، وإذا تكرّر فأعد تشغيل التطبيق",
                 modifier = Modifier.weight(1f)
             )
-            !productsLoaded -> Box(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
+            // Wave C task 4: structural skeleton in the product layout's
+            // own shape (grid tiles / list rows) instead of a bare
+            // spinner; the error branch above stays first — a skeleton
+            // never masks a DB failure.
+            !productsLoaded -> if (gridMode) GridSkeleton(
+                columns = invColumns,
+                modifier = Modifier.weight(1f)
+            ) else ListSkeleton(
+                modifier = Modifier.weight(1f)
+            )
             allProducts.isEmpty() -> EmptyState(
                 icon = Icons.Filled.Inventory,
                 title = "المخزون فارغ",
