@@ -70,6 +70,14 @@ private val SUGGESTIONS = listOf(
     "قديش سعر الدولار اليوم؟"
 )
 
+/** Tappable examples inside the welcome card (1.5 A2). */
+private val WELCOME_EXAMPLES = listOf(
+    "شو ناقص عندي اليوم؟",
+    "مين عليه أكتر دين؟",
+    "شو قيمة مخزوني؟",
+    "اطبع آخر فاتورة"
+)
+
 /**
  * AI assistant chat (Wave 1): Warm Artisan bubbles over the app
  * background, a centered max-width column on tablets (Phase 2 rules),
@@ -156,8 +164,11 @@ fun AssistantScreen(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
+                    // 1.5 A2: friendly status only — the raw model ID
+                    // never reaches the owner (it lives in Settings'
+                    // advanced section, where it belongs).
                     Text(
-                        "طلبات اليوم: ${state.requestsToday} • النموذج: ${state.model}",
+                        "طلبات اليوم: ${state.requestsToday}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
@@ -165,10 +176,12 @@ fun AssistantScreen(
                     // 1.4-dev.2: shown ONLY when the fallback chain
                     // served the last answer (selected model closed to
                     // this key or too busy) — never on a healthy reply.
+                    // 1.5 A2: the notice speaks plain Arabic; which model
+                    // answered is a Settings detail, not a header line.
                     val served = state.servedModel
                     if (served != null && served != state.model) {
                         Text(
-                            "أجاب: $served — حدّث الافتراضي من الإعدادات",
+                            "أجاب هذه المرة نموذج بديل",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1
@@ -286,16 +299,45 @@ private fun ChatBody(
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(6.dp))
+                        // 1.5 A2: three short bullets instead of the
+                        // old wall of text; the examples moved into
+                        // tappable chips under them.
                         Text(
-                            "اسألني عن محلك: «شو ناقص عندي؟»، «مين عليه أكتر دين؟»، " +
-                                "«قديش بعنا اليوم؟»، «شو قيمة مخزوني؟»… أو اطلب تنفيذًا: " +
-                                "«بيع محمد 2 كيلو سكر على الدين»، «سدّد 50 ألف من دين أبو سامر»، " +
-                                "«اطبع آخر فاتورة»، «ضيف منتج جديد»، «جرّد مخزون السكر»، " +
-                                "«سجّل فاتورة شراء»، «غيّر عملة العرض للجديدة». كل تنفيذ يعرض " +
-                                "عليك بطاقة تأكيد بالأرقام الدقيقة قبل أن يحدث — لا شيء " +
-                                "يُنفَّذ بلا ضغطتك على «نفّذ».",
+                            "• اسألني عن محلك: المخزون، الديون، المبيعات والفواتير.",
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "• أو اطلب تنفيذًا: بيع، تسديد دين، طباعة فاتورة، إضافة منتج، تسجيل شراء…",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "• كل تنفيذ يعرض عليك بطاقة تأكيد بالأرقام الدقيقة قبل أن يحدث — لا شيء يُنفَّذ بلا ضغطتك على «نفّذ».",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(items = WELCOME_EXAMPLES, key = { "ai_ex_$it" }) { example ->
+                                SuggestionChip(
+                                    onClick = { if (!state.sending) onSend(example) },
+                                    label = {
+                                        Text(
+                                            example,
+                                            style = com.louay.storepos.ui.components.ChipTextStyle,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                                        .widthIn(max = 260.dp),
+                                    enabled = !state.sending
+                                )
+                            }
+                        }
                     }
                 }
             }
