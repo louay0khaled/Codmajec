@@ -98,6 +98,7 @@ import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.MoneyHeroStyle
 import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalDarkTheme
@@ -728,7 +729,7 @@ fun AddButton(
         modifier = modifier
             .animatedPress(interaction, pressedScale = PressSpec.Icon)
             .warmShadow(6.dp, shape, MaterialTheme.colorScheme.primary)
-            .size(42.dp)
+            .size(48.dp)
             .clip(shape)
             .background(
                 if (enabled) MaterialTheme.colorScheme.primary
@@ -1616,7 +1617,9 @@ fun MoneyText(
     )
 }
 
-/** The hero money figure (v4): [MoneyText] at display scale — Baloo ExtraBold. */
+/** The hero money figure (v4): [MoneyText] at [MoneyHeroStyle] — Wave C
+ * task 4 names the style; a non-default [size] still resolves through
+ * it so there is exactly one hero-money definition. */
 @Composable
 fun MoneyHero(
     value: Double,
@@ -1629,7 +1632,7 @@ fun MoneyHero(
         value = value,
         unit = unit,
         modifier = modifier,
-        style = MaterialTheme.typography.displayLarge.copy(fontSize = size),
+        style = if (size == 40.sp) MoneyHeroStyle else MoneyHeroStyle.copy(fontSize = size),
         color = color
     )
 }
