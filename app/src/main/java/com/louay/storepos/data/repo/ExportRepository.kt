@@ -181,11 +181,14 @@ class ExportRepository(
                     "المتغيرات (الاسم: الكمية @ سعر البيع (${Currency.displayUnitLabel(unit)}))"
                 ),
                 rows = rows,
-                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 16.0, 24.0, 44.0),
+                columnWidths = listOf(34.0, 16.0, 12.0, 12.0, 15.0, 15.0, 16.0, 16.0, 24.0, 54.0),
                 // 1.5 A2: register sheet — filter + totals over the
                 // stock-value money column (price columns are not summed).
                 autoFilter = true,
-                totalsColumns = setOf(8)
+                totalsColumns = setOf(8),
+                // Owner fix round: the variant summary WRAPS inside its
+                // (widened) cell instead of spilling off the sheet edge.
+                wrapColumns = setOf(9)
             )
         )
     }
@@ -265,7 +268,9 @@ class ExportRepository(
                     XlsxCell.Text(payment.note)
                 )
             },
-            columnWidths = listOf(24.0, 30.0, 16.0, 34.0)
+            columnWidths = listOf(24.0, 30.0, 16.0, 40.0),
+            // Owner fix round: free-text notes wrap inside the cell.
+            wrapColumns = setOf(3)
         )
         // dev.7 audit: «الديون» exports the CURRENT shared-ledger balances
         // (only customers who still owe, at the live amount) — the frozen
@@ -405,7 +410,9 @@ class ExportRepository(
             columnWidths = listOf(24.0, 16.0, 28.0, 15.0, 18.0, 60.0),
             // 1.5 A2: register sheet — filter + totals over both money columns.
             autoFilter = true,
-            totalsColumns = setOf(3, 4)
+            totalsColumns = setOf(3, 4),
+            // Owner fix round: the returned-items summary wraps in-cell.
+            wrapColumns = setOf(5)
         )
     }
 
@@ -556,7 +563,9 @@ class ExportRepository(
                     XlsxCell.Text(payment.note)
                 )
             },
-            columnWidths = listOf(24.0, 30.0, 16.0, 34.0)
+            columnWidths = listOf(24.0, 30.0, 16.0, 40.0),
+            // Owner fix round: free-text notes wrap inside the cell.
+            wrapColumns = setOf(3)
         )
         return listOf(balanceSheet, paymentsSheet)
     }
