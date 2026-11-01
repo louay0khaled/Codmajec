@@ -86,6 +86,7 @@ import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.ui.components.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
+import com.louay.storepos.ui.customers.SupplierDetailScreen
 import com.louay.storepos.ui.dashboard.DashboardScreen
 import com.louay.storepos.ui.inventory.CategoriesScreen
 import com.louay.storepos.ui.inventory.InventoryScreen
@@ -120,11 +121,14 @@ object Routes {
     const val PRODUCT_EDIT = "product_edit/{productId}"
     const val PRODUCT_IMPORT = "product_import"
     const val CUSTOMER_DETAIL = "customer/{customerId}"
+    // Wave C task 3: full supplier detail screen, paralleling the customer one.
+    const val SUPPLIER_DETAIL = "supplier/{supplierId}"
     const val INVOICE = "invoice/{invoiceId}"
     const val REFUND = "return/{invoiceId}"
 
     fun productEdit(productId: Long = -1L) = "product_edit/$productId"
     fun customerDetail(customerId: Long) = "customer/$customerId"
+    fun supplierDetail(supplierId: Long) = "supplier/$supplierId"
     fun invoice(invoiceId: Long) = "invoice/$invoiceId"
     fun purchase(purchaseId: Long) = "purchase/$purchaseId"
     fun refund(invoiceId: Long) = "return/$invoiceId"
@@ -429,6 +433,22 @@ private fun MainShell(container: AppContainer) {
     ) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            // Wave C task 1: the hot-sections bar rides alongside the
+            // drawer (which keeps tools/settings); it shows on section
+            // screens only, so detail screens keep their full height.
+            // Scaffold's content padding already lifts screen content
+            // above the bar, including the POS sticky checkout strip.
+            bottomBar = {
+                if (onSection) {
+                    HotSectionsBottomBar(
+                        currentRoute = currentRoute,
+                        onNavigateToSection = { route ->
+                            navController.navigateToSection(route)
+                        },
+                        onOpenDrawer = { scope.launch { drawerState.open() } }
+                    )
+                }
+            },
             topBar = {
                 if (onSection && section != null) {
                     TopAppBar(
@@ -592,7 +612,8 @@ private fun AppNavHost(
         composable(Routes.CUSTOMERS) {
             CustomersScreen(
                 container = container,
-                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) }
+                onOpenCustomer = { id -> navController.navigate(Routes.customerDetail(id)) },
+                onOpenSupplier = { id -> navController.navigate(Routes.supplierDetail(id)) }
             )
         }
         composable(Routes.INVOICES) {
@@ -665,6 +686,18 @@ private fun AppNavHost(
                 customerId = customerId,
                 onBack = { navController.popBackStack() },
                 onOpenInvoice = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
+            )
+        }
+        composable(
+            Routes.SUPPLIER_DETAIL,
+            arguments = listOf(navArgument("supplierId") { type = NavType.LongType })
+        ) { entry ->
+            val supplierId = entry.arguments?.getLong("supplierId") ?: 0L
+            SupplierDetailScreen(
+                container = container,
+                supplierId = supplierId,
+                onBack = { navController.popBackStack() },
+                onOpenPurchase = { purchaseId -> navController.navigate(Routes.purchase(purchaseId)) }
             )
         }
         composable(
