@@ -1,6 +1,9 @@
 package com.louay.storepos.ui.customers
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +63,7 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.animatedPress
 import com.louay.storepos.ui.components.MoneyChip
 import com.louay.storepos.ui.components.WarmCard
 import com.louay.storepos.ui.components.PremiumTextField
@@ -69,6 +73,7 @@ import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
+import java.util.Calendar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
@@ -185,6 +190,7 @@ class CustomerDetailViewModel(
  * payment history as paper timeline rows. All figures come from the
  * shared ledger state, unchanged from dev.6.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CustomerDetailScreen(
     container: AppContainer,
@@ -201,6 +207,45 @@ fun CustomerDetailScreen(
     val displayUnit by container.settingsRepository.displayUnit
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     var showPayDialog by remember { mutableStateOf(false) }
+    // 1.5-B debt findability on this customer's invoice history: sort +
+    // unpaid-only filter. Ledger figures are only READ here, never
+    // redistributed («كل شي لحال»).
+    var detailDebtSort by remember { mutableStateOf(false) }
+    var detailUnpaidOnly by remember { mutableStateOf(false) }
+    // (invoice, live remaining) pairs: the ledger remaining is the same
+    // truthful figure the rows already showed; the pair just lets the
+    // sort/filter reuse it without recomputing per row.
+    val detailDisplayedInvoices = remember(
+        state.invoices, state.ledger, detailUnpaidOnly, detailDebtSort
+    ) {
+        val withRemaining = state.invoices.map { invoice ->
+            invoice to (state.ledger?.remainingFor(invoice.id) ?: invoice.remaining)
+        }
+        val filtered = if (detailUnpaidOnly) {
+            withRemaining.filter { it.second > 0.0 }
+        } else {
+            withRemaining
+        }
+        if (detailDebtSort) {
+            filtered.sortedByDescending { it.second }
+        } else {
+            filtered.sortedByDescending { it.first.createdAt }
+        }
+    }
+    // Date sections (chronological mode only — the debt sort is a global
+    // biggest-first order, like the invoices register).
+    val detailGroupedInvoices = remember(detailDisplayedInvoices, detailDebtSort) {
+        if (detailDebtSort) {
+            emptyList()
+        } else {
+            listOf("اليوم", "أمس", "هذا الأسبوع", "أقدم").mapNotNull { bucket ->
+                val list = detailDisplayedInvoices.filter {
+                    customerDetailDateBucket(it.first.createdAt) == bucket
+                }
+                if (list.isNotEmpty()) bucket to list else null
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -395,70 +440,74 @@ fun CustomerDetailScreen(
                 }
             }
             item {
-                SectionHeader("سجل الفواتير")
+                // 1.5-B debt findability: sort + unpaid-only filter above
+                // this customer's invoice history (same controls as the
+                // unified register, scoped to this customer).
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader("سجل الفواتير")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CustomerDetailDebtChip(
+                            label = "الأحدث",
+                            selected = !detailDebtSort,
+                            onClick = { detailDebtSort = false }
+                        )
+                        CustomerDetailDebtChip(
+                            label = "الأكثر ديناً أولاً",
+                            selected = detailDebtSort,
+                            onClick = { detailDebtSort = true }
+                        )
+                        CustomerDetailDebtChip(
+                            label = "غير مدفوعة فقط",
+                            selected = detailUnpaidOnly,
+                            onClick = { detailUnpaidOnly = !detailUnpaidOnly }
+                        )
+                    }
+                }
             }
-            if (state.invoices.isEmpty()) {
+            if (detailDisplayedInvoices.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Filled.ReceiptLong,
-                        title = "لا فواتير بعد",
+                        title = if (state.invoices.isEmpty()) "لا فواتير بعد"
+                        else "لا فواتير غير مدفوعة",
                         modifier = Modifier.fillMaxWidth().height(220.dp)
                     )
                 }
+            } else if (detailDebtSort) {
+                // Global biggest-first order — no date sections.
+                items(
+                    detailDisplayedInvoices,
+                    key = { "inv_${it.first.id}" },
+                    contentType = { "customer_invoice" }
+                ) { (invoice, rowRemaining) ->
+                    CustomerInvoiceRow(
+                        invoice = invoice,
+                        rowRemaining = rowRemaining,
+                        returnsTotal = state.returnsByInvoice[invoice.id] ?: 0.0,
+                        displayUnit = displayUnit,
+                        onClick = { onOpenInvoice(invoice.id) }
+                    )
+                }
             } else {
-                items(state.invoices, key = { "inv_${it.id}" }, contentType = { "customer_invoice" }) { invoice ->
-                    WarmCard(onClick = { onOpenInvoice(invoice.id) }) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            TimelineDot(Icons.Filled.ReceiptLong)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        Numbers.formatDate(invoice.createdAt),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                // v1.8.1: المتبقي is the truthful figure from
-                                // the shared ledger (after this invoice's
-                                // returns and later payments, PINNED model),
-                                // not the sale-time snapshot on the invoice.
-                                // M2: المدفوع is DERIVED exactly like the
-                                // invoice screen (total − this invoice's
-                                // returns − live remaining) — the stored
-                                // invoice.paid is frozen at sale time and
-                                // stopped footing after later settlements.
-                                val rowRemaining = state.ledger?.remainingFor(invoice.id) ?: invoice.remaining
-                                val rowPaid = invoice.total -
-                                    (state.returnsByInvoice[invoice.id] ?: 0.0) - rowRemaining
-                                // 1.5-A1: المتبقي is its OWN element — the
-                                // currency unit prints ONCE per row (on the
-                                // remaining line / chip row), the total and
-                                // paid ride number-only on the first line,
-                                // and a settled invoice says so in words.
-                                Text(
-                                    "المجموع ${Currency.displayNumber(invoice.total, displayUnit)} • المدفوع ${Currency.displayNumber(rowPaid, displayUnit)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (rowRemaining > 0.0) {
-                                    Text(
-                                        "المتبقي ${Currency.displayMoney(rowRemaining, displayUnit)}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                } else {
-                                    MoneyChip("مسدد", settled = true)
-                                }
-                            }
-                        }
+                detailGroupedInvoices.forEach { (bucket, bucketInvoices) ->
+                    stickyHeader(key = "cust_inv_section_$bucket") {
+                        CustomerDetailDateSectionHeader(
+                            label = bucket,
+                            count = bucketInvoices.size
+                        )
+                    }
+                    items(
+                        bucketInvoices,
+                        key = { "inv_${it.first.id}" },
+                        contentType = { "customer_invoice" }
+                    ) { (invoice, rowRemaining) ->
+                        CustomerInvoiceRow(
+                            invoice = invoice,
+                            rowRemaining = rowRemaining,
+                            returnsTotal = state.returnsByInvoice[invoice.id] ?: 0.0,
+                            displayUnit = displayUnit,
+                            onClick = { onOpenInvoice(invoice.id) }
+                        )
                     }
                 }
             }
@@ -572,6 +621,157 @@ private fun TimelineDot(icon: ImageVector, supplier: Boolean = false) {
     ) {
         Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(21.dp))
     }
+}
+
+/**
+ * One invoice row of the customer's history (extracted 1.5-B so the flat
+ * debt-sorted list and the date-sectioned list share one rendering).
+ * Figures are unchanged from the pre-1.5-B row: المتبقي is the truthful
+ * shared-ledger figure (PINNED model), and المدفوع is DERIVED exactly
+ * like the invoice screen (total − this invoice's returns − live
+ * remaining) — the stored invoice.paid is frozen at sale time.
+ */
+@Composable
+private fun CustomerInvoiceRow(
+    invoice: InvoiceEntity,
+    rowRemaining: Double,
+    returnsTotal: Double,
+    displayUnit: DisplayUnit,
+    onClick: () -> Unit
+) {
+    WarmCard(onClick = onClick) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TimelineDot(Icons.Filled.ReceiptLong)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(invoice.serial, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        Numbers.formatDate(invoice.createdAt),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val rowPaid = invoice.total - returnsTotal - rowRemaining
+                // 1.5-A1: المتبقي is its OWN element — the currency unit
+                // prints ONCE per row (on the remaining line / chip row),
+                // the total and paid ride number-only on the first line,
+                // and a settled invoice says so in words.
+                Text(
+                    "المجموع ${Currency.displayNumber(invoice.total, displayUnit)} • المدفوع ${Currency.displayNumber(rowPaid, displayUnit)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (rowRemaining > 0.0) {
+                    Text(
+                        "المتبقي ${Currency.displayMoney(rowRemaining, displayUnit)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    MoneyChip("مسدد", settled = true)
+                }
+            }
+        }
+    }
+}
+
+/** Sticky date-section header for the customer's invoice history. */
+@Composable
+private fun CustomerDetailDateSectionHeader(label: String, count: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(vertical = 4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                Numbers.int(count),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Debt-findability chip (1.5-B): the shared chip anatomy — 48dp hit box,
+ * terracotta fill when selected, sand otherwise. */
+@Composable
+private fun CustomerDetailDebtChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .height(48.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainer
+                )
+                .padding(horizontal = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                label,
+                style = com.louay.storepos.ui.components.ChipTextStyle,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Date bucket of a timestamp (local calendar): today, yesterday, the
+ * current ISO week (Monday start, excluding today and yesterday),
+ * anything older — the same buckets as the invoices register.
+ */
+private fun customerDetailDateBucket(createdAt: Long): String {
+    val startOfDay: (Calendar) -> Calendar = { cal ->
+        cal.apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+    }
+    val today = startOfDay(Calendar.getInstance())
+    val day = startOfDay(Calendar.getInstance().apply { timeInMillis = createdAt })
+    if (day == today) return "اليوم"
+    val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    if (day == yesterday) return "أمس"
+    val weekStart = (today.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_YEAR, -((get(Calendar.DAY_OF_WEEK) + 5) % 7))
+    }
+    if (!day.before(weekStart)) return "هذا الأسبوع"
+    return "أقدم"
 }
 
 /** One labelled figure of the customer's ledger tiles (paper WarmCard, v4). */
