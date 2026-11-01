@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import com.louay.storepos.licensing.LicenseCore
+import com.louay.storepos.licensing.SignedToken
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +37,8 @@ val LicenseStatus.canSell: Boolean
 
 /** Outcome of one activation attempt (see [LicenseManager.verify]). */
 sealed interface VerifyResult {
-    data object SUCCESS : VerifyResult
+    /** Redemption landed; [daysGranted] is what this credential added (30 legacy/monthly token, 365 annual token). */
+    data class SUCCESS(val daysGranted: Long) : VerifyResult
     data object WRONG : VerifyResult
     data object ALREADY_USED : VerifyResult
     data class LOCKED(val minutesLeft: Int) : VerifyResult
@@ -54,8 +56,14 @@ sealed interface IdentityCheckResult {
 
 /**
  * Offline licensing engine: owns the trial/paid clocks, the redeemed-code
- * set, and the attempt throttle. Verification is fully offline — codes
- * are checked by [LicenseCore] against the current profile identity.
+ * set, and the attempt throttle. Verification is fully offline and DUAL:
+ * developer-signed Ed25519 tokens ([SignedToken]) are the live format,
+ * while legacy HMAC codes ([LicenseCore]) keep redeeming only until
+ * their sunset day ([LicenseCore.LEGACY_SUNSET_DAY], judged on the
+ * trusted effective day, never the raw wall clock). Both formats bind
+ * to the current profile identity and share the redeemed set and the
+ * throttle; a token's redemption is recorded by its token id ("T:…")
+ * in the same comma-joined set that stores legacy issue months.
  *
  * THE CLOCK. "Today" (effectiveDay) is the LATER of two independent day
  * counters, so neither can be wound back:
@@ -241,21 +249,26 @@ class LicenseManager(
     }
 
     /**
-     * Checks a typed code against the current profile identity. Codes are
-     * tried against candidate ISSUE months spanning the previous month
-     * through 12 months ahead of the effective day's month: the window
-     * absorbs clock skew between the generator and the buyer's device,
-     * and lets a buyer who prepaid a year enter all 12 codes the same
-     * day (each still redeems exactly once and stacks +30 days). A code
-     * whose issue month was already redeemed is [VerifyResult.ALREADY_USED]
-     * (each code pays once; re-typing it is not a wrong-code attempt and
-     * does not feed the throttle). A fresh match grants 30 days:
-     * paidUntilDay = max(paidUntilDay, effectiveDay − 1) + 30, so renewing
-     * early stacks onto the remaining window instead of wasting it. The
-     * identity snapshot is stored as a redemption record only — paid days
-     * stay honored even if the owner later edits the shop name/phone
-     * (future codes simply bind to the new identity). Failures count
-     * toward a lockout: 5 fails → 15 minutes, 8 fails → 60 minutes.
+     * Checks a typed/pasted credential against the current profile
+     * identity. A signed token ([SignedToken]) is verified by its
+     * Ed25519 signature and grants the days sealed inside it (30 or
+     * 365); a legacy code is tried against candidate ISSUE months
+     * spanning the previous month through 12 months ahead of the
+     * effective day's month (the same window a token's issue month must
+     * fall into): the window absorbs clock skew between the generator
+     * and the buyer's device, and lets a buyer who prepaid a year enter
+     * all 12 monthly credentials the same day (each still redeems
+     * exactly once and stacks its days). A credential that was already
+     * redeemed is [VerifyResult.ALREADY_USED] (each pays once;
+     * re-typing it is not a wrong-code attempt and does not feed the
+     * throttle). A fresh redemption extends the paid window by the
+     * credential's days: paidUntilDay = max(paidUntilDay,
+     * effectiveDay − 1) + days, so renewing early stacks onto the
+     * remaining window instead of wasting it. The identity snapshot is
+     * stored as a redemption record only — paid days stay honored even
+     * if the owner later edits the shop name/phone (future credentials
+     * simply bind to the new identity). Failures count toward a
+     * lockout: 5 fails → 15 minutes, 8 fails → 60 minutes.
      */
     suspend fun verify(rawCode: String): VerifyResult =
         writeMutex.withLock { verifyLocked(rawCode) }
@@ -264,9 +277,10 @@ class LicenseManager(
      * Wave C task 6 — PIN recovery, identity proof WITHOUT redemption:
      * checks a typed code against the current profile identity over the
      * same issue-month window as [verify] (−1..+12 months), but NEVER
-     * grants paid days and NEVER marks the month redeemed — a code used
-     * to recover a forgotten PIN stays fully redeemable afterwards for
-     * its 30 days. A code whose month is already redeemed is
+     * grants paid days and NEVER marks the credential redeemed — a code
+     * used to recover a forgotten PIN stays fully redeemable afterwards
+     * for its paid days (30, or 365 for an annual token). A credential
+     * that is already redeemed is
      * [IdentityCheckResult.ALREADY_USED]: recovery needs a FRESH code
      * from the developer, so a code that leaked or was forwarded after
      * use cannot reopen the lock. Failed attempts feed the SAME
@@ -296,6 +310,30 @@ class LicenseManager(
                 .split(',')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
+            // Signed tokens are accepted for identity proof on the same
+            // terms as redemption (genuine signature + this shop's
+            // identity + issue month inside the −1..+12 window), minus
+            // the redemption itself: nothing is marked used, no paid
+            // day moves. A spent token is ALREADY_USED, like a spent
+            // legacy code.
+            val token = SignedToken.parse(rawCode)
+            if (token != null) {
+                return@withLock if (
+                    SignedToken.verify(token) && tokenBindingOk(token, profile, effectiveMonth)
+                ) {
+                    if (token.redemptionId in redeemed) {
+                        IdentityCheckResult.ALREADY_USED
+                    } else {
+                        IdentityCheckResult.MATCH
+                    }
+                } else {
+                    identityFailure(base, nowMs)
+                }
+            }
+            // Legacy codes prove identity only while the format lives.
+            if (!LicenseCore.legacyCodesAccepted(effectiveDay)) {
+                return@withLock identityFailure(base, nowMs)
+            }
             val candidates = (ISSUE_WINDOW_PAST..ISSUE_WINDOW_FUTURE).map {
                 effectiveMonth.plusMonths(it.toLong())
             }
@@ -309,25 +347,7 @@ class LicenseManager(
                 }
             }
             // Same throttle as verify(), minus any license write.
-            val fails = base.fails + 1
-            var lockoutUntil = base.lockoutUntil
-            var triggeredMinutes = 0
-            when {
-                fails >= 8 -> {
-                    lockoutUntil = nowMs + 60 * 60_000L
-                    triggeredMinutes = 60
-                }
-                fails >= 5 -> {
-                    lockoutUntil = nowMs + 15 * 60_000L
-                    triggeredMinutes = 15
-                }
-            }
-            settingsRepository.saveLicensePrefs(base.copy(fails = fails, lockoutUntil = lockoutUntil))
-            return@withLock if (triggeredMinutes > 0) {
-                IdentityCheckResult.LOCKED(minutesLeft = triggeredMinutes)
-            } else {
-                IdentityCheckResult.NO_MATCH
-            }
+            return@withLock identityFailure(base, nowMs)
         }
 
     private suspend fun verifyLocked(rawCode: String): VerifyResult {
@@ -349,6 +369,38 @@ class LicenseManager(
             .split(',')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
+        // Signed tokens are judged FIRST and by their own rules alone:
+        // an input carrying a token never falls through to the legacy
+        // path. Genuine signature + identity binding + issue month in
+        // the same −1..+12 window as legacy codes; the granted days come
+        // from inside the signature (30 monthly / 365 annual) and land
+        // on the same stacking rule as a legacy redemption. Single use
+        // is enforced by the token's redemption id in the shared set.
+        val token = SignedToken.parse(rawCode)
+        if (token != null) {
+            if (!SignedToken.verify(token) || !tokenBindingOk(token, profile, effectiveMonth)) {
+                return verifyFailure(base, nowMs)
+            }
+            if (token.redemptionId in redeemed) return VerifyResult.ALREADY_USED
+            val newUntil = maxOf(base.paidUntilDay, effectiveDay - 1) + token.days
+            settingsRepository.saveLicensePrefs(
+                base.copy(
+                    paidUntilDay = newUntil,
+                    redeemedMonths = (redeemed + token.redemptionId).joinToString(","),
+                    name = profile.storeName,
+                    phone = profile.ownerPhone,
+                    fails = 0,
+                    lockoutUntil = 0L
+                )
+            )
+            return VerifyResult.SUCCESS(daysGranted = token.days.toLong())
+        }
+        // Legacy HMAC codes redeem only until the sunset day (judged on
+        // the trusted effective day — see LicenseCore.LEGACY_SUNSET_DAY);
+        // after it, a legacy-shaped attempt is just a failed attempt.
+        if (!LicenseCore.legacyCodesAccepted(effectiveDay)) {
+            return verifyFailure(base, nowMs)
+        }
         // Issue-month window: the previous month through 12 months ahead,
         // so a buyer who prepaid a year of codes can enter them all today.
         val candidates = (ISSUE_WINDOW_PAST..ISSUE_WINDOW_FUTURE).map {
@@ -368,9 +420,41 @@ class LicenseManager(
                         lockoutUntil = 0L
                     )
                 )
-                return VerifyResult.SUCCESS
+                return VerifyResult.SUCCESS(daysGranted = PAID_DAYS)
             }
         }
+        return verifyFailure(base, nowMs)
+    }
+
+    /**
+     * The binding test a signed token must pass beyond its signature:
+     * the payload's identity equals the CURRENT profile identity under
+     * the same canonicalization the generator applied, and its issue
+     * month sits inside the legacy acceptance window (−1..+12 months
+     * around the effective month) — the window absorbs generator/device
+     * clock skew and keeps prepaid credentials enterable, identically
+     * for both formats.
+     */
+    private fun tokenBindingOk(
+        token: SignedToken.Parsed,
+        profile: SessionState,
+        effectiveMonth: YearMonth
+    ): Boolean {
+        if (token.name != LicenseCore.normalizeShopName(profile.storeName)) return false
+        if (token.phone != LicenseCore.normalizePhone(profile.ownerPhone)) return false
+        val month = runCatching { YearMonth.parse(token.issueMonth) }.getOrNull() ?: return false
+        val first = effectiveMonth.plusMonths(ISSUE_WINDOW_PAST.toLong())
+        val last = effectiveMonth.plusMonths(ISSUE_WINDOW_FUTURE.toLong())
+        return !month.isBefore(first) && !month.isAfter(last)
+    }
+
+    /**
+     * Shared failed-attempt bookkeeping for BOTH verification entry
+     * points and BOTH credential formats: increments the fail counter,
+     * arms the lockout (5 fails → 15 minutes, 8 fails → 60 minutes),
+     * persists, and reports the lockout length when one just triggered.
+     */
+    private fun throttleAfterFailure(base: LicensePrefs, nowMs: Long): Pair<LicensePrefs, Int> {
         val fails = base.fails + 1
         var lockoutUntil = base.lockoutUntil
         var triggeredMinutes = 0
@@ -384,11 +468,28 @@ class LicenseManager(
                 triggeredMinutes = 15
             }
         }
-        settingsRepository.saveLicensePrefs(base.copy(fails = fails, lockoutUntil = lockoutUntil))
-        return if (triggeredMinutes > 0) {
-            VerifyResult.LOCKED(minutesLeft = triggeredMinutes)
+        return base.copy(fails = fails, lockoutUntil = lockoutUntil) to triggeredMinutes
+    }
+
+    /** Persists one failed redemption attempt and shapes its result. */
+    private suspend fun verifyFailure(base: LicensePrefs, nowMs: Long): VerifyResult {
+        val (updated, minutes) = throttleAfterFailure(base, nowMs)
+        settingsRepository.saveLicensePrefs(updated)
+        return if (minutes > 0) {
+            VerifyResult.LOCKED(minutesLeft = minutes)
         } else {
             VerifyResult.WRONG
+        }
+    }
+
+    /** Persists one failed identity attempt and shapes its result. */
+    private suspend fun identityFailure(base: LicensePrefs, nowMs: Long): IdentityCheckResult {
+        val (updated, minutes) = throttleAfterFailure(base, nowMs)
+        settingsRepository.saveLicensePrefs(updated)
+        return if (minutes > 0) {
+            IdentityCheckResult.LOCKED(minutesLeft = minutes)
+        } else {
+            IdentityCheckResult.NO_MATCH
         }
     }
 
