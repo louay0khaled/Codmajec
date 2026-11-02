@@ -383,7 +383,8 @@ private fun V3SettingsRow(
     label: String,
     modifier: Modifier = Modifier,
     searchable: Boolean = true,
-    trailing: @Composable () -> Unit
+    supportingText: String? = null,
+    trailing: @Composable () -> Unit = {}
 ) {
     // Search gate: while a query is active, a row whose own Arabic label
     // doesn't match hides itself. [searchable] = false opts out — for rows
@@ -411,14 +412,38 @@ private fun V3SettingsRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontFamily = BalooFamily,
-                fontWeight = FontWeight.SemiBold
-            ),
-            modifier = Modifier.weight(1f)
-        )
+        // A long VALUE text must never ride in [trailing]: unweighted
+        // trailing children are measured before the weighted label, so a
+        // long value (the license status sentence) claimed the whole row
+        // and starved the label into a letter-by-letter vertical column
+        // (owner screenshot on build 178). Rows with a long value pass it
+        // as [supportingText] instead — the label keeps its natural
+        // width and the value gets its own full-width line beneath it.
+        if (supportingText != null) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = BalooFamily,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+                Text(
+                    supportingText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = BalooFamily,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                modifier = Modifier.weight(1f)
+            )
+        }
         trailing()
     }
 }
@@ -1062,14 +1087,9 @@ fun SettingsScreen(container: AppContainer) {
                 V3SettingsRow(
                     icon = Icons.Filled.WorkspacePremium,
                     label = "الاشتراك والتفعيل",
-                    modifier = Modifier.clickable { showActivation = true }
-                ) {
-                    Text(
-                        licenseStatusLabel(licenseStatus),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                    modifier = Modifier.clickable { showActivation = true },
+                    supportingText = licenseStatusLabel(licenseStatus)
+                )
             },
 
             // ================= ٢) المظهر =================

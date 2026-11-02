@@ -40,7 +40,7 @@ import com.louay.storepos.ui.components.AppSheet
 import com.louay.storepos.ui.components.PremiumTextField
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.SandButton
-import java.time.LocalDate
+import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 
 /**
@@ -232,26 +232,14 @@ fun ActivationContent(
 /** The one functional status line — shared by the sheet, the POS strip and Settings. */
 fun licenseStatusLabel(status: LicenseStatus): String = when (status) {
     is LicenseStatus.Active ->
-        "الاشتراك مفعّل — حتى " + humanDayLabel(status.untilDay)
+        // Owner law (2026-11-02): dates display as yyyy/MM/dd digits
+        // only — no month names. The date run is LRM-wrapped so the
+        // digit/slash sequence can never be reordered inside the
+        // Arabic sentence (same U+200E guard as XlsxWriter's numbers).
+        "الاشتراك مفعّل — حتى " + "‎" + Numbers.formatEpochDay(status.untilDay) + "‎"
     is LicenseStatus.Trial -> "فترة تجريبية — متبقي ${daysLeftLabel(status.daysLeft)}"
     is LicenseStatus.Expired -> if (status.wasActive) "انتهى الاشتراك" else "انتهت الفترة التجريبية"
 }
-
-/**
- * Human date for owners (1.5 A2): «23 تشرين الثاني 2026» — Arabic
- * month name, English digits, no ISO yyyy-MM-dd machine format.
- * The month table is hardcoded (Levantine names, the owner's market)
- * so the label never depends on the device locale.
- */
-private fun humanDayLabel(epochDay: Long): String {
-    val date = LocalDate.ofEpochDay(epochDay)
-    return "${date.dayOfMonth} ${ARABIC_MONTHS[date.monthValue - 1]} ${date.year}"
-}
-
-private val ARABIC_MONTHS = listOf(
-    "كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران",
-    "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"
-)
 
 /**
  * Locates a signed token (SP1.<base32>.<base32>) inside pasted text —

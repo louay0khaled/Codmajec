@@ -108,10 +108,21 @@ object Numbers {
     }
 
     fun formatDateTime(timestamp: Long): String =
-        SimpleDateFormat("dd/MM/yyyy - hh:mm a", Locale.US).format(Date(timestamp))
+        SimpleDateFormat("yyyy/MM/dd - hh:mm a", Locale.US).format(Date(timestamp))
 
     fun formatDate(timestamp: Long): String =
-        SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date(timestamp))
+        SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(timestamp))
+
+    /**
+     * Calendar day (epoch-day, as the licensing core counts) in the ONE
+     * display format the owner allows: yyyy/MM/dd, English digits, no
+     * month names anywhere (owner law, 2026-11-02). Built from LocalDate
+     * fields so no timezone can shift the day.
+     */
+    fun formatEpochDay(epochDay: Long): String {
+        val d = java.time.LocalDate.ofEpochDay(epochDay)
+        return "%04d/%02d/%02d".format(Locale.US, d.year, d.monthValue, d.dayOfMonth)
+    }
 
     fun todayFileStamp(): String =
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())

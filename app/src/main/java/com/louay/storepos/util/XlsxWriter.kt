@@ -97,8 +97,8 @@ object XlsxWriter {
     private const val STYLE_MONEY = 4  // #,##0.00
     private const val STYLE_TOTAL_MONEY = 5 // bold #,##0.00 (totals row, 1.5 A2)
     private const val STYLE_TOTAL_LABEL = 6 // bold plain (totals label, 1.5 A2)
-    private const val STYLE_DATE_TIME = 7 // yyyy-mm-dd hh:mm (1.5 wave B)
-    private const val STYLE_DATE = 8 // yyyy-mm-dd (1.5 wave B)
+    private const val STYLE_DATE_TIME = 7 // yyyy/mm/dd hh:mm (owner numeric-date law)
+    private const val STYLE_DATE = 8 // yyyy/mm/dd (owner numeric-date law)
     // Alternating-row (zebra) variants, 1.5 wave B: the same formats on
     // the cream stripe fill, so long registers stay readable row by row.
     private const val STYLE_TEXT_STRIPE = 9
@@ -335,8 +335,8 @@ object XlsxWriter {
             """<numFmt numFmtId="164" formatCode="#,##0"/>""" +
             """<numFmt numFmtId="165" formatCode="#,##0.###"/>""" +
             """<numFmt numFmtId="166" formatCode="#,##0.00"/>""" +
-            """<numFmt numFmtId="167" formatCode="yyyy-mm-dd hh:mm"/>""" +
-            """<numFmt numFmtId="168" formatCode="yyyy-mm-dd"/>""" +
+            """<numFmt numFmtId="167" formatCode="yyyy/mm/dd hh:mm"/>""" +
+            """<numFmt numFmtId="168" formatCode="yyyy/mm/dd"/>""" +
             """</numFmts>""" +
             """<fonts count="3">""" +
             """<font><sz val="11"/><name val="Calibri"/></font>""" +

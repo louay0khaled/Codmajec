@@ -333,11 +333,14 @@ class AiReadTools(
         ).take(limit)
     }
 
+    // Display strings quoted back to the owner: the house numeric-date
+    // law (yyyy/MM/dd) applies here too — the internal yyyy-MM-dd
+    // grouping keys below are a different, invisible mechanism.
     private fun dateTime(millis: Long): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(millis))
+        SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(Date(millis))
 
     private fun dateOnly(millis: Long): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+        SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(millis))
 
     // ------------------------------------------------------------------
     // Products / stock

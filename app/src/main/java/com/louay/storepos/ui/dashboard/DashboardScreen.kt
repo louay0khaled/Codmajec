@@ -905,7 +905,8 @@ fun DashboardScreen(
  * Shop identity row (v4): lives INSIDE the floating paper card over the
  * caramel band — logo in a sand disc, store name in Baloo (headline
  * role), phone + today's date as the caption (Arabic weekday +
- * dd/MM/yyyy with ENGLISH numerals, per house rule).
+ * yyyy/MM/dd with ENGLISH numerals via the shared [Numbers] formatter,
+ * per the owner's numeric-date law).
  */
 @Composable
 private fun ShopHeaderBand(storeName: String, phone: String, logoPath: String) {
@@ -914,7 +915,7 @@ private fun ShopHeaderBand(storeName: String, phone: String, logoPath: String) {
     )
     val now = Calendar.getInstance()
     val todayLabel = "${weekdayNames[now.get(Calendar.DAY_OF_WEEK) - 1]} • " +
-        SimpleDateFormat("dd/MM/yyyy", Locale.US).format(now.time)
+        Numbers.formatDate(now.timeInMillis)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
