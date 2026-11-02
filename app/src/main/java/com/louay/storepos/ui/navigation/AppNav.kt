@@ -332,12 +332,17 @@ private fun MainShell(container: AppContainer) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        // Owner order (2026-11-02): the drawer NEVER opens by a screen
+        // Owner orders (2026-11-02): the drawer NEVER opens by a screen
         // swipe — the edge drag fought the bottom bar's own slide
         // gesture. It opens from its buttons only: the top-bar menu
-        // button and the bar's «المزيد» cell. No route or drawer
-        // content changes; rows inside still close it on tap.
-        gesturesEnabled = false,
+        // button and the bar's «المزيد» cell. But once OPEN it must
+        // dismiss like any drawer (refinement, same day): a tap on the
+        // empty scrim area beside it, or a swipe back toward the edge
+        // it came from. So gestures are enabled exactly while the
+        // drawer is open and disabled while it is closed — closed ⇒ no
+        // gesture can open it; open ⇒ scrim tap + close-swipe work.
+        // Rows inside still close it on tap.
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             ModalDrawerSheet(
                 // Material3 names this `drawerContainerColor` (NOT `containerColor`

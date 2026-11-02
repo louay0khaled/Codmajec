@@ -71,20 +71,24 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 43
-        // Commercial release "1.4.0" (owner-ordered 2026-11-01): the whole
-        // 1.4 round — Gemini AI assistant (BYOK), per-invoice pinned
-        // payments («كل شي لحال»), seven full tonal rainbow themes on top
-        // of Warm Artisan, real recorded sound Pack C, unified spring
-        // motion, rotated-barcode scanning, R8-minified builds, and the
-        // re-cut launcher icon (transparent storefront cutout filling the
-        // adaptive-icon bounds over a FULLY TRANSPARENT background layer —
-        // owner's explicit call, 2026-11-01).
+        versionCode = 44
+        // Commercial release "1.4.1" (owner-ordered 2026-11-02): the whole
+        // 1.4 round from "1.4.0" — Gemini AI assistant (BYOK), per-invoice
+        // pinned payments («كل شي لحال»), seven full tonal rainbow themes
+        // on top of Warm Artisan, real recorded sound Pack C, unified
+        // spring motion, rotated-barcode scanning, R8-minified builds, and
+        // the re-cut launcher icon — PLUS the post-1.4.0 rounds: the
+        // customizable bottom bar (live-switch slide, 0.3s long-press,
+        // ordered 1–5 shortcuts), Ed25519 signed-token activation
+        // (SP1 — now the ONLY accepted credential: the legacy HMAC codes
+        // were removed outright by owner order), PIN recovery by signed
+        // token, numeric yyyy/MM/dd dates everywhere, and drawer
+        // close-gestures restored while open (open-by-swipe stays off).
         // Signed locally with the project keystore; CI artifacts stay
         // unsigned. Commercial numbering restarted at "1.1.1" (owner's
         // explicit decision — not a typo for 1.11.x); versionCode rises
         // monotonically.
-        versionName = "1.4.0"
+        versionName = "1.4.1"
         vectorDrawables {
             useSupportLibrary = true
         }

@@ -115,8 +115,8 @@ fun ActivationContent(
         }
         val granted = grantedText
         if (granted == null) {
-        // 1.5 A2: codes arrive via WhatsApp — pasting beats typing 16
-        // characters by hand, the most error-prone step of this action.
+        // Tokens arrive via WhatsApp — pasting beats typing a long
+        // signed token by hand, the most error-prone step of this action.
         val clipboard = LocalClipboardManager.current
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -141,13 +141,13 @@ fun ActivationContent(
                 Text("لصق الكود")
             }
         }
-        // The code is Latin/digits: the field runs LTR even inside the
+        // The token is Latin/digits: the field runs LTR even inside the
         // RTL UI. 1.5 A2: the app's PremiumTextField (the sand field
-        // every other form uses) instead of a hand-rolled TextField;
-        // legacy codes are auto-grouped XXXX-XXXX-XXXX-XXXX as they are
-        // typed or pasted (LicenseCore.matches normalizes, so grouping
-        // is display-only and can never break verification), while a
-        // pasted signed token is extracted whole by formatCodeInput.
+        // every other form uses) instead of a hand-rolled TextField; a
+        // pasted signed token — or a whole WhatsApp message carrying
+        // one — is extracted whole by formatCodeInput, and verification
+        // re-extracts it the same way in SignedToken.parse, so pasting
+        // can never break it.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             PremiumTextField(
                 value = code,
@@ -209,7 +209,7 @@ fun ActivationContent(
         } else {
             // Redemption landed: say plainly what the credential added
             // (the granted days come from the credential itself — a
-            // month for a monthly code/token, a year for the annual
+            // month for a monthly token, a year for the annual
             // token) and let the owner close the sheet himself, instead
             // of the sheet vanishing before the news can be read. The
             // status line above has already recomputed to the new
@@ -250,18 +250,13 @@ private val TOKEN_PATTERN = Regex("SP1\\.[A-Z0-9]+\\.[A-Z0-9]+", RegexOption.IGN
 /**
  * Display form of a typed or pasted credential. A pasted signed token —
  * or a whole WhatsApp message carrying one — is extracted VERBATIM
- * (uppercased): the legacy grouping/truncation below would destroy a
- * ~190-character token, which is pasted, never typed. Legacy codes keep
- * their display form: uppercase alphanumerics, 16 chars max, grouped
- * XXXX-XXXX-XXXX-XXXX as they are entered.
+ * (uppercased), because a ~190-character token is pasted, never typed.
+ * Any other input is shown as typed, trimmed; SignedToken.parse finds
+ * no token in it and verification rejects it as a plain failed attempt.
  */
 private fun formatCodeInput(raw: String): String {
     TOKEN_PATTERN.find(raw)?.let { return it.value.uppercase() }
-    return raw.uppercase()
-        .filter { it.isLetterOrDigit() }
-        .take(16)
-        .chunked(4)
-        .joinToString("-")
+    return raw.trim()
 }
 
 /** Human phrasing of what a just-redeemed credential added. */
