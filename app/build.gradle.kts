@@ -71,7 +71,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 44
+        versionCode = 45
         // Commercial release "1.4.1" (owner-ordered 2026-11-02): the whole
         // 1.4 round from "1.4.0" — Gemini AI assistant (BYOK), per-invoice
         // pinned payments («كل شي لحال»), seven full tonal rainbow themes
@@ -88,7 +88,28 @@ android {
         // unsigned. Commercial numbering restarted at "1.1.1" (owner's
         // explicit decision — not a typo for 1.11.x); versionCode rises
         // monotonically.
-        versionName = "1.4.1"
+        //
+        // Dev "1.4.2-dev.1" (2026-11-08, owner-ordered improvement round
+        // from the ten-slice Artemis design review): (A) change due at
+        // payment — an optional tendered amount with a LIVE «الباقي
+        // للزبون» figure and a change step after the sale, while the
+        // recorded payment stays capped at the invoice's due (the
+        // pinned «كل شي لحال» law is untouched; SalesRepository is
+        // unchanged); (B) MoneyText can no longer clip a figure
+        // silently (wrap, then Visible overflow); (C) accent tokens
+        // re-tuned so status badges and the equivalent-currency line
+        // clear WCAG 4.5 in both schemes; (D) the Dashboard gained a
+        // real error state with retry (loading/error no longer pose
+        // as empty or as zeros); (E) EmptyState gained an optional
+        // action slot, wired on Inventory and POS empties; (F) body
+        // line-height floor 1.6; (G) every raw AlertDialog unified
+        // onto AppDialog; (H) POS header compressed ~42dp; (I) thermal
+        // printing gained genuinely separate measured 58mm/80mm
+        // templates (58 output is byte-identical to before); (J) the
+        // AI assistant's ai_actions audit log got its Wave-4 screen
+        // (read-only — undo stays deferred: reversibleJson is bespoke
+        // per tool and the DAO is append-only by design).
+        versionName = "1.4.2-dev.1"
         vectorDrawables {
             useSupportLibrary = true
         }

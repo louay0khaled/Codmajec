@@ -54,13 +54,14 @@ import com.louay.storepos.data.session.AppTheme
 // and surfaceContainer of the mode. Every new value clears ≥ 4.5:1 on
 // all four; the two dark values additionally clear the whole dark
 // container ladder, and the light values clear containerHigh too.
-// RESIDUAL GAP (disclosed, not hidden): on the DARKEST tinted light
-// container (surfaceContainerHighest, artisan #EAD09E) the light tokens
-// still fall short (success 4.37, warning 4.08, danger 4.38 — all < 4.5).
-// Accent text on those darkest cards is the one remaining case; it needs
-// a call-site rule (never place accent text on containerHighest), which
-// lives outside this file and is flagged in the report, not silently
-// fixed here.
+// RESIDUAL GAP — CLOSED by 1.5-C (below): the gap recorded here
+// (direct text on the darkest light container, surfaceContainerHighest
+// #EAD09E: success 4.37, warning 4.08, danger 4.38) is gone with the
+// 1.5-C values — direct text there now reads 5.84 / 5.79 / 6.01, and
+// the badge model that motivated 1.5-C (text on a 14% tint of itself
+// composited over the card) clears ≥ 4.5:1 on EVERY container of both
+// modes (worst case 4.75:1, per-token tables below). No call-site
+// surface ban is needed anymore.
 //
 // The legacy single-value vals are kept UNCHANGED so existing call
 // sites still compile, but are deprecated: new code must read
@@ -85,9 +86,18 @@ data class SemanticColors(
 // Light mode: each value deepened one-to-two steps inside its hue family
 // vs the original until it clears ≥ 4.5:1 on surface, background,
 // surfaceVariant and surfaceContainer (see contrast table in the 1.5-B report).
-val AccentGreenLight = Color(0xFF146B40)
-val AccentAmberLight = Color(0xFF8F5400)
-val AccentRedLight = Color(0xFFB71C1C)
+// 1.5-C (badge fix, recomputed from these values, WCAG luminance +
+// alpha compositing): a status badge does NOT sit on the bare card —
+// its text sits on a 14% tint of ITSELF over the card (StatusBadge /
+// StockChip, Components.kt), and the 1.5-B values collapsed there:
+// on surfaceContainer 4.48 / 4.23 / 4.37 and on surfaceContainerHighest
+// 3.64 / 3.45 / 3.57 (all < 4.5). Deepened ~20% further inside the same
+// hue families, the badge ratios become: surfaceContainer
+// 5.85 / 5.83 / 5.88, surfaceContainerHighest 4.75 / 4.75 / 4.79 —
+// ≥ 4.5:1 on every light container, tint included.
+val AccentGreenLight = Color(0xFF105633)
+val AccentAmberLight = Color(0xFF6E4100)
+val AccentRedLight = Color(0xFF911616)
 val LightSemanticColors = SemanticColors(
     success = AccentGreenLight,
     warning = AccentAmberLight,
@@ -96,9 +106,15 @@ val LightSemanticColors = SemanticColors(
 
 // Dark mode: each value lightened inside its hue family until it clears
 // ≥ 4.5:1 on every dark surface, including surfaceContainerHighest.
-val AccentGreenDark = Color(0xFF4CCB8A)
-val AccentAmberDark = Color(0xFFF0A93B)
-val AccentRedDark = Color(0xFFFF9E8A)
+// 1.5-C (badge fix, same recomputation as the light block): direct
+// text passed (4.93 / 5.04 / 5.07 on surfaceContainerHighest) but the
+// 14% self-tint badge on that darkest card fell to 3.98 / 3.89 / 3.92.
+// Lightened toward white inside the same hue families, the badge on
+// surfaceContainerHighest now reads 4.77 / 4.77 / 4.77 and direct text
+// 6.30 / 6.50 / 6.49 — ≥ 4.5:1 on every dark container, tint included.
+val AccentGreenDark = Color(0xFF89DDB2)
+val AccentAmberDark = Color(0xFFF5C882)
+val AccentRedDark = Color(0xFFFFC0B3)
 val DarkSemanticColors = SemanticColors(
     success = AccentGreenDark,
     warning = AccentAmberDark,
@@ -178,7 +194,12 @@ val artisanLightScheme: ColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFF7E9CF),
     surfaceContainerHigh = Color(0xFFF1DDB2),
     surfaceContainerHighest = Color(0xFFEAD09E),
-    inverseSurface = Color(0xFF7C3A12),
+    // 1.5-C: bar deepened one step inside the deep-earth family
+    // (#7C3A12 → #6B3010) for the equivalent-currency line, which is
+    // drawn in inverseOnSurface at 65% alpha over this bar: recomputed
+    // 4.27:1 → 4.91:1 at that same 65% (at 75% it reads 5.99:1; the
+    // solid total over the bar rises 7.75:1 → 9.31:1).
+    inverseSurface = Color(0xFF6B3010),
     inverseOnSurface = Color(0xFFFFF3DF),
     inversePrimary = Color(0xFFEFAE5F),
     outline = Color(0xFFDEC9A4),
@@ -218,7 +239,11 @@ val artisanDarkScheme: ColorScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF4A2E13),
     surfaceContainerHighest = Color(0xFF5A3B17),
     inverseSurface = Color(0xFFF3E3C2),
-    inverseOnSurface = Color(0xFF4A2A0E),
+    // 1.5-C: darkened inside the warm-brown family (#4A2A0E → #2E1804)
+    // for the equivalent-currency line at 65% alpha over the light
+    // inverseSurface bar: recomputed 3.95:1 → 4.80:1 at that same 65%
+    // (at 75% it reads 6.53:1; the solid pair rises 10.18:1 → 13.28:1).
+    inverseOnSurface = Color(0xFF2E1804),
     inversePrimary = Color(0xFF8F4517),
     outline = Color(0xFF6E4E26),
     outlineVariant = Color(0xFF4E3517),

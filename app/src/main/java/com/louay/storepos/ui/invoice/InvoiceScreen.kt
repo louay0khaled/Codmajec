@@ -29,8 +29,6 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +69,7 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.isReturnCredit
 import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.BalanceChip
 import com.louay.storepos.ui.components.MoneyText
@@ -826,11 +825,19 @@ private fun InvoiceSettleDialog(
 ) {
     var amountText by remember { mutableStateOf("") }
     var payError by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Filled.Payments, contentDescription = null) },
-        title = { Text("تسديد دفعة لهذه الفاتورة") },
-        text = {
+        title = "تسديد دفعة لهذه الفاتورة",
+        confirmText = "تسجيل الدفعة",
+        onConfirm = {
+            val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+            when {
+                amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                amount > remaining + 0.001 -> payError = "المبلغ أكبر من المتبقي على هذه الفاتورة"
+                else -> onConfirm(amount)
+            }
+        },
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("الفاتورة: $serial")
                 Text("المتبقي على هذه الفاتورة: ${Currency.displayMoney(remaining, displayUnit)}")
@@ -855,19 +862,6 @@ private fun InvoiceSettleDialog(
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
-                when {
-                    amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
-                    amount > remaining + 0.001 -> payError = "المبلغ أكبر من المتبقي على هذه الفاتورة"
-                    else -> onConfirm(amount)
-                }
-            }) { Text("تسجيل الدفعة") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }

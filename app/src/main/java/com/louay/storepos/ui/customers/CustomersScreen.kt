@@ -26,18 +26,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -46,8 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -78,6 +73,7 @@ import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.CustomerFormDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.MoneyText
@@ -855,11 +851,21 @@ fun SupplierSettleDialog(
 ) {
     var amountText by remember { mutableStateOf("") }
     var payError by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Filled.MoneyOff, contentDescription = null) },
-        title = { Text("تسديد دفعة") },
-        text = {
+        title = "تسديد دفعة",
+        confirmText = "تسجيل الدفعة",
+        onConfirm = {
+            // v1.3: the field is denominated in the display unit —
+            // convert back to canonical OLD before validating/storing.
+            val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+            when {
+                amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                amount > outstanding + 0.001 -> payError = "المبلغ أكبر من المستحق الحالي"
+                else -> onConfirm(amount)
+            }
+        },
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("المورّد: $supplierName")
                 Text("المستحق الحالي: ${Currency.displayMoney(outstanding, displayUnit)}")
@@ -886,29 +892,6 @@ fun SupplierSettleDialog(
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        },
-        confirmButton = {
-            // 1.5-A1: the money action is a FILLED button, not a text link.
-            Button(
-                onClick = {
-                    // v1.3: the field is denominated in the display unit —
-                    // convert back to canonical OLD before validating/storing.
-                    val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
-                    when {
-                        amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
-                        amount > outstanding + 0.001 -> payError = "المبلغ أكبر من المستحق الحالي"
-                        else -> onConfirm(amount)
-                    }
-                },
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) { Text("تسجيل الدفعة") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
@@ -931,11 +914,26 @@ fun SupplierFormDialog(
     var phone by remember { mutableStateOf(initial?.phone ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text(if (initial == null) "إضافة مورّد" else "تعديل مورّد") },
-        text = {
+        title = if (initial == null) "إضافة مورّد" else "تعديل مورّد",
+        confirmText = "حفظ",
+        onConfirm = {
+            when {
+                name.isBlank() -> error = "اسم المورّد مطلوب"
+                phone.isNotBlank() && !Numbers.isValidPhone(phone) ->
+                    error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
+                else -> onSave(
+                    SupplierEntity(
+                        id = initial?.id ?: 0,
+                        name = name.trim(),
+                        phone = phone,
+                        createdAt = initial?.createdAt ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        },
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumTextField(
                     value = name,
@@ -957,26 +955,6 @@ fun SupplierFormDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                when {
-                    name.isBlank() -> error = "اسم المورّد مطلوب"
-                    phone.isNotBlank() && !Numbers.isValidPhone(phone) ->
-                        error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
-                    else -> onSave(
-                        SupplierEntity(
-                            id = initial?.id ?: 0,
-                            name = name.trim(),
-                            phone = phone,
-                            createdAt = initial?.createdAt ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-            }) { Text("حفظ") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }

@@ -20,12 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.ai.GeminiClient
+import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.PrimaryButton
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -111,16 +110,13 @@ fun AiSetupWizardDialog(onDismiss: () -> Unit, container: AppContainer? = null) 
     var testBusy by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<String?>(null) }
     var testOk by remember { mutableStateOf(false) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                "إنشاء مفتاح Gemini المجاني",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
+        title = "إنشاء مفتاح Gemini المجاني",
+        confirmText = "فهمت",
+        onConfirm = onDismiss,
+        dismissText = null,
+        content = {
             Column(
                 modifier = Modifier
                     .heightIn(max = 460.dp)
@@ -297,9 +293,6 @@ fun AiSetupWizardDialog(onDismiss: () -> Unit, container: AppContainer? = null) 
                 )
                 Spacer(Modifier.height(2.dp))
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("فهمت") }
         }
     )
 }

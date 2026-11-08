@@ -29,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Card
@@ -78,9 +80,11 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Store
 import com.louay.storepos.ui.components.ArtisanHeaderBand
+import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.MoneyHero
+import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.SegmentedGroup
 import com.louay.storepos.ui.components.ShimmerBox
@@ -91,20 +95,25 @@ import com.louay.storepos.ui.components.entranceRise
 import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.theme.BalooFamily
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
+import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -189,33 +198,68 @@ class DashboardViewModel(
         }
     }
 
+    // ---- Dashboard load state (state contract, slice-08 item D):
+    // error != loading != empty. Every repository flow below is guarded
+    // the POS/Inventory way (.catch + CrashTrap) and reports into these
+    // flags, and every flow re-runs from [retryTick]: a failure completes
+    // its guarded flow, so only a fresh subscription through the SAME
+    // builders can load again — [retry] bumps the tick and flatMapLatest
+    // does the rest. The error is STICKY: cleared only by retry(), never
+    // by a sibling flow's success, so one dead flow can never be masked
+    // by another flow still emitting.
+    private val retryTick = MutableStateFlow(0)
+
+    /** True once any guarded dashboard flow has emitted real data. */
+    val dashboardLoaded = MutableStateFlow(false)
+
+    /** Non-null = the dashboard's data could not be loaded. */
+    val dashboardError = MutableStateFlow<String?>(null)
+
+    fun retry() {
+        dashboardError.value = null
+        dashboardLoaded.value = false
+        retryTick.value += 1
+    }
+
+    private fun <T> Flow<T>.dashboardGuard(tag: String): Flow<T> =
+        onEach { dashboardLoaded.value = true }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                CrashTrap.recordNonFatal(e, tag)
+                dashboardError.value = "تعذّر تحميل بيانات اليوم"
+            }
+
     // Debts vs customer credits (v1.8.1): the two signed sides of the shared
     // per-customer balances (PaymentDao.observeCustomerBalances — returns
     // deducted, lump مرتجع rows excluded, refunded cash added back). Debts
     // sum the POSITIVE balances only; credits sum the absolute NEGATIVE
     // ones. No single clamped figure anywhere.
-    val stats: StateFlow<DashboardStats?> = combine(
-        storeRepository.observeProductCount(),
-        storeRepository.observeCustomerCount(),
-        salesRepository.observeCustomerBalances()
-    ) { products, customers, balances ->
-        DashboardStats(
-            productCount = products,
-            customerCount = customers,
-            outstandingDebts = balances.sumOf { maxOf(0.0, it.balance) },
-            customerCredits = balances.sumOf { maxOf(0.0, -it.balance) }
-        )
+    val stats: StateFlow<DashboardStats?> = retryTick.flatMapLatest {
+        combine(
+            storeRepository.observeProductCount(),
+            storeRepository.observeCustomerCount(),
+            salesRepository.observeCustomerBalances()
+        ) { products, customers, balances ->
+            DashboardStats(
+                productCount = products,
+                customerCount = customers,
+                outstandingDebts = balances.sumOf { maxOf(0.0, it.balance) },
+                customerCredits = balances.sumOf { maxOf(0.0, -it.balance) }
+            )
+        }.dashboardGuard("dashboard_stats")
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val session = sessionRepository.session
 
     /** Figures for TODAY / WEEK / MONTH, indexed by [StudyPeriod.ordinal]. */
-    val figures: StateFlow<List<PeriodFigures>?> = boundsState.flatMapLatest { b ->
-        combine(
-            salesRepository.observePeriodFigures(b.today.from, b.today.to),
-            salesRepository.observePeriodFigures(b.week.from, b.week.to),
-            salesRepository.observePeriodFigures(b.month.from, b.month.to)
-        ) { today, week, month -> listOf(today, week, month) }
+    val figures: StateFlow<List<PeriodFigures>?> = retryTick.flatMapLatest {
+        boundsState.flatMapLatest { b ->
+            combine(
+                salesRepository.observePeriodFigures(b.today.from, b.today.to),
+                salesRepository.observePeriodFigures(b.week.from, b.week.to),
+                salesRepository.observePeriodFigures(b.month.from, b.month.to)
+            ) { today, week, month -> listOf(today, week, month) }
+        }.dashboardGuard("dashboard_figures")
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     // ---- Buying side (v1.2-dev.4): what the shop owes its suppliers, and
@@ -225,53 +269,68 @@ class DashboardViewModel(
      * (DB v11): the POSITIVE side of the signed per-supplier balances —
      * a supplier the shop overpaid never offsets another's payable.
      */
-    val supplierPayables: StateFlow<Double> = purchaseRepository.observeSupplierBalances()
-        .map { rows -> rows.sumOf { maxOf(0.0, it.balance) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val supplierPayables: StateFlow<Double> = retryTick.flatMapLatest {
+        purchaseRepository.observeSupplierBalances()
+            .map { rows -> rows.sumOf { maxOf(0.0, it.balance) } }
+            .dashboardGuard("dashboard_supplier_payables")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     /** Today's purchase count + total (DB v6 period aggregate). */
-    val todayPurchases: StateFlow<PurchasePeriodFigures?> = boundsState.flatMapLatest { b ->
-        purchaseRepository.observePurchasePeriodFigures(b.today.from, b.today.to)
+    val todayPurchases: StateFlow<PurchasePeriodFigures?> = retryTick.flatMapLatest {
+        boundsState.flatMapLatest { b ->
+            purchaseRepository.observePurchasePeriodFigures(b.today.from, b.today.to)
+        }.dashboardGuard("dashboard_today_purchases")
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** The period the owner is currently studying (drives both money cards). */
     val period = MutableStateFlow(StudyPeriod.TODAY)
 
     /** Best sellers of the current calendar month. */
-    val topProducts: StateFlow<List<TopProductRow>> = boundsState.flatMapLatest { b ->
-        salesRepository.observeTopProducts(b.month.from, b.month.to)
+    val topProducts: StateFlow<List<TopProductRow>> = retryTick.flatMapLatest {
+        boundsState.flatMapLatest { b ->
+            salesRepository.observeTopProducts(b.month.from, b.month.to)
+        }.dashboardGuard("dashboard_top_products")
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Biggest debtors across all time (shared ledger balances, v1.8.1). */
-    val topDebtors: StateFlow<List<DebtorRow>> = salesRepository.observeTopDebtors()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val topDebtors: StateFlow<List<DebtorRow>> = retryTick.flatMapLatest {
+        salesRepository.observeTopDebtors().dashboardGuard("dashboard_top_debtors")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Revenue of the last 7 local days (oldest → today), zero-filled. */
-    val weekBars: StateFlow<List<DayBar>> = boundsState.flatMapLatest { b ->
-        salesRepository.observeDailyRevenue(b.today.from - 6 * 86_400_000L, b.today.to)
-    }.map { rows -> buildDayBars(rows) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val weekBars: StateFlow<List<DayBar>> = retryTick.flatMapLatest {
+        boundsState.flatMapLatest { b ->
+            salesRepository.observeDailyRevenue(b.today.from - 6 * 86_400_000L, b.today.to)
+        }.map { rows -> buildDayBars(rows) }
+            .dashboardGuard("dashboard_week_bars")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Stock valuation (dev.7): BOTH figures sum the ONE shared pool model
     // (StockValuation) — variant pools at the variants' own prices, pegged
     // pools resolved at the current quote — identical to the Inventory
     // header and the Excel summary by construction. (The old SQL
     // aggregates stay in the DAO but are no longer consumed anywhere.)
-    private val poolsWithRate = combine(
-        storeRepository.observeStockPools(),
-        settingsRepository.usdEnabled,
-        settingsRepository.lastRateQuote
-    ) { pools, usdOn, quote -> pools to (if (usdOn) quote else null) }
+    private val poolsWithRate = retryTick.flatMapLatest {
+        combine(
+            storeRepository.observeStockPools(),
+            settingsRepository.usdEnabled,
+            settingsRepository.lastRateQuote
+        ) { pools, usdOn, quote -> pools to (if (usdOn) quote else null) }
+    }
 
     /** Inventory value at cost (purchase prices), over the shared pools — buy-peg-aware (DB v10). */
-    val inventoryCostValue: StateFlow<Double?> = poolsWithRate
-        .map { (pools, quote) -> pools.sumOf { it.costValue(quote?.buyOld) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val inventoryCostValue: StateFlow<Double?> = retryTick.flatMapLatest {
+        poolsWithRate
+            .map { (pools, quote) -> pools.sumOf { it.costValue(quote?.buyOld) } }
+            .dashboardGuard("dashboard_inventory_cost")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** Inventory value at sell prices beside the cost — peg-aware (DB v8). */
-    val inventorySaleValue: StateFlow<Double?> = poolsWithRate
-        .map { (pools, quote) -> pools.sumOf { it.saleValue(quote?.sellOld) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val inventorySaleValue: StateFlow<Double?> = retryTick.flatMapLatest {
+        poolsWithRate
+            .map { (pools, quote) -> pools.sumOf { it.saleValue(quote?.sellOld) } }
+            .dashboardGuard("dashboard_inventory_sale")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private fun buildDayBars(rows: List<DayRevenueRow>): List<DayBar> {
         val byDay = rows.associate { it.day to it.revenue }
@@ -304,12 +363,14 @@ class DashboardViewModel(
             SettingsRepository.DEFAULT_LOW_STOCK_THRESHOLD
         )
 
-    val lowStockEntries: StateFlow<List<LowStockEntry>> = combine(
-        storeRepository.observeProductsWithStock(),
-        storeRepository.observeAllVariants(),
-        lowStockThreshold
-    ) { products, variants, t -> computeLowStockEntries(products, variants, t) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val lowStockEntries: StateFlow<List<LowStockEntry>> = retryTick.flatMapLatest {
+        combine(
+            storeRepository.observeProductsWithStock(),
+            storeRepository.observeAllVariants(),
+            lowStockThreshold
+        ) { products, variants, t -> computeLowStockEntries(products, variants, t) }
+            .dashboardGuard("dashboard_low_stock")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val lowStockFilter = MutableStateFlow(LowStockFilter.ALL)
 
@@ -341,6 +402,8 @@ fun DashboardScreen(
         }
     })
     val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val dashboardLoaded by viewModel.dashboardLoaded.collectAsStateWithLifecycle()
+    val dashboardError by viewModel.dashboardError.collectAsStateWithLifecycle()
     val displayUnit by container.settingsRepository.displayUnit
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
     val session by viewModel.session.collectAsStateWithLifecycle(initialValue = null)
@@ -381,6 +444,53 @@ fun DashboardScreen(
         }
     }
     val current = figures?.getOrNull(period.ordinal)
+
+    // State contract (slice-08, item D): the error branch comes FIRST —
+    // before any data section — so a failed load can never render as
+    // perpetual shimmer, as silent zeros, or as a legitimate empty day.
+    // The shop header stays for context and the app's bottom navigation
+    // (outside this screen) stays alive; the retry button calls
+    // [DashboardViewModel.retry], which re-runs the very same guarded
+    // flows through retryTick (no decorative button).
+    if (dashboardError != null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = dashSidePad, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                ArtisanHeaderBand(Modifier.fillMaxWidth())
+                WarmCard(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .offset(y = 24.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    ShopHeaderBand(
+                        storeName = session?.storeName?.ifBlank { "متجري" } ?: "متجري",
+                        phone = session?.ownerPhone ?: "",
+                        logoPath = session?.logoPath ?: ""
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            EmptyState(
+                icon = Icons.Filled.ErrorOutline,
+                title = dashboardError ?: "تعذّر تحميل بيانات اليوم",
+                hint = "حدث خطأ أثناء قراءة بيانات المحل — اضغط «إعادة المحاولة»، وإذا تكرّر الخطأ فأعد تشغيل التطبيق",
+                modifier = Modifier.weight(1f)
+            )
+            PrimaryButton(
+                text = "إعادة المحاولة",
+                onClick = { viewModel.retry() },
+                icon = Icons.Filled.Refresh,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -489,7 +599,10 @@ fun DashboardScreen(
         // The two debt directions side by side: what customers owe the shop
         // (shared-ledger positive side, on the INVERSE card) vs what the
         // shop owes its suppliers (supplier-ledger outstanding, tonal card).
-        if (dashNarrow) {
+        if (stats == null) {
+            // Loading: a shimmer placeholder — never 0.0 dues read as data.
+            ShimmerBox(Modifier.fillMaxWidth().height(112.dp))
+        } else if (dashNarrow) {
             // ~320dp phones: full-width stacked cards (titleLarge money
             // in a half-width card would clip on the smallest screens).
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -601,7 +714,10 @@ fun DashboardScreen(
             }
         }
 
-        if (lowStockEntries.isEmpty()) {
+        if (!dashboardLoaded) {
+            // Loading is not «all stock is fine»: shimmer until data lands.
+            ShimmerBox(Modifier.fillMaxWidth().height(48.dp))
+        } else if (lowStockEntries.isEmpty()) {
             Text(
                 "كل المخزون فوق حد التنبيه",
                 style = MaterialTheme.typography.bodyMedium,
@@ -764,7 +880,11 @@ fun DashboardScreen(
 
         // ---------------- إيراد آخر 7 أيام ----------------
         StudySection(title = "إيراد آخر 7 أيام") {
-            WeekBarStrip(bars = weekBars, unit = displayUnit)
+            if (!dashboardLoaded) {
+                ShimmerBox(Modifier.fillMaxWidth().height(120.dp))
+            } else {
+                WeekBarStrip(bars = weekBars, unit = displayUnit)
+            }
         }
 
         // ---------------- النقد والديون ----------------
@@ -798,7 +918,9 @@ fun DashboardScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
-            if (topDebtors.isEmpty()) {
+            if (!dashboardLoaded) {
+                ShimmerBox(Modifier.fillMaxWidth().height(48.dp))
+            } else if (topDebtors.isEmpty()) {
                 Text(
                     "لا ديون معلّقة",
                     style = MaterialTheme.typography.bodyMedium,
@@ -838,7 +960,9 @@ fun DashboardScreen(
 
         // ---------------- الأكثر مبيعًا ----------------
         StudySection(title = "الأكثر مبيعًا — هذا الشهر") {
-            if (topProducts.isEmpty()) {
+            if (!dashboardLoaded) {
+                ShimmerBox(Modifier.fillMaxWidth().height(80.dp))
+            } else if (topProducts.isEmpty()) {
                 Text(
                     "لا مبيعات هذا الشهر",
                     style = MaterialTheme.typography.bodyMedium,

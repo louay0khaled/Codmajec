@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +85,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.Dp
@@ -882,13 +882,21 @@ fun StockChip(quantity: Double, unit: String, modifier: Modifier = Modifier, thr
  * Empty state, v4 skin: a big soft SAND disc, a Baloo title, and an
  * optional one-line hint (the purge rule keeps hints rare and short).
  * Never a blank screen.
+ *
+ * Optional action slot: pass BOTH [actionLabel] and [onAction] (plus an
+ * optional [actionIcon]) and a [PrimaryButton] renders under the hint.
+ * The three params default to null and sit AFTER [modifier], so every
+ * existing call site stays valid untouched and renders exactly as before.
  */
 @Composable
 fun EmptyState(
     icon: ImageVector,
     title: String,
     hint: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionIcon: ImageVector? = null
 ) {
     Column(
         modifier = modifier
@@ -917,6 +925,14 @@ fun EmptyState(
                 hint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            PrimaryButton(
+                text = actionLabel,
+                onClick = onAction,
+                icon = actionIcon
             )
         }
     }
@@ -1038,12 +1054,28 @@ fun CustomerFormDialog(
     var phone by remember { mutableStateOf(initial?.phone ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text(if (initial == null) "إضافة زبون" else "تعديل زبون") },
-        text = {
+        title = if (initial == null) "إضافة زبون" else "تعديل زبون",
+        confirmText = "حفظ",
+        onConfirm = {
+            when {
+                name.isBlank() -> error = "اسم الزبون مطلوب"
+                requirePhone && phone.isBlank() ->
+                    error = "رقم الهاتف مطلوب لإتمام بيع جزئي أو آجل"
+                phone.isNotBlank() && !Numbers.isValidPhone(phone) ->
+                    error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
+                else -> onSave(
+                    CustomerEntity(
+                        id = initial?.id ?: 0,
+                        name = name.trim(),
+                        phone = phone,
+                        createdAt = initial?.createdAt ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        },
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumTextField(
                     value = name,
@@ -1072,28 +1104,6 @@ fun CustomerFormDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                when {
-                    name.isBlank() -> error = "اسم الزبون مطلوب"
-                    requirePhone && phone.isBlank() ->
-                        error = "رقم الهاتف مطلوب لإتمام بيع جزئي أو آجل"
-                    phone.isNotBlank() && !Numbers.isValidPhone(phone) ->
-                        error = "أدخل رقم هاتف صحيح (7 إلى 15 رقمًا)"
-                    else -> onSave(
-                        CustomerEntity(
-                            id = initial?.id ?: 0,
-                            name = name.trim(),
-                            phone = phone,
-                            createdAt = initial?.createdAt ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-            }) { Text("حفظ") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
@@ -1585,6 +1595,16 @@ fun FloatingBar(
  * [value] arrives in canonical OLD lira and renders in the shop's
  * [unit] display denomination (v1.3 — see util.Currency's display
  * layer); the suffix is that unit's word («ل.س» / «ل.س جديدة»).
+ *
+ * NEVER silently clipped (money law): a figure wider than its container
+ * must show IN FULL or the layout adapts — a truncated amount reads as
+ * a true, smaller amount on the counter. So wrapping is allowed
+ * (softWrap on, no line cap: the amount + suffix flow onto extra lines
+ * and the row/card grows), and as a documented last resort
+ * [TextOverflow.Visible] draws even a single unbreakable figure wider
+ * than its line in full instead of cutting digits. Font size is NOT
+ * shrunk — the identity's sizes stand. (The old maxLines = 1 +
+ * softWrap = false clipped silently; do not reintroduce it here.)
  */
 @Composable
 fun MoneyText(
@@ -1612,8 +1632,12 @@ fun MoneyText(
         modifier = modifier,
         style = style,
         color = color,
-        maxLines = 1,
-        softWrap = false
+        // Money law (see the doc above): wrap instead of clipping, and
+        // Visible as the explicit last-resort overflow — never Clip or
+        // Ellipsis, which would hide digits without any signal.
+        softWrap = true,
+        maxLines = Int.MAX_VALUE,
+        overflow = TextOverflow.Visible
     )
 }
 
@@ -1670,8 +1694,13 @@ fun StatTile(
             value,
             style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            softWrap = false
+            // Money law (same as MoneyText): StatTile's only call sites
+            // carry money totals (InvoicesScreen's «مستحق من الزبائن» /
+            // «مستحق للمورّدين»), so the value wraps instead of clipping
+            // silently, with Visible as the explicit last resort.
+            softWrap = true,
+            maxLines = Int.MAX_VALUE,
+            overflow = TextOverflow.Visible
         )
         Text(
             label,

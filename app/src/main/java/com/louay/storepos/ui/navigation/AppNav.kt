@@ -605,7 +605,10 @@ private fun AppNavHost(
         composable(Routes.POS) {
             PosScreen(
                 container = container,
-                onCheckoutDone = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) }
+                onCheckoutDone = { invoiceId -> navController.navigate(Routes.invoice(invoiceId)) },
+                // Slice-01 E: the «لا منتجات بعد» empty state's exit —
+                // the same product-edit route Inventory/Dashboard use.
+                onAddProduct = { navController.navigate(Routes.productEdit()) }
             )
         }
         composable(Routes.DASHBOARD) {

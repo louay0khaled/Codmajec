@@ -24,6 +24,53 @@ import com.louay.storepos.data.local.PurchaseWithItems
  */
 object ThermalPurchaseRenderer {
 
+    /**
+     * Separate MEASURED templates per roll width — the exact mirror of
+     * [ThermalInvoiceRenderer]'s thermal template round (see its spec
+     * doc for the full rationale): the historic single scale factor
+     * `s = widthDots / 384f` made the 80mm receipt a 1.5× magnification
+     * of the 58mm one (~32 chars/line on both). [SPEC_58] reproduces
+     * the proven 58mm output exactly (historic s = 1.0 values — do not
+     * retune); [SPEC_80] is a real 80mm template (body 22 → 23 dots,
+     * content column 360 → 544 dots, ~47 chars/line, total 27 → 32
+     * staying the largest money element, value-column share 0.42 →
+     * 0.38). [ThermalSpec.spacing] is the only remaining scale factor
+     * and it drives vertical rhythm only (1.0 / 1.2). Widths other
+     * than the two settings values (384/576) fall back by nearest
+     * class at the 500-dot boundary.
+     */
+    private data class ThermalSpec(
+        val pad: Int,
+        val storeSize: Float,
+        val bandSubSize: Float,
+        val boldSize: Float,
+        val bodySize: Float,
+        val smallSize: Float,
+        val totalSize: Float,
+        val lineStroke: Float,
+        val dash: Float,
+        val logoMaxHeight: Float,
+        val leftFraction: Float,
+        val spacing: Float
+    )
+
+    private val SPEC_58 = ThermalSpec(
+        pad = 12, storeSize = 30f, bandSubSize = 19f, boldSize = 23f,
+        bodySize = 22f, smallSize = 19f, totalSize = 27f,
+        lineStroke = 1.6f, dash = 4f, logoMaxHeight = 170f,
+        leftFraction = 0.42f, spacing = 1.0f
+    )
+
+    private val SPEC_80 = ThermalSpec(
+        pad = 16, storeSize = 34f, bandSubSize = 21f, boldSize = 25f,
+        bodySize = 23f, smallSize = 20f, totalSize = 32f,
+        lineStroke = 2.0f, dash = 5f, logoMaxHeight = 190f,
+        leftFraction = 0.38f, spacing = 1.2f
+    )
+
+    private fun specFor(widthDots: Int): ThermalSpec =
+        if (widthDots >= 500) SPEC_80 else SPEC_58
+
     fun render(
         data: PurchaseWithItems,
         storeName: String,
@@ -52,32 +99,36 @@ object ThermalPurchaseRenderer {
         } else {
             purchase.paid
         }
-        val s = widthDots / 384f
-        val pad = (12 * s).toInt()
+        // Per-width measured template (see ThermalSpec): [s] is now the
+        // SPACING factor only — every text size below is an absolute
+        // dot size taken from the spec, never a scaled 58mm size.
+        val spec = specFor(widthDots)
+        val s = spec.spacing
+        val pad = spec.pad
         val contentW = widthDots - 2 * pad
 
         val black = Paint().apply { color = Color.BLACK }
         val linePaint = Paint().apply {
-            color = Color.BLACK; strokeWidth = (1.6f * s).coerceAtLeast(1f)
+            color = Color.BLACK; strokeWidth = spec.lineStroke.coerceAtLeast(1f)
         }
         fun textPaint(size: Float, bold: Boolean = false, white: Boolean = false) =
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (white) Color.WHITE else Color.BLACK
-                textSize = size * s
+                textSize = size
                 typeface = if (bold) emphasisTypeface ?: Typeface.DEFAULT_BOLD
                 else regularTypeface ?: Typeface.DEFAULT
             }
         // The shop name alone keeps the Black file (dev.6 reservation).
         val storePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 30f * s
+            textSize = spec.storeSize
             typeface = shopNameTypeface ?: Typeface.DEFAULT_BOLD
         }
-        val bandSubPaint = textPaint(19f, white = true)
-        val boldPaint = textPaint(23f, bold = true)
-        val bodyPaint = textPaint(22f)
-        val smallPaint = textPaint(19f)
-        val totalPaint = textPaint(27f, bold = true)
+        val bandSubPaint = textPaint(spec.bandSubSize, white = true)
+        val boldPaint = textPaint(spec.boldSize, bold = true)
+        val bodyPaint = textPaint(spec.bodySize)
+        val smallPaint = textPaint(spec.smallSize)
+        val totalPaint = textPaint(spec.totalSize, bold = true)
 
         // Two-pass exact height (1.5 B): pass 1 draws onto a 1px-tall
         // probe canvas — every y advance is tracked in code, never read
@@ -91,7 +142,7 @@ object ThermalPurchaseRenderer {
             else {
                 val fit = minOf(
                     (contentW * 0.5f) / src.width,
-                    (170f * s) / src.height
+                    spec.logoMaxHeight / src.height
                 ).coerceAtLeast(0.01f)
                 val dstW = (src.width * fit).toInt().coerceAtLeast(1)
                 val dstH = (src.height * fit).toInt().coerceAtLeast(1)
@@ -124,7 +175,7 @@ object ThermalPurchaseRenderer {
         /** One row: [right] block flush right (Arabic labels), [left] flush left (values). */
         fun row(right: String, left: String, paint: TextPaint) {
             val rightLayout = layoutOf(right, paint, Layout.Alignment.ALIGN_NORMAL)
-            val leftW = (contentW * 0.42f).toInt()
+            val leftW = (contentW * spec.leftFraction).toInt()
             val leftLayout = layoutOf(left, paint, Layout.Alignment.ALIGN_OPPOSITE, leftW)
             val h = maxOf(rightLayout.height, leftLayout.height)
             canvas.save(); canvas.translate(pad.toFloat(), y); rightLayout.draw(canvas); canvas.restore()
@@ -146,9 +197,9 @@ object ThermalPurchaseRenderer {
         // boundary at a glance on a long receipt.
         val dottedPaint = Paint().apply {
             color = Color.BLACK
-            strokeWidth = (1.6f * s).coerceAtLeast(1f)
+            strokeWidth = spec.lineStroke.coerceAtLeast(1f)
             style = Paint.Style.STROKE
-            pathEffect = DashPathEffect(floatArrayOf(4f * s, 4f * s), 0f)
+            pathEffect = DashPathEffect(floatArrayOf(spec.dash, spec.dash), 0f)
         }
 
         fun dottedDivider() {
@@ -161,7 +212,7 @@ object ThermalPurchaseRenderer {
         fun invertedRow(right: String, left: String, paint: TextPaint) {
             val whitePaint = TextPaint(paint).apply { color = Color.WHITE }
             val rightLayout = layoutOf(right, whitePaint, Layout.Alignment.ALIGN_NORMAL)
-            val leftW = (contentW * 0.42f).toInt()
+            val leftW = (contentW * spec.leftFraction).toInt()
             val leftLayout = layoutOf(left, whitePaint, Layout.Alignment.ALIGN_OPPOSITE, leftW)
             val h = maxOf(rightLayout.height, leftLayout.height)
             val padV = 4f * s

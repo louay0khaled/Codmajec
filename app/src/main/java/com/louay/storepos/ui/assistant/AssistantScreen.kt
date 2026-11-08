@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -141,6 +143,22 @@ fun AssistantScreen(
     val sizeClass = rememberSizeClass()
     val maxWidth = contentMaxWidth(sizeClass)
 
+    // Wave-4 audit log (spec §5): an in-screen sub-view of THIS
+    // destination, not a new route — the chat ViewModel (and its
+    // session-only conversation) belongs to this composition, so
+    // opening the log and coming back loses nothing, and AppNav keeps
+    // its exact AssistantScreen wiring. System back closes the log
+    // first, like the log's own back arrow.
+    var showActions by remember { mutableStateOf(false) }
+    BackHandler(enabled = showActions) { showActions = false }
+    if (showActions) {
+        AiActionsScreen(
+            dao = container.database.aiActionDao(),
+            onBack = { showActions = false }
+        )
+        return
+    }
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -211,6 +229,16 @@ fun AssistantScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+                // Wave-4 audit log entry: always visible (past actions
+                // exist independently of the assistant's gate state),
+                // in the header's own icon-button pattern.
+                IconButton(onClick = { showActions = true }) {
+                    Icon(
+                        Icons.Filled.History,
+                        contentDescription = "سجل إجراءات المساعد",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(

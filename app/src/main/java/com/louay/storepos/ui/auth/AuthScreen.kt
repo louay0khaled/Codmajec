@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.IdentityCheckResult
+import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.ui.components.GradientButton
@@ -367,10 +367,12 @@ fun AuthScreen(container: AppContainer) {
     // never displayed, logged or put in a backup — it is simply
     // overwritten, exactly like the Settings PIN change.
     if (showPinRecovery) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { if (!recoveryBusy) showPinRecovery = false },
-            title = { Text("استعادة رمز PIN") },
-            text = {
+            title = "استعادة رمز PIN",
+            confirmText = "استعادة",
+            confirmEnabled = !recoveryBusy,
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                     Text(
                         "أدخل كود تفعيل جديداً لمحلك (لم يُستخدم من قبل) — " +
@@ -421,10 +423,7 @@ fun AuthScreen(container: AppContainer) {
                     }
                 }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = !recoveryBusy,
-                    onClick = {
+            onConfirm = {
                         when {
                             recoveryCode.isBlank() -> recoveryError = "أدخل كود الاستعادة"
                             recoveryPin.isNotEmpty() && recoveryPin.length !in 4..6 ->
@@ -465,15 +464,6 @@ fun AuthScreen(container: AppContainer) {
                                 }
                             }
                         }
-                    }
-                ) { Text("استعادة") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    if (!recoveryBusy) {
-                        showPinRecovery = false
-                    }
-                }) { Text("إلغاء") }
             }
         )
     }

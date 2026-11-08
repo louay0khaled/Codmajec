@@ -106,7 +106,6 @@ import com.louay.storepos.ui.components.ListSkeleton
 import com.louay.storepos.ui.components.IconActionButton
 import com.louay.storepos.ui.components.LargeTitle
 import com.louay.storepos.ui.components.MoneyText
-import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.SearchPill
@@ -586,7 +585,16 @@ fun InventoryScreen(
             allProducts.isEmpty() -> EmptyState(
                 icon = Icons.Filled.Inventory,
                 title = "المخزون فارغ",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                // بند E: the empty state's own action slot carries the
+                // add-product CTA (the screen's existing onAddProduct
+                // route — the same one the FAB and the old standalone
+                // button below used). Import stays reachable from the
+                // header actions row («استيراد من إكسل»), so it is not
+                // duplicated here.
+                actionLabel = "إضافة أول منتج",
+                onAction = onAddProduct,
+                actionIcon = Icons.Filled.Add
             )
             products.isEmpty() -> EmptyState(
                 icon = Icons.Filled.SearchOff,
@@ -639,16 +647,10 @@ fun InventoryScreen(
             }
         }
 
-        if (allProducts.isEmpty() && productsLoaded && productsError == null) {
-            PrimaryButton(
-                text = "إضافة أول منتج",
-                icon = Icons.Filled.Add,
-                onClick = onAddProduct,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-            )
-        }
+        // The empty-store «إضافة أول منتج» CTA now lives INSIDE the
+        // EmptyState above (its action slot, بند E) — the standalone
+        // full-width PrimaryButton that used to sit here duplicated it
+        // once the slot existed, so it was removed, not stacked.
 
         // The purchase CTA (v4): an attached deep-earth bar carrying the
         // terracotta pill — the purchase invoice is created FROM the
@@ -926,7 +928,13 @@ private fun InvStatTile(
             style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
             fontWeight = FontWeight.ExtraBold,
             color = valueColor,
-            maxLines = 1
+            // بند B, container side: two of these tiles carry MONEY
+            // (قيمة التكلفة / قيمة البيع) in a weight(1f) quarter-row —
+            // maxLines = 1 clipped a wide figure silently. The tile now
+            // grows a second line instead, with Visible as the explicit
+            // last resort (same money law as MoneyText in Components).
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Visible
         )
     }
 }

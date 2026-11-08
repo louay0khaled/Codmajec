@@ -103,17 +103,27 @@ val StorePosTypography = Typography(
         fontFamily = ThmanyahFamily, fontWeight = FontWeight.Bold,
         fontSize = 15.sp, lineHeight = 21.sp
     ),
+    // Reading (body) roles — 1.5-F line-height floor: Arabic body text
+    // sits at ≥ 1.5× its font size, target 1.6×. These three were
+    // 22/22/19sp = 1.47×/1.47×/1.46× (under the floor); they are now
+    // 24/24/21sp = 1.60×/1.60×/1.62×. Font sizes and the family are
+    // unchanged. EXEMPT, deliberately: labelLarge/labelMedium/
+    // labelSmall (single-line button/bar/caption labels — structural,
+    // fixed-height hosts) and the display/headline/title roles
+    // (single-line headings and row titles, not running text) keep
+    // their lineHeights; the money styles below are single-line
+    // figures and keep theirs too.
     bodyLarge = TextStyle(
         fontFamily = ThmanyahFamily, fontWeight = FontWeight.Normal,
-        fontSize = 15.sp, lineHeight = 22.sp
+        fontSize = 15.sp, lineHeight = 24.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = ThmanyahFamily, fontWeight = FontWeight.Normal,
-        fontSize = 15.sp, lineHeight = 22.sp
+        fontSize = 15.sp, lineHeight = 24.sp
     ),
     bodySmall = TextStyle(
         fontFamily = ThmanyahFamily, fontWeight = FontWeight.Normal,
-        fontSize = 13.sp, lineHeight = 19.sp
+        fontSize = 13.sp, lineHeight = 21.sp
     ),
     // The button-label role — the amber pill's voice.
     labelLarge = TextStyle(

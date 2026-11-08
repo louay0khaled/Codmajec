@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,7 +59,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -92,6 +90,8 @@ import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.AppDialog
+import com.louay.storepos.ui.components.AppDialogKind
 import com.louay.storepos.ui.components.ArtisanBottomBar
 import com.louay.storepos.ui.components.BarcodeScannerDialog
 import com.louay.storepos.ui.components.PriceEntryMode
@@ -1039,46 +1039,36 @@ fun ProductEditScreen(
     }
 
     deletingDraft?.let { draft ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { deletingDraft = null },
-            title = { Text("حذف المتغير") },
-            text = {
-                Text(
-                    "سيُحذف المتغير «${draft.name.ifBlank { "بدون اسم" }}» ومخزونه " +
-                        "(${Numbers.qty(Numbers.parseDecimal(draft.qtyText))}) نهائيًا عند حفظ المنتج. " +
-                        "فواتير البيع السابقة تبقى كما هي."
-                )
+            title = "حذف المتغير",
+            message = "سيُحذف المتغير «${draft.name.ifBlank { "بدون اسم" }}» ومخزونه " +
+                "(${Numbers.qty(Numbers.parseDecimal(draft.qtyText))}) نهائيًا عند حفظ المنتج. " +
+                "فواتير البيع السابقة تبقى كما هي.",
+            confirmText = "حذف",
+            onConfirm = {
+                form.variants.remove(draft)
+                deletingDraft = null
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    form.variants.remove(draft)
-                    deletingDraft = null
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingDraft = null }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 
     if (showDeleteConfirm) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("حذف المنتج") },
-            text = { Text("سيتم حذف «${form.name}» وسجل مخزونه. فواتير البيع السابقة تبقى محفوظة كما هي. متأكد؟") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDeleteConfirm = false
-                    container.soundManager.play(com.louay.storepos.util.SoundEvent.DELETE)
-                    scope.launch {
-                        form.existing?.let { viewModel.delete(it) }
-                        onDone()
-                    }
-                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            title = "حذف المنتج",
+            message = "سيتم حذف «${form.name}» وسجل مخزونه. فواتير البيع السابقة تبقى محفوظة كما هي. متأكد؟",
+            confirmText = "حذف",
+            onConfirm = {
+                showDeleteConfirm = false
+                container.soundManager.play(com.louay.storepos.util.SoundEvent.DELETE)
+                scope.launch {
+                    form.existing?.let { viewModel.delete(it) }
+                    onDone()
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 }

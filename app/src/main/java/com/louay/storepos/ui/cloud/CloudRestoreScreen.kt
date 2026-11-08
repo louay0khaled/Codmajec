@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +37,8 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.cloud.CloudBackupManager
 import com.louay.storepos.data.cloud.CloudCopy
 import com.louay.storepos.data.cloud.CloudCrypto
+import com.louay.storepos.ui.components.AppDialog
+import com.louay.storepos.ui.components.AppDialogKind
 import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.SectionHeader
@@ -275,10 +276,23 @@ private fun CloudRestoreContent(
 
     // Password step (files whose salt is not this device's).
     if (pendingBytes != null) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingBytes = null },
-            title = { Text("كلمة مرور النسخ") },
-            text = {
+            title = "كلمة مرور النسخ",
+            confirmText = "فك التشفير",
+            onConfirm = {
+                val bytes = pendingBytes
+                if (bytes != null) {
+                runCatching { CloudCrypto.decryptWithPassword(bytes, password) }
+                    .onSuccess { plain ->
+                        pendingJson = plain.toString(Charsets.UTF_8)
+                        pendingBytes = null
+                        showConfirm = true
+                    }
+                    .onFailure { passwordError = "كلمة المرور غير صحيحة" }
+                }
+            },
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedTextField(
                         value = password,
@@ -292,59 +306,37 @@ private fun CloudRestoreContent(
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val bytes = pendingBytes
-                    if (bytes != null) {
-                    runCatching { CloudCrypto.decryptWithPassword(bytes, password) }
-                        .onSuccess { plain ->
-                            pendingJson = plain.toString(Charsets.UTF_8)
-                            pendingBytes = null
-                            showConfirm = true
-                        }
-                        .onFailure { passwordError = "كلمة المرور غير صحيحة" }
-                    }
-                }) { Text("فك التشفير") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingBytes = null }) { Text("إلغاء") }
             }
         )
     }
 
     // The same explicit warning the manual file restore shows.
     if (showConfirm && pendingJson != null) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showConfirm = false; pendingJson = null },
-            title = { Text("استيراد نسخة احتياطية") },
-            text = {
-                Text("سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. وسيتم اعتماد اسم المحل ورقم الهاتف وإعدادات النسخة الاحتياطية كهوية جديدة للتطبيق. هل أنت متأكد؟")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val json = pendingJson
-                    if (json != null) {
-                        showConfirm = false
-                        busy = true
-                        scope.launch {
-                            runCatching { manager.restoreJson(json) }
-                                .onSuccess {
-                                    container.dataChangeBus.ping()
-                                    onRestored()
-                                }
-                                .onFailure {
-                                    status = "تعذّر استيراد النسخة — تأكد أن الملف نسخة صالحة من متجري POS ثم أعد المحاولة"
-                                }
-                            pendingJson = null
-                            busy = false
-                        }
+            title = "استيراد نسخة احتياطية",
+            message = "سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. وسيتم اعتماد اسم المحل ورقم الهاتف وإعدادات النسخة الاحتياطية كهوية جديدة للتطبيق. هل أنت متأكد؟",
+            confirmText = "نعم، استيراد وحذف الحالي",
+            onConfirm = {
+                val json = pendingJson
+                if (json != null) {
+                    showConfirm = false
+                    busy = true
+                    scope.launch {
+                        runCatching { manager.restoreJson(json) }
+                            .onSuccess {
+                                container.dataChangeBus.ping()
+                                onRestored()
+                            }
+                            .onFailure {
+                                status = "تعذّر استيراد النسخة — تأكد أن الملف نسخة صالحة من متجري POS ثم أعد المحاولة"
+                            }
+                        pendingJson = null
+                        busy = false
                     }
-                }) { Text("نعم، استيراد وحذف الحالي") }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { showConfirm = false; pendingJson = null }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 }

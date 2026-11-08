@@ -21,19 +21,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoneyOff
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +57,7 @@ import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.repo.CustomerLedger
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
+import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.animatedPress
@@ -560,11 +557,28 @@ fun CustomerDetailScreen(
     if (showPayDialog) {
         var amountText by remember { mutableStateOf("") }
         var payError by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showPayDialog = false },
-            icon = { Icon(Icons.Filled.MoneyOff, contentDescription = null) },
-            title = { Text("تسديد دفعة") },
-            text = {
+            title = "تسديد دفعة",
+            confirmText = "تسجيل الدفعة",
+            onConfirm = {
+                // v1.3: the field is denominated in the display unit —
+                // convert back to canonical OLD before validating/storing.
+                val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
+                when {
+                    amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
+                    amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
+                    else -> {
+                        viewModel.recordPayment(amount)
+                        // v1.10: money received — the coin sound.
+                        container.soundManager.play(
+                            com.louay.storepos.util.SoundEvent.PAYMENT
+                        )
+                        showPayDialog = false
+                    }
+                }
+            },
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("الدين الحالي: ${Currency.displayMoney(state.debtAmount, displayUnit)}")
                     PremiumTextField(
@@ -582,36 +596,6 @@ fun CustomerDetailScreen(
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            },
-            confirmButton = {
-                // 1.5-A1: the money action is a FILLED button, not a text link.
-                Button(
-                    onClick = {
-                        // v1.3: the field is denominated in the display unit —
-                        // convert back to canonical OLD before validating/storing.
-                        val amount = Currency.fromDisplay(Numbers.parseDecimal(amountText), displayUnit)
-                        when {
-                            amount <= 0.0 -> payError = "أدخل مبلغًا صحيحًا أكبر من صفر"
-                            amount > state.debtAmount + 0.001 -> payError = "المبلغ أكبر من الدين المستحق"
-                            else -> {
-                                viewModel.recordPayment(amount)
-                                // v1.10: money received — the coin sound.
-                                container.soundManager.play(
-                                    com.louay.storepos.util.SoundEvent.PAYMENT
-                                )
-                                showPayDialog = false
-                            }
-                        }
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) { Text("تسجيل الدفعة") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPayDialog = false }) { Text("إلغاء") }
             }
         )
     }

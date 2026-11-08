@@ -482,7 +482,14 @@ class PosViewModel(
 @Composable
 fun PosScreen(
     container: AppContainer,
-    onCheckoutDone: (Long) -> Unit
+    onCheckoutDone: (Long) -> Unit,
+    // Slice-01 E: the «لا منتجات بعد» empty state's exit. Optional and
+    // host-wired exactly like DashboardScreen/InventoryScreen's
+    // onAddProduct: the host passes it (Routes.productEdit()) and the
+    // empty state grows its «إضافة منتج» action; while the host passes
+    // nothing (null) the empty state renders exactly as before — no
+    // dead button is ever shown.
+    onAddProduct: (() -> Unit)? = null
 ) {
     // Responsive pass (2026-10-30): tile columns follow the shared
     // width model (2 phones / 3 medium / 4+ tablets); tile geometry
@@ -608,6 +615,20 @@ fun PosScreen(
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var paymentMode by remember { mutableStateOf(PaymentModes.FULL) }
     var paidText by remember { mutableStateOf("") }
+    // Slice-01 A (change due): the cash the customer PHYSICALLY handed
+    // over, typed in the cart's entry currency exactly like paidText.
+    // OPTIONAL — blank means «paid exact», the pre-A behaviour. It is a
+    // till/display figure ONLY: it never reaches the repository, is
+    // never stored, and the recorded payment stays capped at the amount
+    // actually due (see the confirm handler and SalesRepository).
+    var tenderedText by remember { mutableStateOf("") }
+    // Slice-01 A: a completed sale that produced change pauses here
+    // (in-memory only — no tendered/change column exists or is added)
+    // so the cashier sees the change to hand back BEFORE the invoice
+    // screen opens. Null/empty on every exact sale: that flow is
+    // byte-identical to before (sheet closes → invoice, 3 taps).
+    var successChangeText by remember { mutableStateOf<String?>(null) }
+    var pendingInvoiceId by remember { mutableStateOf<Long?>(null) }
     // v1.2-dev.3 — the cart's ENTRY currency (Currencies.SYP/USD). The USD
     // side is reachable only while a rateQuote exists; if the quote or the
     // master switch disappears mid-cart, the cart falls back to SYP and
@@ -620,6 +641,7 @@ fun PosScreen(
         if (rateQuote == null && cartCurrency != Currencies.SYP) {
             cartCurrency = Currencies.SYP
             paidText = ""
+            tenderedText = ""
         }
     }
     var checkoutError by remember { mutableStateOf<String?>(null) }
@@ -668,6 +690,19 @@ fun PosScreen(
         }
     }
 
+    /**
+     * Slice-01 A: leaves the change-due success step for the invoice
+     * screen. The sale is already committed and the cart already
+     * cleared when this runs — the step only held the navigation so
+     * the cashier could hand the change back first.
+     */
+    fun proceedAfterSuccess() {
+        val invoiceId = pendingInvoiceId
+        successChangeText = null
+        pendingInvoiceId = null
+        if (invoiceId != null) onCheckoutDone(invoiceId)
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // v4 header (the F reference): the caramel band with the
@@ -684,8 +719,13 @@ fun PosScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
-                        .offset(y = 24.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+                        // Header compression (slice-01 H): the card's visual
+                        // protrusion below the band drops 24 → 14dp and its
+                        // vertical padding 14 → 10dp; the spacer after the
+                        // header box shrinks in step (36 → 20dp = 14
+                        // protrusion + 6 breathing room, as before).
+                        .offset(y = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -721,13 +761,13 @@ fun PosScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(20.dp))
             LargeTitle(
                 title = "نقطة البيع",
                 subtitle = if (itemCount > 0) "${Numbers.int(itemCount)} عناصر في السلة" else null,
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             // SearchPill + continuous-scan entry point. USB/Bluetooth HID
             // scanners type straight into this field (barcode matches exactly).
             SearchPill(
@@ -737,14 +777,14 @@ fun PosScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 onScan = { scanFeedback = null; showScanner = true }
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Category pills (owner-defined categories; hidden when none exist)
             if (categories.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = 2.dp)
                 ) {
                     item(key = "cat_all") {
                         PosCategoryPill(
@@ -781,7 +821,14 @@ fun PosScreen(
                 allProducts.isEmpty() -> EmptyState(
                     icon = Icons.Filled.PointOfSale,
                     title = "لا منتجات بعد",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    // Slice-01 E: the exit renders ONLY when the host
+                    // wired onAddProduct (EmptyState's action slot needs
+                    // both a label and an action; both stay null here
+                    // otherwise, leaving the state untouched).
+                    actionLabel = if (onAddProduct != null) "إضافة منتج" else null,
+                    onAction = onAddProduct,
+                    actionIcon = if (onAddProduct != null) Icons.Filled.Add else null
                 )
                 products.isEmpty() -> EmptyState(
                     icon = Icons.Filled.SearchOff,
@@ -790,7 +837,7 @@ fun PosScreen(
                 )
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(posColumns),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.weight(1f)
@@ -1011,6 +1058,7 @@ fun PosScreen(
                     // the other — switching clears it (never converts silently).
                     cartCurrency = newCurrency
                     paidText = ""
+                    tenderedText = ""
                 },
                 rateQuote = rateQuote,
                 customers = customers,
@@ -1020,6 +1068,8 @@ fun PosScreen(
                 onPaymentModeChange = { paymentMode = it },
                 paidText = paidText,
                 onPaidTextChange = { paidText = it },
+                tenderedText = tenderedText,
+                onTenderedTextChange = { tenderedText = it },
                 checkoutError = checkoutError,
                 busy = busy,
                 onRemoveLine = { line -> viewModel.removeLine(line.productId, line.variantId) },
@@ -1065,6 +1115,45 @@ fun PosScreen(
                             else Currency.fromDisplay(paidDisplay, displayUnit)
                         else -> 0.0
                     }
+                    // Slice-01 A — change due, computed in displayTotal's
+                    // own space (USD when inUsd, canonical OLD lira
+                    // otherwise) and SNAPSHOT as formatted text before the
+                    // sale runs: after success the cart/currency state is
+                    // reset, so the success step reads this string, never
+                    // a recomputation. The amount APPLIED to the invoice
+                    // is capped at the total here exactly as the
+                    // repository caps it again (FULL → total; PARTIAL →
+                    // coerceIn(0, total)): any tendered/typed excess
+                    // becomes change to hand back, NEVER a bigger
+                    // payment, a smaller remaining, or pool credit —
+                    // «كل شي لحال» is untouched.
+                    val dueInSpace = when (paymentMode) {
+                        PaymentModes.FULL -> displayTotal
+                        PaymentModes.PARTIAL -> if (inUsd) paidDisplay else paidSyp
+                        else -> 0.0
+                    }
+                    val appliedInSpace = minOf(dueInSpace, displayTotal)
+                    val tenderedInSpace = if (tenderedText.isBlank() ||
+                        paymentMode == PaymentModes.CREDIT
+                    ) {
+                        null
+                    } else if (inUsd) {
+                        Numbers.parseDecimal(tenderedText)
+                    } else {
+                        Currency.fromDisplay(Numbers.parseDecimal(tenderedText), displayUnit)
+                    }
+                    val changeInSpace = when {
+                        paymentMode == PaymentModes.CREDIT -> 0.0
+                        tenderedInSpace != null ->
+                            (tenderedInSpace - appliedInSpace).coerceAtLeast(0.0)
+                        else -> (dueInSpace - displayTotal).coerceAtLeast(0.0)
+                    }
+                    val changeSnapshot: String? = if (changeInSpace > 0.001) {
+                        if (inUsd) Currency.moneyUsd(changeInSpace)
+                        else Currency.displayMoney(changeInSpace, displayUnit)
+                    } else {
+                        null
+                    }
                     when {
                         // License gate #2: a checkout sheet opened before the
                         // status flipped can never complete a sale — it hands
@@ -1075,8 +1164,13 @@ fun PosScreen(
                         }
                         paymentMode != PaymentModes.FULL && selectedCustomer == null ->
                             checkoutError = "اختر زبونًا مسجلًا أولًا — الزبون العابر يدفع كاملًا فقط"
-                        paymentMode == PaymentModes.PARTIAL && (paidSyp <= 0.0 || paidSyp >= total) ->
-                            checkoutError = "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر وأقل من المجموع"
+                        // Slice-01 A: over-total is no longer an error —
+                        // the excess is change due (see changeInSpace
+                        // above; the repository still caps the recorded
+                        // payment at the total). Only a non-positive
+                        // partial payment stays invalid.
+                        paymentMode == PaymentModes.PARTIAL && paidSyp <= 0.0 ->
+                            checkoutError = "في الدفع الجزئي يجب أن يكون المدفوع أكبر من صفر"
                         else -> {
                             busy = true
                             checkoutError = null
@@ -1100,6 +1194,7 @@ fun PosScreen(
                                         sheetOpen = false
                                         selectedCustomer = null
                                         paidText = ""
+                                        tenderedText = ""
                                         paymentMode = PaymentModes.FULL
                                         cartCurrency = Currencies.SYP
                                         // Thermal auto-print: fire-and-forget; a printer
@@ -1121,7 +1216,18 @@ fun PosScreen(
                                                 ).show()
                                             }
                                         }
-                                        onCheckoutDone(invoiceId)
+                                        // Slice-01 A: with change due, the
+                                        // success step shows it first (from
+                                        // the in-memory snapshot) and ITS
+                                        // confirm opens the invoice; exact
+                                        // sales navigate immediately, as
+                                        // before.
+                                        if (changeSnapshot != null) {
+                                            successChangeText = changeSnapshot
+                                            pendingInvoiceId = invoiceId
+                                        } else {
+                                            onCheckoutDone(invoiceId)
+                                        }
                                     }
                                     .onFailure { e ->
                                         container.soundManager.play(
@@ -1148,6 +1254,39 @@ fun PosScreen(
             manager = container.licenseManager,
             onDismissRequest = { showActivation = false },
             onActivated = { showActivation = false }
+        )
+    }
+
+    // ---- Slice-01 A: change-due success step. Shown ONLY when a sale
+    // produced change; the amount is the pre-formatted in-memory
+    // snapshot from the confirm handler (nothing is stored anywhere).
+    // Dismissing by any route proceeds to the invoice — the sale is
+    // already committed, so there is nothing to cancel here.
+    if (successChangeText != null && pendingInvoiceId != null) {
+        AppDialog(
+            onDismissRequest = { proceedAfterSuccess() },
+            title = "تم البيع — أعد الباقي للزبون",
+            confirmText = "تم — عرض الفاتورة",
+            onConfirm = { proceedAfterSuccess() },
+            dismissText = null,
+            content = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "الباقي للزبون",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        successChangeText ?: "",
+                        style = MoneyCardStyle,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         )
     }
 
@@ -1491,6 +1630,9 @@ private fun CheckoutSheetContent(
     onPaymentModeChange: (String) -> Unit,
     paidText: String,
     onPaidTextChange: (String) -> Unit,
+    // Slice-01 A: optional cash tendered (entry currency, like paidText).
+    tenderedText: String = "",
+    onTenderedTextChange: (String) -> Unit = {},
     checkoutError: String?,
     busy: Boolean,
     onRemoveLine: (CartLine) -> Unit,
@@ -1542,6 +1684,31 @@ private fun CheckoutSheetContent(
     val remaining = (displayTotal - paidAmount).coerceAtLeast(0.0)
     val remainingText = if (inUsd) Currency.moneyUsd(remaining)
     else Currency.displayMoney(remaining, displayUnit)
+    // Slice-01 A — LIVE change due, in the same comparison space as
+    // [paidAmount]/[displayTotal] above (USD, or canonical OLD lira):
+    // the amount applied to the invoice caps at the total, and change
+    // is whatever cash came in above the APPLIED amount — from the
+    // tendered field when one was typed, otherwise from a partial
+    // field typed over the total (no longer an error). Display only:
+    // the parent's confirm handler recomputes the same figure for the
+    // success step, and the repository records at most the total.
+    val appliedPaid = minOf(paidAmount, displayTotal)
+    val tenderedAmount: Double? = if (tenderedText.isBlank() ||
+        paymentMode == PaymentModes.CREDIT
+    ) {
+        null
+    } else if (inUsd) {
+        Numbers.parseDecimal(tenderedText)
+    } else {
+        Currency.fromDisplay(Numbers.parseDecimal(tenderedText), displayUnit)
+    }
+    val changeAmount = when {
+        paymentMode == PaymentModes.CREDIT -> 0.0
+        tenderedAmount != null -> (tenderedAmount - appliedPaid).coerceAtLeast(0.0)
+        else -> (paidAmount - displayTotal).coerceAtLeast(0.0)
+    }
+    val changeText = if (inUsd) Currency.moneyUsd(changeAmount)
+    else Currency.displayMoney(changeAmount, displayUnit)
 
     // Owner's fix round (build 165 verdict): the sheet is a fixed frame —
     // a weight(1f) scrolling middle (header, cart, customer) and a PINNED
@@ -1823,6 +1990,30 @@ private fun CheckoutSheetContent(
                     keyboardType = KeyboardType.Decimal
                 )
             }
+            // Slice-01 A: the tendered field — cash modes only, always
+            // OPTIONAL (blank = exact payment, the sale is unchanged).
+            if (paymentMode != PaymentModes.CREDIT) {
+                PosFormField(
+                    value = tenderedText,
+                    onValueChange = { onTenderedTextChange(Numbers.sanitizeDecimal(it)) },
+                    label = if (inUsd) "المبلغ المستلم (اختياري) ($)" else "المبلغ المستلم (اختياري) (${Currency.displayUnitLabel(displayUnit)})",
+                    keyboardType = KeyboardType.Decimal
+                )
+            }
+            // Slice-01 A (coordinator addition): in FULL mode a tendered
+            // amount BELOW the total records nothing different (FULL
+            // always books the total) — say so in place and point at
+            // PARTIAL, instead of letting the cashier believe a short
+            // payment was booked. Display-only guidance; no semantics.
+            if (paymentMode == PaymentModes.FULL && tenderedAmount != null &&
+                tenderedAmount < displayTotal - 0.001
+            ) {
+                Text(
+                    "المبلغ المستلم أقل من الإجمالي — إن كان الدفع جزئيًا اختر «جزئي»",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (paymentMode != PaymentModes.FULL) {
                 Text(
                     "سيصبح دينًا: $remainingText",
@@ -1830,6 +2021,27 @@ private fun CheckoutSheetContent(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+            // Slice-01 A: live change, recomputed on every keystroke
+            // above; the figure wears the named MoneyCardStyle (28sp —
+            // the checkout total's own money role), never an ad-hoc size.
+            if (changeAmount > 0.001) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "الباقي للزبون",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        changeText,
+                        style = MoneyCardStyle,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
             checkoutError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)

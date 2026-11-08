@@ -72,7 +72,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -119,6 +118,8 @@ import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.data.session.ThermalPrinterSettings
+import com.louay.storepos.ui.components.AppDialog
+import com.louay.storepos.ui.components.AppDialogKind
 import com.louay.storepos.ui.components.AnimatedIconButton
 import com.louay.storepos.ui.components.BrandMark
 import com.louay.storepos.ui.components.GradientButton
@@ -2632,12 +2633,13 @@ fun SettingsScreen(container: AppContainer) {
     // duplicates, ever.
     shortcutPickerTarget?.let { target ->
         val currentKeys = bottomBarShortcuts.map { it.key }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { shortcutPickerTarget = null },
-            title = {
-                Text(if (target >= 0) "استبدال الاختصار" else "إضافة اختصار")
-            },
-            text = {
+            title = if (target >= 0) "استبدال الاختصار" else "إضافة اختصار",
+            confirmText = "إلغاء",
+            onConfirm = { shortcutPickerTarget = null },
+            dismissText = null,
+            content = {
                 Column {
                     BOTTOM_BAR_SHORTCUT_CATALOG.forEach { candidate ->
                         val alreadyOnBar = candidate.key in currentKeys
@@ -2698,11 +2700,6 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { shortcutPickerTarget = null }) {
-                    Text("إلغاء")
-                }
             }
         )
     }
@@ -2714,10 +2711,13 @@ fun SettingsScreen(container: AppContainer) {
                 BluetoothAdapter.getDefaultAdapter()?.bondedDevices?.toList().orEmpty()
             }.getOrDefault(emptyList())
         }
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showPrinterPicker = false },
-            title = { Text("اختر الطابعة المقترنة") },
-            text = {
+            title = "اختر الطابعة المقترنة",
+            confirmText = "إغلاق",
+            onConfirm = { showPrinterPicker = false },
+            dismissText = null,
+            content = {
                 Column {
                     if (devices.isEmpty()) {
                         Text(
@@ -2759,10 +2759,6 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showPrinterPicker = false }) { Text("إغلاق") }
             }
         )
     }
@@ -2805,71 +2801,60 @@ fun SettingsScreen(container: AppContainer) {
     }
 
     if (showImportConfirm) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showImportConfirm = false },
-            title = { Text("استيراد نسخة احتياطية") },
-            text = {
-                Text("سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. وسيتم اعتماد اسم المحل ورقم الهاتف وإعدادات النسخة الاحتياطية كهوية جديدة للتطبيق. هل أنت متأكد؟")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showImportConfirm = false
-                    val uri = pendingImportUri
-                    if (uri != null) {
-                        scope.launch {
-                            // Encrypted cloud files (.spcb) picked by hand
-                            // detour through a password prompt first.
-                            val pickedBytes = kotlinx.coroutines.withContext(
-                                kotlinx.coroutines.Dispatchers.IO
-                            ) {
-                                runCatching {
-                                    context.contentResolver.openInputStream(uri)?.readBytes()
-                                }.getOrNull()
-                            }
-                            if (pickedBytes != null &&
-                                com.louay.storepos.data.cloud.CloudCrypto.isCloudBackup(pickedBytes)
-                            ) {
-                                pendingCloudBytes = pickedBytes
-                                cloudFilePassword = ""
-                                cloudFilePasswordError = null
-                            } else {
-                                runCatching { container.backupRepository.importFrom(uri) }
-                                    .onSuccess {
-                                        container.soundManager.play(
-                                            com.louay.storepos.util.SoundEvent.BACKUP_DONE
-                                        )
-                                        // The restored data is itself a change:
-                                        // snapshot it with the auto-backup too.
-                                        container.dataChangeBus.ping()
-                                        snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
-                                    }
-                                    .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
-                            }
+            title = "استيراد نسخة احتياطية",
+            message = "سيتم حذف جميع البيانات الحالية (المنتجات والزبائن والفواتير) واستبدالها بمحتوى النسخة المختارة. وسيتم اعتماد اسم المحل ورقم الهاتف وإعدادات النسخة الاحتياطية كهوية جديدة للتطبيق. هل أنت متأكد؟",
+            confirmText = "نعم، استيراد وحذف الحالي",
+            onConfirm = {
+                showImportConfirm = false
+                val uri = pendingImportUri
+                if (uri != null) {
+                    scope.launch {
+                        // Encrypted cloud files (.spcb) picked by hand
+                        // detour through a password prompt first.
+                        val pickedBytes = kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.IO
+                        ) {
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.readBytes()
+                            }.getOrNull()
+                        }
+                        if (pickedBytes != null &&
+                            com.louay.storepos.data.cloud.CloudCrypto.isCloudBackup(pickedBytes)
+                        ) {
+                            pendingCloudBytes = pickedBytes
+                            cloudFilePassword = ""
+                            cloudFilePasswordError = null
+                        } else {
+                            runCatching { container.backupRepository.importFrom(uri) }
+                                .onSuccess {
+                                    container.soundManager.play(
+                                        com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                                    )
+                                    // The restored data is itself a change:
+                                    // snapshot it with the auto-backup too.
+                                    container.dataChangeBus.ping()
+                                    snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
+                                }
+                                .onFailure { snackbar.showSnackbar("فشل الاستيراد: ${it.message}") }
                         }
                     }
-                }) { Text("نعم، استيراد وحذف الحالي") }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { showImportConfirm = false }) { Text("إلغاء") }
-            }
+            kind = AppDialogKind.Danger
         )
     }
 
     if (showProfileIdentityConfirm) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { showProfileIdentityConfirm = false },
-            title = { Text("تغيير هوية التفعيل") },
-            text = {
-                Text("تغيير اسم المحل أو رقم الهاتف يغيّر هوية التفعيل. أيام اشتراكك الحالية تبقى، لكن أكواد التفعيل القادمة يجب أن تُصدر للاسم والرقم الجديدين بالضبط.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showProfileIdentityConfirm = false
-                    saveShopProfile()
-                }) { Text("تأكيد") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showProfileIdentityConfirm = false }) { Text("إلغاء") }
+            title = "تغيير هوية التفعيل",
+            message = "تغيير اسم المحل أو رقم الهاتف يغيّر هوية التفعيل. أيام اشتراكك الحالية تبقى، لكن أكواد التفعيل القادمة يجب أن تُصدر للاسم والرقم الجديدين بالضبط.",
+            confirmText = "تأكيد",
+            onConfirm = {
+                showProfileIdentityConfirm = false
+                saveShopProfile()
             }
         )
     }
@@ -2910,10 +2895,34 @@ fun SettingsScreen(container: AppContainer) {
         )
     }
     if (pendingCloudBytes != null) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { pendingCloudBytes = null },
-            title = { Text("نسخة سحابية مشفرة") },
-            text = {
+            title = "نسخة سحابية مشفرة",
+            confirmText = "فك التشفير واستيراد",
+            onConfirm = {
+                val bytes = pendingCloudBytes
+                if (bytes != null) {
+                    scope.launch {
+                        runCatching {
+                            val plain = com.louay.storepos.data.cloud.CloudCrypto
+                                .decryptWithPassword(bytes, cloudFilePassword)
+                            container.cloudBackupManager.restoreJson(
+                                plain.toString(Charsets.UTF_8)
+                            )
+                        }.onSuccess {
+                            pendingCloudBytes = null
+                            container.soundManager.play(
+                                com.louay.storepos.util.SoundEvent.BACKUP_DONE
+                            )
+                            container.dataChangeBus.ping()
+                            snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
+                        }.onFailure {
+                            cloudFilePasswordError = "كلمة المرور غير صحيحة أو الملف تالف"
+                        }
+                    }
+                }
+            },
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Text("هذا الملف نسخة سحابية مشفرة. أدخل كلمة مرور النسخ لفك تشفيره واستيراده.")
                     OutlinedTextField(
@@ -2928,34 +2937,6 @@ fun SettingsScreen(container: AppContainer) {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val bytes = pendingCloudBytes
-                    if (bytes != null) {
-                        scope.launch {
-                            runCatching {
-                                val plain = com.louay.storepos.data.cloud.CloudCrypto
-                                    .decryptWithPassword(bytes, cloudFilePassword)
-                                container.cloudBackupManager.restoreJson(
-                                    plain.toString(Charsets.UTF_8)
-                                )
-                            }.onSuccess {
-                                pendingCloudBytes = null
-                                container.soundManager.play(
-                                    com.louay.storepos.util.SoundEvent.BACKUP_DONE
-                                )
-                                container.dataChangeBus.ping()
-                                snackbar.showSnackbar("تم استيراد النسخة الاحتياطية")
-                            }.onFailure {
-                                cloudFilePasswordError = "كلمة المرور غير صحيحة أو الملف تالف"
-                            }
-                        }
-                    }
-                }) { Text("فك التشفير واستيراد") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingCloudBytes = null }) { Text("إلغاء") }
             }
         )
     }
@@ -2967,10 +2948,18 @@ private fun CloudPasswordChangeDialog(onDismiss: () -> Unit, onSave: (String) ->
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text("تغيير كلمة مرور النسخ") },
-        text = {
+        title = "تغيير كلمة مرور النسخ",
+        confirmText = "حفظ",
+        onConfirm = {
+            when {
+                password.length < 4 -> error = "كلمة المرور قصيرة"
+                password != confirm -> error = "كلمتا المرور غير متطابقتين"
+                else -> onSave(password)
+            }
+        },
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text("النسخ السحابية القادمة تُشفَّر بكلمة المرور الجديدة. النسخ السابقة تبقى بكلمتها القديمة حتى تُستبدل.")
                 OutlinedTextField(
@@ -2993,18 +2982,6 @@ private fun CloudPasswordChangeDialog(onDismiss: () -> Unit, onSave: (String) ->
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                when {
-                    password.length < 4 -> error = "كلمة المرور قصيرة"
-                    password != confirm -> error = "كلمتا المرور غير متطابقتين"
-                    else -> onSave(password)
-                }
-            }) { Text("حفظ") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
@@ -3108,10 +3085,23 @@ private fun PinDialog(
         PinAction.REMOVE -> "إزالة الرقم السري"
     }
 
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
+        title = title,
+        confirmText = if (action == PinAction.REMOVE) "إزالة" else "حفظ",
+        onConfirm = {
+            when {
+                action != PinAction.SET && currentText != currentPin ->
+                    error = "الرقم السري الحالي غير صحيح"
+                action != PinAction.REMOVE && newText.length !in 4..6 ->
+                    error = "الرقم السري يجب أن يكون من 4 إلى 6 أرقام"
+                action != PinAction.REMOVE && newText != confirmText ->
+                    error = "تأكيد الرقم السري لا يطابق الجديد"
+                else -> onApply(if (action == PinAction.REMOVE) "" else newText)
+            }
+        },
+        kind = if (action == PinAction.REMOVE) AppDialogKind.Danger else AppDialogKind.Confirm,
+        content = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (action != PinAction.SET) {
                     PremiumTextField(
@@ -3145,22 +3135,6 @@ private fun PinDialog(
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                when {
-                    action != PinAction.SET && currentText != currentPin ->
-                        error = "الرقم السري الحالي غير صحيح"
-                    action != PinAction.REMOVE && newText.length !in 4..6 ->
-                        error = "الرقم السري يجب أن يكون من 4 إلى 6 أرقام"
-                    action != PinAction.REMOVE && newText != confirmText ->
-                        error = "تأكيد الرقم السري لا يطابق الجديد"
-                    else -> onApply(if (action == PinAction.REMOVE) "" else newText)
-                }
-            }) { Text(if (action == PinAction.REMOVE) "إزالة" else "حفظ") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
 }
