@@ -239,5 +239,10 @@ dependencies {
 
     // Offline barcode scanning (ZXing embedded — no Google services, no network).
     implementation(libs.zxing.android.embedded)
+    // 1.5 Stage D: Baseline Profiles (profileinstaller packages
+    // src/main/baselineProfiles/baseline-prof.txt into the release).
+    implementation(libs.androidx.profileinstaller)
+    // 1.5 Stage D: JVM unit tests (the 16-scheme contrast suite).
+    testImplementation(libs.junit)
 
 }
