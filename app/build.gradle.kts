@@ -71,7 +71,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 46
+        versionCode = 47
         // Commercial release "1.4.1" (owner-ordered 2026-11-02): the whole
         // 1.4 round from "1.4.0" — Gemini AI assistant (BYOK), per-invoice
         // pinned payments («كل شي لحال»), seven full tonal rainbow themes
@@ -109,7 +109,7 @@ android {
         // AI assistant's ai_actions audit log got its Wave-4 screen
         // (read-only — undo stays deferred: reversibleJson is bespoke
         // per tool and the DAO is append-only by design).
-        versionName = "1.4.2"
+        versionName = "1.5.0"
         vectorDrawables {
             useSupportLibrary = true
         }
