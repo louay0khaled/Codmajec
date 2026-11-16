@@ -97,9 +97,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.louay.storepos.data.local.CustomerEntity
 import com.louay.storepos.data.session.AppTheme
 import com.louay.storepos.ui.theme.LocalSemanticColors
-import com.louay.storepos.ui.theme.BalooFamily
-import com.louay.storepos.ui.theme.MoneyHeroStyle
 import com.louay.storepos.ui.theme.ThmanyahFamily
+import com.louay.storepos.ui.theme.MoneyHeroStyle
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalDarkTheme
 import com.louay.storepos.util.Currency
@@ -600,7 +599,7 @@ fun SandButton(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontFamily = BalooFamily,
+                fontFamily = ThmanyahFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp
             )
@@ -641,7 +640,7 @@ fun TonalButton(
         Text(
             text,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontFamily = BalooFamily,
+                fontFamily = ThmanyahFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp
             )
@@ -982,10 +981,12 @@ fun ProductImage(
 }
 
 /**
- * Apple-grade entrance (v1.7): fade + a 24dp rise, 600ms ease-out, staggered
- * ~30ms per index. Fires ONCE per [itemKey] per screen (tracked by the
- * caller-owned [seen] set), never on scroll-back or recomposition, and only
- * for the first ~12 items so long grids (POS!) stay instant-feeling.
+ * Entrance (v1.7, re-specced by the 1.5 motion policy in
+ * ui.designsystem.MotionPolicy): fade + a 24dp rise over 120ms,
+ * NO stagger, capped at the first 8 items. Fires ONCE per [itemKey]
+ * per screen (tracked by the caller-owned [seen] set), never on
+ * scroll-back or recomposition. The motion master switch (the LOW
+ * tier) renders entrances static — 0ms.
  */
 @Composable
 fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modifier {
@@ -993,15 +994,14 @@ fun Modifier.entranceRise(itemKey: Any, index: Int, seen: MutableSet<Any>): Modi
     // exceptions: entrances render static when it is off.
     if (!LocalAnimationsEnabled.current) return this
     val firstComposition = remember(itemKey) { !seen.contains(itemKey) }
-    if (!firstComposition || index >= 12) {
+    if (!firstComposition || index >= 8) {
         if (firstComposition) seen += itemKey
         return this
     }
     val progress = remember(itemKey) { Animatable(0f) }
     LaunchedEffect(itemKey) {
         seen += itemKey
-        if (index > 0) delay(index * 30L)
-        progress.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
     }
     return this.graphicsLayer {
         alpha = progress.value
@@ -1453,7 +1453,7 @@ fun UnifiedPriceField(
     Column(modifier = modifier) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

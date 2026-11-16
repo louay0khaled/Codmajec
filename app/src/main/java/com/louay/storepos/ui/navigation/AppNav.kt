@@ -74,17 +74,17 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
-import com.louay.storepos.ui.components.AnimatedIconButton
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.BrandMark
-import com.louay.storepos.ui.components.LocalAnimationsEnabled
-import com.louay.storepos.ui.components.LocalSoundEffects
-import com.louay.storepos.ui.components.LogoImage
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.warmShadow
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.AnimatedIconButton
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.BrandMark
+import com.louay.storepos.ui.designsystem.LocalAnimationsEnabled
+import com.louay.storepos.ui.designsystem.LocalSoundEffects
+import com.louay.storepos.ui.designsystem.LogoImage
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.warmShadow
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
-import com.louay.storepos.ui.components.rememberAppVersionName
+import com.louay.storepos.ui.designsystem.rememberAppVersionName
 import com.louay.storepos.ui.customers.CustomerDetailScreen
 import com.louay.storepos.ui.customers.CustomersScreen
 import com.louay.storepos.ui.customers.SupplierDetailScreen
@@ -422,7 +422,7 @@ private fun MainShell(container: AppContainer) {
                     Text(
                         group.title,
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = BalooFamily,
+                            fontFamily = ThmanyahFamily,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -536,7 +536,7 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
                 if (selected) MaterialTheme.colorScheme.primaryContainer
                 else Color.Transparent
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Card)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Card)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -551,7 +551,7 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.size(14.dp))
         Text(
             item.label,
-            style = MaterialTheme.typography.titleSmall.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.titleSmall.copy(fontFamily = ThmanyahFamily),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurface

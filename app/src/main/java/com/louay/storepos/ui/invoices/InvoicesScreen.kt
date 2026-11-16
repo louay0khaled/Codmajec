@@ -61,18 +61,18 @@ import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.KindBadge
-import com.louay.storepos.ui.components.ListSkeleton
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.LargeTitle
-import com.louay.storepos.ui.components.MoneyText
-import com.louay.storepos.ui.components.SearchPill
-import com.louay.storepos.ui.components.SegmentedGroup
-import com.louay.storepos.ui.components.StatTile
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.KindBadge
+import com.louay.storepos.ui.designsystem.ListSkeleton
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.MoneyChip
+import com.louay.storepos.ui.designsystem.LargeTitle
+import com.louay.storepos.ui.designsystem.MoneyText
+import com.louay.storepos.ui.designsystem.SearchPill
+import com.louay.storepos.ui.designsystem.SegmentedGroup
+import com.louay.storepos.ui.designsystem.StatTile
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.Spacing
 import com.louay.storepos.ui.theme.MoneyRowStyle
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
@@ -579,13 +579,13 @@ private fun DebtChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Chip),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .height(com.louay.storepos.ui.components.ChipTokens.Height)
-                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
+                .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainer
@@ -595,7 +595,7 @@ private fun DebtChip(label: String, selected: Boolean, onClick: () -> Unit) {
         ) {
             Text(
                 label,
-                style = com.louay.storepos.ui.components.ChipTextStyle,
+                style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant,

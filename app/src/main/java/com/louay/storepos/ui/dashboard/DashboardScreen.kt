@@ -83,27 +83,27 @@ import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Store
-import com.louay.storepos.ui.components.ArtisanHeaderBand
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.LocalAnimationsEnabled
-import com.louay.storepos.ui.components.LogoImage
-import com.louay.storepos.ui.components.MoneyHero
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.SecondaryButton
+import com.louay.storepos.ui.designsystem.ArtisanHeaderBand
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.LocalAnimationsEnabled
+import com.louay.storepos.ui.designsystem.LogoImage
+import com.louay.storepos.ui.designsystem.MoneyHero
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.SecondaryButton
 import com.louay.storepos.ui.activation.ActivationSheet
 import com.louay.storepos.ui.auth.IdentityRequiredSheet
 import com.louay.storepos.ui.auth.rememberIdentityGate
 import com.louay.storepos.ui.onboarding.BackupFolderIntroScreen
 import androidx.compose.ui.window.Dialog
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.SegmentedGroup
-import com.louay.storepos.ui.components.ShimmerBox
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.StatusBadge
-import com.louay.storepos.ui.components.entranceRise
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.SegmentedGroup
+import com.louay.storepos.ui.designsystem.ShimmerBox
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.StatusBadge
+import com.louay.storepos.ui.designsystem.entranceRise
 import com.louay.storepos.ui.theme.LocalSemanticColors
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
@@ -594,7 +594,7 @@ fun DashboardScreen(
                         )
                         Text(
                             Numbers.int(todayFigures.invoiceCount),
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -606,7 +606,7 @@ fun DashboardScreen(
                         )
                         Text(
                             Currency.displayMoney(todayPurchases?.purchasesTotal ?: 0.0, displayUnit),
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -681,15 +681,15 @@ fun DashboardScreen(
             if (lowStockEntries.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
-                        .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                        .height(com.louay.storepos.ui.designsystem.ChipTokens.HeightCompact)
+                        .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
                         .background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = com.louay.storepos.ui.components.ChipTokens.HorizontalPaddingCompact),
+                        .padding(horizontal = com.louay.storepos.ui.designsystem.ChipTokens.HorizontalPaddingCompact),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         "${Numbers.int(lowStockEntries.size)} صنف",
-                        style = com.louay.storepos.ui.components.ChipTextStyle,
+                        style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         maxLines = 1,
@@ -1184,7 +1184,7 @@ private fun FigureRow(label: String, value: String, valueColor: Color? = null) {
         )
         Text(
             value,
-            style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.ExtraBold,
             color = valueColor ?: MaterialTheme.colorScheme.onSurface
         )
@@ -1196,22 +1196,22 @@ private fun FigureRow(label: String, value: String, valueColor: Color? = null) {
 private fun DashPeachChip(label: String, value: String) {
     Row(
         modifier = Modifier
-            .height(com.louay.storepos.ui.components.ChipTokens.Height)
-            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+            .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
+            .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(horizontal = com.louay.storepos.ui.components.ChipTokens.HorizontalPadding),
+            .padding(horizontal = com.louay.storepos.ui.designsystem.ChipTokens.HorizontalPadding),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             "$label ",
-            style = com.louay.storepos.ui.components.ChipTextStyle,
+            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1,
             softWrap = false
         )
         Text(
             value,
-            style = com.louay.storepos.ui.components.ChipTextStyle,
+            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
             maxLines = 1,
@@ -1310,7 +1310,7 @@ private fun RankDisc(rank: Int) {
     ) {
         Text(
             Numbers.int(rank),
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.primary
         )
@@ -1352,7 +1352,7 @@ private fun DuesCard(
             }
             Text(
                 value,
-                style = MaterialTheme.typography.titleLarge.copy(fontFamily = BalooFamily),
+                style = MaterialTheme.typography.titleLarge.copy(fontFamily = ThmanyahFamily),
                 fontWeight = FontWeight.ExtraBold,
                 // 1.5-A1: ONE debt-colour rule for this screen — every
                 // owed figure wears LocalSemanticColors.current.danger (study FigureRow + debtor

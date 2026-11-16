@@ -71,13 +71,14 @@ import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.ui.auth.IdentityRequiredSheet
 import com.louay.storepos.ui.auth.rememberIdentityGate
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.BalanceChip
-import com.louay.storepos.ui.components.MoneyText
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.BalanceChip
+import com.louay.storepos.ui.designsystem.MoneyText
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.SecondaryButton
+import com.louay.storepos.ui.designsystem.Spacing
 import com.louay.storepos.util.InvoicePdfGenerator
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
@@ -300,6 +301,17 @@ fun InvoiceScreen(
     // print, and the thermal receipt. Decoded off-thread; null = no logo.
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
+    // 1.5 Stage C: the change-due banner hand-off from the POS (the
+    // blocking change dialog is gone) — taken into local state once,
+    // cleared from the container immediately, dismissed by the owner.
+    val pendingChange by container.pendingChangeBanner.collectAsStateWithLifecycle()
+    var changeBanner by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingChange) {
+        if (pendingChange != null) {
+            changeBanner = pendingChange
+            container.pendingChangeBanner.value = null
+        }
+    }
     val identityGate = rememberIdentityGate()
     val logoBitmap by produceState<android.graphics.Bitmap?>(null, session?.logoPath) {
         val path = session?.logoPath
@@ -387,6 +399,31 @@ fun InvoiceScreen(
                 .padding(horizontal = invoiceSidePad, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
+            // ===== Change-due banner (1.5): non-blocking, owner-dismissed =====
+            if (changeBanner != null) {
+                WarmCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(20.dp)
+                ) {
+                    Text(
+                        "الباقي للزبون: $changeBanner",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "أعد هذا المبلغ للزبون إن لم تكن قد أعدته بعد.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SecondaryButton(
+                        text = "تم",
+                        onClick = { changeBanner = null },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
             // ===== Receipt card: header + lines + totals in ONE card =====
             WarmCard(
                 modifier = Modifier.fillMaxWidth(),

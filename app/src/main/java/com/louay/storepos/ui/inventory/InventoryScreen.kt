@@ -98,24 +98,24 @@ import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.repo.computeLowStockEntries
 import com.louay.storepos.data.session.SettingsRepository
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.louay.storepos.ui.components.ArtisanBottomBar
-import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.GridSkeleton
-import com.louay.storepos.ui.components.ListSkeleton
-import com.louay.storepos.ui.components.IconActionButton
-import com.louay.storepos.ui.components.LargeTitle
-import com.louay.storepos.ui.components.MoneyText
-import com.louay.storepos.ui.components.ProductImage
-import com.louay.storepos.ui.components.SandButton
-import com.louay.storepos.ui.components.SearchPill
-import com.louay.storepos.ui.components.SecondaryButton
-import com.louay.storepos.ui.components.StatusBadge
-import com.louay.storepos.ui.components.TertiaryTextButton
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.entranceRise
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.ArtisanBottomBar
+import com.louay.storepos.ui.designsystem.BarcodeScannerDialog
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.GridSkeleton
+import com.louay.storepos.ui.designsystem.ListSkeleton
+import com.louay.storepos.ui.designsystem.IconActionButton
+import com.louay.storepos.ui.designsystem.LargeTitle
+import com.louay.storepos.ui.designsystem.MoneyText
+import com.louay.storepos.ui.designsystem.ProductImage
+import com.louay.storepos.ui.designsystem.SandButton
+import com.louay.storepos.ui.designsystem.SearchPill
+import com.louay.storepos.ui.designsystem.SecondaryButton
+import com.louay.storepos.ui.designsystem.StatusBadge
+import com.louay.storepos.ui.designsystem.TertiaryTextButton
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.entranceRise
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
@@ -686,7 +686,7 @@ fun InventoryScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 20.dp, bottom = 100.dp)
-                    .animatedPress(fabInteraction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip)
+                    .animatedPress(fabInteraction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Chip)
             )
         }
     }
@@ -730,7 +730,7 @@ private fun ProductGridCard(
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(
                 product.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -830,7 +830,7 @@ private fun ProductListRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     product.name,
-                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = BalooFamily),
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = ThmanyahFamily),
                     fontWeight = FontWeight.SemiBold
                 )
                 Row(
@@ -925,7 +925,7 @@ private fun InvStatTile(
         Spacer(Modifier.height(4.dp))
         Text(
             value,
-            style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.ExtraBold,
             color = valueColor,
             // بند B, container side: two of these tiles carry MONEY
@@ -952,14 +952,14 @@ private fun InvChip(label: String, selected: Boolean, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Chip),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
                 .widthIn(max = 200.dp)
-                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainer
@@ -969,7 +969,7 @@ private fun InvChip(label: String, selected: Boolean, onClick: () -> Unit) {
         ) {
             Text(
                 label,
-                style = com.louay.storepos.ui.components.ChipTextStyle,
+                style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant,

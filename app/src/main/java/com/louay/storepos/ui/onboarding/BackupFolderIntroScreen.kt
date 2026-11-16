@@ -36,10 +36,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.AppContainer
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumCard
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.designsystem.GradientButton
+import com.louay.storepos.ui.designsystem.PremiumCard
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.Spacing
 import kotlinx.coroutines.launch
 
 /**

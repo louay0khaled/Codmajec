@@ -39,8 +39,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.ai.GeminiClient
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.PrimaryButton
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 

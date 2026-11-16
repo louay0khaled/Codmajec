@@ -46,11 +46,11 @@ import com.louay.storepos.data.ai.TOOL_UPDATE_PRODUCT
 import com.louay.storepos.data.local.AiActionDao
 import com.louay.storepos.data.local.AiActionEntity
 import com.louay.storepos.data.local.AiActionStatus
-import com.louay.storepos.ui.components.BalanceChip
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.ListSkeleton
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.designsystem.BalanceChip
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.ListSkeleton
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.WarmCard
 import com.louay.storepos.ui.theme.contentMaxWidth
 import com.louay.storepos.ui.theme.rememberSizeClass
 import com.louay.storepos.util.CrashTrap

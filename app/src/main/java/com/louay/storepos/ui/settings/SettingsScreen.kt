@@ -120,28 +120,28 @@ import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
 import com.louay.storepos.data.session.ThermalPrinterSettings
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.AppDialogKind
-import com.louay.storepos.ui.components.AnimatedIconButton
-import com.louay.storepos.ui.components.BrandMark
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.SandButton
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.AppDialogKind
+import com.louay.storepos.ui.designsystem.AnimatedIconButton
+import com.louay.storepos.ui.designsystem.BrandMark
+import com.louay.storepos.ui.designsystem.GradientButton
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.SandButton
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.LocalSemanticColors
-import com.louay.storepos.ui.components.LogoImage
+import com.louay.storepos.ui.designsystem.LogoImage
 import com.louay.storepos.ui.navigation.BOTTOM_BAR_SHORTCUT_CATALOG
 import com.louay.storepos.ui.navigation.DEFAULT_BOTTOM_BAR_SHORTCUT_KEYS
 import com.louay.storepos.ui.navigation.decodeBottomBarShortcuts
 import com.louay.storepos.ui.navigation.encodeBottomBarShortcutKeys
 import androidx.compose.material3.OutlinedTextField
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.LocalAnimationsEnabled
-import com.louay.storepos.ui.components.PressSpec
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.rememberAppVersionName
+import com.louay.storepos.ui.designsystem.PremiumTextField
+import com.louay.storepos.ui.designsystem.LocalAnimationsEnabled
+import com.louay.storepos.ui.designsystem.PressSpec
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.rememberAppVersionName
 import com.louay.storepos.util.BiometricAuth
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
@@ -341,7 +341,7 @@ private fun V3SettingsSection(
             Text(
                 caption,
                 style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = BalooFamily,
+                    fontFamily = ThmanyahFamily,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -427,7 +427,7 @@ private fun V3SettingsRow(
                 Text(
                     label,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = BalooFamily,
+                        fontFamily = ThmanyahFamily,
                         fontWeight = FontWeight.SemiBold
                     )
                 )
@@ -441,7 +441,7 @@ private fun V3SettingsRow(
             Text(
                 label,
                 style = MaterialTheme.typography.bodyLarge.copy(
-                    fontFamily = BalooFamily,
+                    fontFamily = ThmanyahFamily,
                     fontWeight = FontWeight.SemiBold
                 ),
                 modifier = Modifier.weight(1f)
@@ -538,7 +538,7 @@ private fun ThemeSwatchCell(
         }
         Text(
             themeArabicName(theme),
-            style = com.louay.storepos.ui.components.ChipTextStyle,
+            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
@@ -558,7 +558,7 @@ private fun ThemeSwatchCell(
 private fun V3BlockTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleSmall.copy(fontFamily = BalooFamily),
+        style = MaterialTheme.typography.titleSmall.copy(fontFamily = ThmanyahFamily),
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -1329,7 +1329,7 @@ fun SettingsScreen(container: AppContainer) {
                                 Text(
                                     item.fullLabel,
                                     style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontFamily = BalooFamily,
+                                        fontFamily = ThmanyahFamily,
                                         fontWeight = FontWeight.SemiBold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -1520,11 +1520,11 @@ fun SettingsScreen(container: AppContainer) {
                                             container.settingsRepository.setSoundPack(index)
                                         }
                                     },
-                                    modifier = Modifier.height(com.louay.storepos.ui.components.ChipTokens.Height),
+                                    modifier = Modifier.height(com.louay.storepos.ui.designsystem.ChipTokens.Height),
                                     label = {
                                         Text(
                                             label,
-                                            style = com.louay.storepos.ui.components.ChipTextStyle,
+                                            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                                             maxLines = 1
                                         )
                                     },
@@ -2519,12 +2519,12 @@ fun SettingsScreen(container: AppContainer) {
                             scrollToSection(def.id)
                         },
                         modifier = Modifier.height(
-                            com.louay.storepos.ui.components.ChipTokens.Height
+                            com.louay.storepos.ui.designsystem.ChipTokens.Height
                         ),
                         label = {
                             Text(
                                 def.caption,
-                                style = com.louay.storepos.ui.components.ChipTextStyle,
+                                style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                                 maxLines = 1
                             )
                         },
@@ -3019,7 +3019,7 @@ private fun RateQuoteLines(quote: RateQuote, title: String, source: String? = nu
         ) {
             Text(
                 title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = BalooFamily),
+                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = ThmanyahFamily),
                 fontWeight = FontWeight.Bold
             )
         Text(

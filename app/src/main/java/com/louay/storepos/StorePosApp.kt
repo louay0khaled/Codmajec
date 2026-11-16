@@ -29,6 +29,7 @@ import com.louay.storepos.util.RateRefreshWorker
 import com.louay.storepos.util.SoundManager
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -41,6 +42,16 @@ class AppContainer(application: Application) {
 
     /** v1.10: repositories ping this after every mutation; the auto-backup manager listens. */
     val dataChangeBus: DataChangeBus = DataChangeBus()
+
+    /**
+     * 1.5 Stage C (committee): the change-due hand-off. The POS sets
+     * this right before navigating to a fresh invoice whose sale
+     * produced change; the invoice screen shows it ONCE as a
+     * non-blocking banner and clears it (the old blocking change
+     * dialog is gone). Plain in-memory state — process death simply
+     * drops the banner, never any money data.
+     */
+    val pendingChangeBanner = MutableStateFlow<String?>(null)
 
     /** Application-lifetime scope for background systems (auto-backup, sound settings). */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -54,11 +54,11 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StockLineKey
 import com.louay.storepos.data.repo.computeReturnSplit
 import com.louay.storepos.data.repo.returnedQuantities
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.FloatingBar
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.FloatingBar
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.Spacing
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
@@ -115,7 +115,7 @@ private fun StepperButton(
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(
                 if (enabled) MaterialTheme.colorScheme.surfaceContainer
@@ -123,7 +123,7 @@ private fun StepperButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(44.dp)) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
             Icon(
                 icon, contentDescription = description,
                 tint = if (enabled) MaterialTheme.colorScheme.primary
@@ -241,7 +241,16 @@ fun ReturnScreen(
                 lines.forEach { line ->
                     val selected = selections[line.key] ?: 0.0
                     val step = if (line.unit == Units.KILO) 0.5 else 1.0
-                    WarmCard(Modifier.fillMaxWidth()) {
+                    // 1.5 Stage C (committee): tapping the line card
+                    // selects the FULL returnable quantity; the
+                    // steppers and the quantity editor still fine-tune
+                    // (their own taps win over the card's).
+                    WarmCard(
+                        Modifier.fillMaxWidth(),
+                        onClick = {
+                            selections = selections + (line.key to line.remaining)
+                        }
+                    ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -286,7 +295,7 @@ fun ReturnScreen(
                                             selections = selections + (line.key to next)
                                         }
                                     )
-                                    com.louay.storepos.ui.components.TappableQuantityText(
+                                    com.louay.storepos.ui.designsystem.TappableQuantityText(
                                         quantity = selected,
                                         unit = line.unit,
                                         onClick = { qtyEditLine = line },
@@ -457,7 +466,7 @@ fun ReturnScreen(
     // Manual quantity entry (v1.7): the SHARED dialog — clamped to the line's
     // returnable remainder, exactly like the stepper's + cap.
     qtyEditLine?.let { line ->
-        com.louay.storepos.ui.components.QuantityEditorDialog(
+        com.louay.storepos.ui.designsystem.QuantityEditorDialog(
             initial = selections[line.key] ?: 0.0,
             unit = line.unit,
             maxQuantity = line.remaining,

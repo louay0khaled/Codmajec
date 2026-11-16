@@ -23,11 +23,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
-import com.louay.storepos.ui.components.AppSheet
-import com.louay.storepos.ui.components.GradientButton
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.designsystem.AppSheet
+import com.louay.storepos.ui.designsystem.GradientButton
+import com.louay.storepos.ui.designsystem.PremiumTextField
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.Spacing
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 

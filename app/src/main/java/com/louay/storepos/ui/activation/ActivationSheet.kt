@@ -36,10 +36,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.data.session.LicenseManager
 import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.VerifyResult
-import com.louay.storepos.ui.components.AppSheet
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.SandButton
+import com.louay.storepos.ui.designsystem.AppSheet
+import com.louay.storepos.ui.designsystem.PremiumTextField
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.SandButton
 import com.louay.storepos.util.Numbers
 import kotlinx.coroutines.launch
 

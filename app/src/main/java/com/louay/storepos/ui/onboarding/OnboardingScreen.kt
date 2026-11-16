@@ -50,11 +50,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.louay.storepos.ui.components.BrandMark
-import com.louay.storepos.ui.components.LocalAnimationsEnabled
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.warmShadow
+import com.louay.storepos.ui.designsystem.BrandMark
+import com.louay.storepos.ui.designsystem.LocalAnimationsEnabled
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.warmShadow
 import kotlinx.coroutines.launch
 
 /**
@@ -346,7 +346,7 @@ private fun OnboardingCtaButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Button)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Button)
             .warmShadow(
                 6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f
             )

@@ -51,12 +51,12 @@ import com.louay.storepos.data.local.SupplierEntity
 import com.louay.storepos.data.local.SupplierPaymentEntity
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SupplierLedger
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.MoneyChip
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.WarmCard
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
@@ -252,7 +252,7 @@ fun SupplierDetailScreen(
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = MaterialTheme.colorScheme.inverseOnSurface,
                                     fontWeight = FontWeight.Bold,
-                                    fontFamily = com.louay.storepos.ui.theme.BalooFamily
+                                    fontFamily = com.louay.storepos.ui.theme.ThmanyahFamily
                                 )
                                 if (supplier.phone.isNotBlank()) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -52,10 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.louay.storepos.ui.components.LocalAnimationsEnabled
-import com.louay.storepos.ui.components.LocalSoundEffects
-import com.louay.storepos.ui.components.PressSpec
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.LocalAnimationsEnabled
+import com.louay.storepos.ui.designsystem.LocalSoundEffects
+import com.louay.storepos.ui.designsystem.PressSpec
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.SoundEvent
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -496,7 +496,7 @@ fun HotSectionsBottomBar(
                     Text(
                         item.barLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = BalooFamily
+                            fontFamily = ThmanyahFamily
                         ),
                         fontWeight = if (isHighlighted) {
                             FontWeight.Bold

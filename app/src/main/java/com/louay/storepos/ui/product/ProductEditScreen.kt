@@ -90,20 +90,20 @@ import com.louay.storepos.data.local.ProductEntity
 import com.louay.storepos.data.local.ProductVariantEntity
 import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.StoreRepository
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.AppDialogKind
-import com.louay.storepos.ui.components.ArtisanBottomBar
-import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.PriceEntryMode
-import com.louay.storepos.ui.components.PriceEntryState
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.UnifiedPriceField
-import com.louay.storepos.ui.components.ProductImage
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.AppDialogKind
+import com.louay.storepos.ui.designsystem.ArtisanBottomBar
+import com.louay.storepos.ui.designsystem.BarcodeScannerDialog
+import com.louay.storepos.ui.designsystem.PriceEntryMode
+import com.louay.storepos.ui.designsystem.PriceEntryState
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.UnifiedPriceField
+import com.louay.storepos.ui.designsystem.ProductImage
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
 import com.louay.storepos.util.Numbers
@@ -1086,7 +1086,7 @@ fun ProductEditScreen(
 private fun EditSectionTitle(title: String) {
     Text(
         title,
-        style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+        style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
         fontWeight = FontWeight.SemiBold
     )
 }
@@ -1129,7 +1129,7 @@ private fun EditField(
     Column(modifier = modifier) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.SemiBold,
             color = if (isError) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1178,7 +1178,7 @@ private fun EditTonalButton(
     val interaction = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
-        modifier = modifier.height(48.dp).animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Button),
+        modifier = modifier.height(48.dp).animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Button),
         interactionSource = interaction,
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(

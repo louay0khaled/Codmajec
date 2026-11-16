@@ -71,10 +71,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.louay.storepos.AppContainer
 import com.louay.storepos.data.ai.UiAction
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.SecondaryButton
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.SecondaryButton
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.WarmCard
 import com.louay.storepos.ui.theme.contentMaxWidth
 import com.louay.storepos.ui.theme.rememberSizeClass
 
@@ -448,13 +448,13 @@ private fun ChatBody(
                                     label = {
                                         Text(
                                             example,
-                                            style = com.louay.storepos.ui.components.ChipTextStyle,
+                                            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                                             maxLines = 1,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                         )
                                     },
                                     modifier = Modifier
-                                        .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                                        .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
                                         .widthIn(max = 260.dp),
                                     enabled = !state.sending
                                 )
@@ -524,13 +524,13 @@ private fun ChatBody(
                     label = {
                         Text(
                             suggestion,
-                            style = com.louay.storepos.ui.components.ChipTextStyle,
+                            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     },
                     modifier = Modifier
-                        .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                        .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
                         .widthIn(max = 260.dp),
                     enabled = !state.sending
                 )

@@ -33,10 +33,9 @@ import com.louay.storepos.R
  * headline, 17/15 title, 15/13 body, 13/12 label) is unchanged, and
  * the family's Latin digits keep the English-numerals rule intact.
  *
- * [BalooFamily] and [TajawalFamily] remain as names ONLY, aliased to
- * [ThmanyahFamily]: dozens of call sites pin `.copy(fontFamily =
- * BalooFamily)` for emphasis, and aliasing unifies every one of them
- * onto Thmanyah without touching those files.
+ * The retired Baloo/Tajawal names are GONE (1.5 Stage C sweep): every
+ * call site now names [ThmanyahFamily] directly — the app has exactly
+ * one font family, with no aliases left to hide behind.
  */
 val ThmanyahFamily = FontFamily(
     Font(R.font.thmanyah_serif_regular, FontWeight.Light),
@@ -57,12 +56,6 @@ val ThmanyahFamily = FontFamily(
 val ThmanyahShopNameFamily = FontFamily(
     Font(R.font.thmanyah_serif_black, FontWeight.Normal)
 )
-
-/** Retired display voice (Baloo Bhaijaan 2) — now an alias of [ThmanyahFamily]. */
-val BalooFamily: FontFamily = ThmanyahFamily
-
-/** Retired text voice (Tajawal) — now an alias of [ThmanyahFamily]. */
-val TajawalFamily: FontFamily = ThmanyahFamily
 
 val StorePosTypography = Typography(
     // Money display roles: hero figures and totals — one notch up.

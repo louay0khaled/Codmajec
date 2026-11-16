@@ -73,16 +73,16 @@ import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.PurchaseRepository
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.CustomerFormDialog
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.MoneyText
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.SearchPill
-import com.louay.storepos.ui.components.SegmentedGroup
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.CustomerFormDialog
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.MoneyText
+import com.louay.storepos.ui.designsystem.PremiumTextField
+import com.louay.storepos.ui.designsystem.SearchPill
+import com.louay.storepos.ui.designsystem.SegmentedGroup
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
@@ -244,7 +244,7 @@ private fun WarmAvatar(name: String, supplier: Boolean = false) {
         Text(
             initials,
             style = MaterialTheme.typography.titleMedium.copy(
-                fontFamily = BalooFamily,
+                fontFamily = ThmanyahFamily,
                 fontWeight = FontWeight.Bold
             ),
             color = content
@@ -261,15 +261,15 @@ private fun KindChip(supplier: Boolean) {
     else MaterialTheme.colorScheme.onPrimaryContainer
     Box(
         modifier = Modifier
-            .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
-            .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+            .height(com.louay.storepos.ui.designsystem.ChipTokens.HeightCompact)
+            .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
             .background(container)
-            .padding(horizontal = com.louay.storepos.ui.components.ChipTokens.HorizontalPaddingCompact),
+            .padding(horizontal = com.louay.storepos.ui.designsystem.ChipTokens.HorizontalPaddingCompact),
         contentAlignment = Alignment.Center
     ) {
         Text(
             if (supplier) "مورّد" else "زبون",
-            style = com.louay.storepos.ui.components.ChipTextStyle,
+            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
             fontWeight = FontWeight.Bold,
             color = content,
             maxLines = 1,
@@ -546,7 +546,7 @@ fun CustomersScreen(
                                                     Text(
                                                         customer.name,
                                                         style = MaterialTheme.typography.titleMedium.copy(
-                                                            fontFamily = BalooFamily,
+                                                            fontFamily = ThmanyahFamily,
                                                             fontWeight = FontWeight.SemiBold
                                                         )
                                                     )
@@ -764,7 +764,7 @@ private fun SupplierRow(
                     Text(
                         supplier.name,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = BalooFamily,
+                            fontFamily = ThmanyahFamily,
                             fontWeight = FontWeight.SemiBold
                         )
                     )

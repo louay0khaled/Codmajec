@@ -40,12 +40,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.louay.storepos.ui.components.LocalSoundEffects
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.TonalButton
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.warmShadow
+import com.louay.storepos.ui.designsystem.LocalSoundEffects
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.TonalButton
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.warmShadow
 import com.louay.storepos.util.SoundEvent
 import java.text.NumberFormat
 import java.util.Locale
@@ -362,7 +362,7 @@ private fun EqualsPill(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Card)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Card)
             .warmShadow(
                 6.dp, CircleShape, MaterialTheme.colorScheme.secondary, spotAlpha = 0.40f
             )
@@ -409,7 +409,7 @@ private fun CalcKey(def: KeyDef, modifier: Modifier = Modifier) {
             .aspectRatio(if (wide) 2f else 1f)
             .clip(CircleShape)
             .background(colors.first)
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Icon)
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Icon)
             .clickable(interactionSource = interaction, indication = null) {
                 sounds(SoundEvent.CLICK)
                 def.action()

@@ -56,11 +56,11 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.data.repo.ImportAction
 import com.louay.storepos.data.repo.ImportPreview
 import com.louay.storepos.data.repo.ImportResult
-import com.louay.storepos.ui.components.AnimatedIconButton
-import com.louay.storepos.ui.components.ArtisanBottomBar
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.SandButton
-import com.louay.storepos.ui.components.WarmCard
+import com.louay.storepos.ui.designsystem.AnimatedIconButton
+import com.louay.storepos.ui.designsystem.ArtisanBottomBar
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.SandButton
+import com.louay.storepos.ui.designsystem.WarmCard
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit

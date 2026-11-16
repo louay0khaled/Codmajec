@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.data.local.ProductWithStock
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
@@ -112,7 +112,7 @@ fun PosProductTile(
         Spacer(Modifier.height(4.dp))
         Text(
             product.name,
-            style = MaterialTheme.typography.titleMedium.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.Bold,
             maxLines = 2,
             minLines = 2,

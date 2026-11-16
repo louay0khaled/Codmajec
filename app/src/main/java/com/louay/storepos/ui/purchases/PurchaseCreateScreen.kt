@@ -77,22 +77,22 @@ import com.louay.storepos.data.local.CategoryEntity
 import com.louay.storepos.data.repo.NewProductSpec
 import com.louay.storepos.data.repo.PurchaseLine
 import com.louay.storepos.data.repo.PurchaseSellPriceUpdate
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.ArtisanBottomBar
-import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.IconActionButton
-import com.louay.storepos.ui.components.PriceEntryMode
-import com.louay.storepos.ui.components.PriceEntryState
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.UnifiedPriceField
-import com.louay.storepos.ui.components.SandButton
-import com.louay.storepos.ui.components.SearchPill
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.SegmentedGroup
-import com.louay.storepos.ui.components.Spacing
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.ArtisanBottomBar
+import com.louay.storepos.ui.designsystem.BarcodeScannerDialog
+import com.louay.storepos.ui.designsystem.IconActionButton
+import com.louay.storepos.ui.designsystem.PriceEntryMode
+import com.louay.storepos.ui.designsystem.PriceEntryState
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.UnifiedPriceField
+import com.louay.storepos.ui.designsystem.SandButton
+import com.louay.storepos.ui.designsystem.SearchPill
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.SegmentedGroup
+import com.louay.storepos.ui.designsystem.Spacing
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.Numbers
@@ -1146,7 +1146,7 @@ private fun BuyField(
     Column(modifier = modifier) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

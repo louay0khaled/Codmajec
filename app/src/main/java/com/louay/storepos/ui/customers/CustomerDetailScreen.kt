@@ -57,15 +57,15 @@ import com.louay.storepos.data.local.ReturnEntity
 import com.louay.storepos.data.repo.CustomerLedger
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.MoneyChip
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.PremiumTextField
-import com.louay.storepos.ui.components.SectionHeader
-import com.louay.storepos.ui.components.Spacing
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.MoneyChip
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.PremiumTextField
+import com.louay.storepos.ui.designsystem.SectionHeader
+import com.louay.storepos.ui.designsystem.Spacing
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
@@ -321,7 +321,7 @@ fun CustomerDetailScreen(
                                     style = MaterialTheme.typography.headlineSmall,
                                     color = MaterialTheme.colorScheme.inverseOnSurface,
                                     fontWeight = FontWeight.Bold,
-                                    fontFamily = com.louay.storepos.ui.theme.BalooFamily
+                                    fontFamily = com.louay.storepos.ui.theme.ThmanyahFamily
                                 )
                                 if (customer.phone.isNotBlank()) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -718,13 +718,13 @@ private fun CustomerDetailDebtChip(label: String, selected: Boolean, onClick: ()
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Chip),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .height(com.louay.storepos.ui.components.ChipTokens.Height)
-                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
+                .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainer
@@ -734,7 +734,7 @@ private fun CustomerDetailDebtChip(label: String, selected: Boolean, onClick: ()
         ) {
             Text(
                 label,
-                style = com.louay.storepos.ui.components.ChipTextStyle,
+                style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
