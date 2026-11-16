@@ -1,14 +1,8 @@
 package com.louay.storepos.ui.pos
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -59,6 +54,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -109,36 +105,35 @@ import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.data.session.canSell
 import com.louay.storepos.util.ThermalPrinter
-import com.louay.storepos.ui.components.AddButton
-import com.louay.storepos.ui.components.AnimatedIconButton
-import com.louay.storepos.ui.components.AppDialog
-import com.louay.storepos.ui.components.AppDialogKind
-import com.louay.storepos.ui.components.AppSheet
-import com.louay.storepos.ui.components.ArtisanBottomBar
-import com.louay.storepos.ui.components.ArtisanHeaderBand
-import com.louay.storepos.ui.components.BarcodeScannerDialog
-import com.louay.storepos.ui.components.CustomerFormDialog
-import com.louay.storepos.ui.components.EmptyState
-import com.louay.storepos.ui.components.GridSkeleton
-import com.louay.storepos.ui.components.LargeTitle
-import com.louay.storepos.ui.components.LocalAnimationsEnabled
-import com.louay.storepos.ui.components.MoneyText
-import com.louay.storepos.ui.components.PosProductTile
-import com.louay.storepos.ui.components.PrimaryButton
-import com.louay.storepos.ui.components.ProductImage
+import com.louay.storepos.ui.designsystem.AddButton
+import com.louay.storepos.ui.designsystem.AnimatedIconButton
+import com.louay.storepos.ui.designsystem.AppDialog
+import com.louay.storepos.ui.designsystem.AppDialogKind
+import com.louay.storepos.ui.designsystem.AppSheet
+import com.louay.storepos.ui.designsystem.ArtisanBottomBar
+import com.louay.storepos.ui.designsystem.ArtisanHeaderBand
+import com.louay.storepos.ui.designsystem.BarcodeScannerDialog
+import com.louay.storepos.ui.designsystem.CustomerFormDialog
+import com.louay.storepos.ui.designsystem.EmptyState
+import com.louay.storepos.ui.designsystem.GridSkeleton
+import com.louay.storepos.ui.designsystem.LargeTitle
+import com.louay.storepos.ui.designsystem.MoneyText
+import com.louay.storepos.ui.designsystem.PosProductTile
+import com.louay.storepos.ui.designsystem.PrimaryButton
+import com.louay.storepos.ui.designsystem.ProductImage
 import com.louay.storepos.ui.activation.ActivationSheet
 import com.louay.storepos.ui.activation.licenseStatusLabel
 import com.louay.storepos.ui.auth.IdentityRequiredSheet
 import com.louay.storepos.ui.auth.rememberIdentityGate
-import com.louay.storepos.ui.components.SandButton
-import com.louay.storepos.ui.components.SearchPill
-import com.louay.storepos.ui.components.SegmentedGroup
-import com.louay.storepos.ui.components.StatusBadge
-import com.louay.storepos.ui.components.StockChip
-import com.louay.storepos.ui.components.WarmCard
-import com.louay.storepos.ui.components.animatedPress
-import com.louay.storepos.ui.components.entranceRise
-import com.louay.storepos.ui.theme.BalooFamily
+import com.louay.storepos.ui.designsystem.SandButton
+import com.louay.storepos.ui.designsystem.SearchPill
+import com.louay.storepos.ui.designsystem.SegmentedGroup
+import com.louay.storepos.ui.designsystem.StatusBadge
+import com.louay.storepos.ui.designsystem.StockChip
+import com.louay.storepos.ui.designsystem.WarmCard
+import com.louay.storepos.ui.designsystem.animatedPress
+import com.louay.storepos.ui.designsystem.entranceRise
+import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.MoneyCardStyle
 import com.louay.storepos.ui.theme.MoneyTileStyle
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
@@ -354,6 +349,43 @@ class PosViewModel(
 
     fun clearCart() {
         cart.value = emptyList()
+    }
+
+    /**
+     * 1.5 Stage C (clear-cart undo): replaces the cart wholesale with a
+     * snapshot taken just before a clear. In-memory only — no
+     * repository call exists or is needed for cart state.
+     */
+    fun restoreCart(lines: List<CartLine>) {
+        cart.value = lines
+    }
+
+    /**
+     * 1.5 Stage C (direct-cash guard): display names of cart lines whose
+     * requested quantity exceeds the LIVE stock of their pool (the
+     * variant's own quantity for a variant line, the product's
+     * otherwise) — the pre-flight mirror of the verification
+     * SalesRepository.checkout performs (which throws
+     * InsufficientStockException). Empty means the cart can complete
+     * as-is. Reads only the flows this ViewModel already collects.
+     */
+    fun stockShortages(): List<String> {
+        val requestedByKey = cart.value.groupBy { it.stockKey }
+            .mapValues { entry -> entry.value.sumOf { it.quantity } }
+        val shortages = ArrayList<String>()
+        for ((key, requested) in requestedByKey) {
+            val product = products.value.firstOrNull { it.id == key.productId }
+            val available = if (key.variantId != null) {
+                variants.value.firstOrNull { it.id == key.variantId }?.quantity ?: 0.0
+            } else {
+                product?.quantity ?: 0.0
+            }
+            if (requested > available + 0.0001) {
+                val line = cart.value.firstOrNull { it.stockKey == key }
+                shortages += (line?.displayName ?: product?.name ?: "")
+            }
+        }
+        return shortages
     }
 
     // ---- Held sales (v1.11): park the cart, serve someone else, resume. ----
@@ -625,13 +657,12 @@ fun PosScreen(
     // never stored, and the recorded payment stays capped at the amount
     // actually due (see the confirm handler and SalesRepository).
     var tenderedText by remember { mutableStateOf("") }
-    // Slice-01 A: a completed sale that produced change pauses here
-    // (in-memory only — no tendered/change column exists or is added)
-    // so the cashier sees the change to hand back BEFORE the invoice
-    // screen opens. Null/empty on every exact sale: that flow is
-    // byte-identical to before (sheet closes → invoice, 3 taps).
-    var successChangeText by remember { mutableStateOf<String?>(null) }
-    var pendingInvoiceId by remember { mutableStateOf<Long?>(null) }
+    // 1.5 Stage C: a completed sale that produced change no longer
+    // pauses here — the formatted change text is handed to the invoice
+    // screen through container.pendingChangeBanner (rendered there as
+    // a non-blocking banner) and navigation is immediate. The old
+    // blocking success-step state is gone; nothing is stored anywhere
+    // (no tendered/change column exists or is added).
     // v1.2-dev.3 — the cart's ENTRY currency (Currencies.SYP/USD). The USD
     // side is reachable only while a rateQuote exists; if the quote or the
     // master switch disappears mid-cart, the cart falls back to SYP and
@@ -694,16 +725,132 @@ fun PosScreen(
     }
 
     /**
-     * Slice-01 A: leaves the change-due success step for the invoice
-     * screen. The sale is already committed and the cart already
-     * cleared when this runs — the step only held the navigation so
-     * the cashier could hand the change back first.
+     * 1.5 Stage C: clear-cart with undo. Snapshots the current lines,
+     * clears through the ViewModel, and offers «تراجع» on the screen's
+     * snackbar; the restore replaces the cart wholesale from the
+     * snapshot (in-memory only — no repository call is involved).
      */
-    fun proceedAfterSuccess() {
-        val invoiceId = pendingInvoiceId
-        successChangeText = null
-        pendingInvoiceId = null
-        if (invoiceId != null) onCheckoutDone(invoiceId)
+    fun clearCartWithUndo() {
+        if (cart.isEmpty()) return
+        val snapshot = cart
+        viewModel.clearCart()
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                message = "تم إفراغ السلة",
+                actionLabel = "تراجع"
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreCart(snapshot)
+            }
+        }
+    }
+
+    /**
+     * 1.5 Stage C: the guarded DIRECT cash completion behind the cart
+     * bar's «نقدي • [total]» button — the cash sale in 2 taps. Reuses
+     * the payment sheet confirm's completion call ([PosViewModel.checkout]
+     * over SalesRepository.checkout) with the default cash inputs:
+     * paymentMode FULL, paid = total, tendered = total (change 0)
+     * unless an already-typed [tenderedText] says otherwise. Guards,
+     * in order: non-empty cart and not already busy (the button is
+     * disabled in both cases; rechecked here), the SAME license gate
+     * the sheet path uses (diverts to activation identically), and a
+     * live stock pre-check ([PosViewModel.stockShortages]) mirroring
+     * checkout's InsufficientStockException verification — any
+     * shortage diverts to the payment sheet instead of completing.
+     * NO auto-print on this path (the invoice screen offers print).
+     * Change due is handed to the invoice banner exactly like the
+     * sheet path (Stage C target 2); navigation is immediate either
+     * way. The attached customer (normally none at the cart bar; a
+     * held-sale resume can attach one) is preserved, exactly as the
+     * sheet's FULL confirm would pass it.
+     */
+    fun directCashCheckout() {
+        if (cart.isEmpty() || busy) return
+        if (!licenseStatus.canSell) {
+            identityGate.run(session?.hasProfile == true) { showActivation = true }
+            return
+        }
+        if (viewModel.stockShortages().isNotEmpty()) {
+            checkoutError = null
+            sheetOpen = true
+            return
+        }
+        // The sheet confirm's FULL computation, mirrored exactly: the
+        // entry currency is the cart's, conversion to canonical SYP
+        // happens once at the captured sell rate, and the repository
+        // only ever sees SYP money plus the frozen snapshot.
+        val quote = rateQuote
+        val inUsd = cartCurrency == Currencies.USD && quote != null
+        val sellRate = quote?.sellOld
+        val displayTotal = if (inUsd) {
+            Currency.roundUsd(total / sellRate!!)
+        } else total
+        // Change due in displayTotal's own space, from the tendered
+        // state when one was typed (the FULL applied amount is the
+        // total itself, exactly as in the sheet's computation).
+        val tenderedInSpace = if (tenderedText.isBlank()) {
+            null
+        } else if (inUsd) {
+            Numbers.parseDecimal(tenderedText)
+        } else {
+            Currency.fromDisplay(Numbers.parseDecimal(tenderedText), displayUnit)
+        }
+        val changeInSpace = tenderedInSpace?.let {
+            (it - displayTotal).coerceAtLeast(0.0)
+        } ?: 0.0
+        val changeSnapshot: String? = if (changeInSpace > 0.001) {
+            if (inUsd) Currency.moneyUsd(changeInSpace)
+            else Currency.displayMoney(changeInSpace, displayUnit)
+        } else {
+            null
+        }
+        busy = true
+        checkoutError = null
+        viewModel.checkout(
+            customer = selectedCustomer,
+            paymentMode = PaymentModes.FULL,
+            paidInput = total,
+            currency = if (inUsd) Currencies.USD else Currencies.SYP,
+            rateSellOld = if (inUsd) sellRate else null,
+            rateBuyOld = if (inUsd) quote?.buyOld else null,
+            totalCurrency = if (inUsd) displayTotal else null,
+            buyOldRate = quote?.buyOld,
+            onResult = { result ->
+                busy = false
+                result
+                    .onSuccess { invoiceId ->
+                        // Same sale-complete sound as the sheet path.
+                        container.soundManager.play(
+                            com.louay.storepos.util.SoundEvent.SALE_COMPLETE
+                        )
+                        selectedCustomer = null
+                        paidText = ""
+                        tenderedText = ""
+                        paymentMode = PaymentModes.FULL
+                        cartCurrency = Currencies.SYP
+                        // No thermal auto-print here by design (Stage
+                        // C): the invoice screen offers print.
+                        if (changeSnapshot != null) {
+                            container.pendingChangeBanner.value = changeSnapshot
+                        }
+                        onCheckoutDone(invoiceId)
+                    }
+                    .onFailure { e ->
+                        container.soundManager.play(
+                            com.louay.storepos.util.SoundEvent.ERROR
+                        )
+                        checkoutError = when (e) {
+                            is InsufficientStockException ->
+                                "الكمية غير كافية في المخزون للمنتج: ${e.productName}"
+                            else -> "فشل إتمام البيع: ${e.message}"
+                        }
+                        // Surface the failure in the sheet, where the
+                        // cashier can adjust lines/quantities.
+                        sheetOpen = true
+                    }
+            }
+        )
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -932,14 +1079,19 @@ fun PosScreen(
                 onShowHeld = { showHeldList = true },
                 onCheckout = {
                     // License gate #1: without an active subscription the
-                    // pay action opens activation instead of the checkout.
+                    // payment-options action opens activation instead of
+                    // the checkout sheet. The direct-cash button runs the
+                    // identical gate inside directCashCheckout().
                     if (licenseStatus.canSell) {
                         checkoutError = null
                         sheetOpen = true
                     } else {
                         identityGate.run(session?.hasProfile == true) { showActivation = true }
                     }
-                }
+                },
+                onDirectCash = { directCashCheckout() },
+                onClearCart = { clearCartWithUndo() },
+                busy = busy
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 164.dp))
@@ -949,7 +1101,7 @@ fun PosScreen(
     // stepper. v1.7: the SHARED QuantityEditorDialog (same component as the
     // returns screen); it clamps to live stock exactly like the stepper caps.
     qtyEditProduct?.let { product ->
-        com.louay.storepos.ui.components.QuantityEditorDialog(
+        com.louay.storepos.ui.designsystem.QuantityEditorDialog(
             initial = viewModel.quantityInCart(product.id),
             unit = product.unit,
             maxQuantity = product.quantity,
@@ -996,7 +1148,14 @@ fun PosScreen(
                     val inCartQty = viewModel.quantityInCart(product.id, variant.id)
                     val outOfStock = variant.quantity <= 0.0
                     WarmCard(
-                        onClick = { if (!outOfStock) viewModel.addOne(product, variant) },
+                        onClick = {
+                            // 1.5 Stage C: one tap adds AND closes the
+                            // picker — no second tap to dismiss.
+                            if (!outOfStock) {
+                                viewModel.addOne(product, variant)
+                                pickerProduct = null
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                     ) {
@@ -1122,7 +1281,7 @@ fun PosScreen(
                     // own space (USD when inUsd, canonical OLD lira
                     // otherwise) and SNAPSHOT as formatted text before the
                     // sale runs: after success the cart/currency state is
-                    // reset, so the success step reads this string, never
+                    // reset, so the invoice banner reads this string, never
                     // a recomputation. The amount APPLIED to the invoice
                     // is capped at the total here exactly as the
                     // repository caps it again (FULL → total; PARTIAL →
@@ -1219,18 +1378,18 @@ fun PosScreen(
                                                 ).show()
                                             }
                                         }
-                                        // Slice-01 A: with change due, the
-                                        // success step shows it first (from
-                                        // the in-memory snapshot) and ITS
-                                        // confirm opens the invoice; exact
-                                        // sales navigate immediately, as
-                                        // before.
+                                        // 1.5 Stage C: with change due,
+                                        // the formatted snapshot is handed
+                                        // to the invoice screen's
+                                        // non-blocking banner via the
+                                        // container (the old blocking
+                                        // success step is gone); navigation
+                                        // to the invoice is immediate
+                                        // either way.
                                         if (changeSnapshot != null) {
-                                            successChangeText = changeSnapshot
-                                            pendingInvoiceId = invoiceId
-                                        } else {
-                                            onCheckoutDone(invoiceId)
+                                            container.pendingChangeBanner.value = changeSnapshot
                                         }
+                                        onCheckoutDone(invoiceId)
                                     }
                                     .onFailure { e ->
                                         container.soundManager.play(
@@ -1265,39 +1424,6 @@ fun PosScreen(
             manager = container.licenseManager,
             onDismissRequest = { showActivation = false },
             onActivated = { showActivation = false }
-        )
-    }
-
-    // ---- Slice-01 A: change-due success step. Shown ONLY when a sale
-    // produced change; the amount is the pre-formatted in-memory
-    // snapshot from the confirm handler (nothing is stored anywhere).
-    // Dismissing by any route proceeds to the invoice — the sale is
-    // already committed, so there is nothing to cancel here.
-    if (successChangeText != null && pendingInvoiceId != null) {
-        AppDialog(
-            onDismissRequest = { proceedAfterSuccess() },
-            title = "تم البيع — أعد الباقي للزبون",
-            confirmText = "تم — عرض الفاتورة",
-            onConfirm = { proceedAfterSuccess() },
-            dismissText = null,
-            content = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "الباقي للزبون",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        successChangeText ?: "",
-                        style = MoneyCardStyle,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
         )
     }
 
@@ -1460,10 +1586,13 @@ fun PosScreen(
 }
 
 /**
- * Bottom action zone (v4): a sand hold/resume row over the ATTACHED deep
- * earth [ArtisanBottomBar] — cart icon, «الإجمالي» with the animated
- * total in cream Baloo, the currency chip while a quote exists, and the
- * AMBER «الدفع الآن» pill as the one dominant action (the F reference).
+ * Bottom action zone (v4): a sand hold/resume row (1.5 Stage C: plus
+ * the clear-cart trash action) over the ATTACHED deep earth
+ * [ArtisanBottomBar] — cart icon, «الإجمالي» with the total in cream
+ * Baloo (its CONTAINER pulses when the total changes; the figure
+ * itself never animates), the currency chip while a quote exists,
+ * and — 1.5 Stage C — the dominant «نقدي • [total]» direct-cash pill
+ * with the smaller «خيارات دفع» payment-sheet entry under it.
  */
 @Composable
 private fun CartSummaryBar(
@@ -1477,7 +1606,10 @@ private fun CartSummaryBar(
     heldCount: Int,
     onHold: () -> Unit,
     onShowHeld: () -> Unit,
-    onCheckout: () -> Unit
+    onCheckout: () -> Unit,
+    onDirectCash: () -> Unit,
+    onClearCart: () -> Unit = {},
+    busy: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Hold / resume row (v1.11): park this cart, or pick a parked one up.
@@ -1500,13 +1632,31 @@ private fun CartSummaryBar(
                 icon = Icons.Filled.History,
                 modifier = Modifier.weight(1f)
             )
+            // 1.5 Stage C: clear-cart (the snackbar's «تراجع» restores
+            // the snapshot — see PosScreen.clearCartWithUndo).
+            AnimatedIconButton(
+                onClick = onClearCart,
+                enabled = enabled,
+                playClick = false,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    Icons.Filled.DeleteOutline,
+                    contentDescription = "إفراغ السلة",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
         }
         // The attached bar itself.
         ArtisanBottomBar(Modifier.fillMaxWidth()) {
             // 1.4-dev.7 micro-motion: the cart icon pulses whenever the
             // item count changes — the add-to-cart confirmation beat
             // (rememberPulseScale honors the motion master switch).
-            val cartPulse = com.louay.storepos.ui.components.rememberPulseScale(itemCount)
+            val cartPulse = com.louay.storepos.ui.designsystem.rememberPulseScale(itemCount)
+            // 1.5 Stage C: the total CONTAINER pulses the same way when
+            // the total changes — container scale only; the number
+            // itself never animates (see AnimatedCartTotal).
+            val totalPulse = com.louay.storepos.ui.designsystem.rememberPulseScale(total)
             Icon(
                 Icons.Filled.ShoppingCart, contentDescription = null,
                 tint = MaterialTheme.colorScheme.inverseOnSurface,
@@ -1515,7 +1665,11 @@ private fun CartSummaryBar(
                     .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
             )
             Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .graphicsLayer { scaleX = totalPulse; scaleY = totalPulse }
+            ) {
                 Text(
                     "الإجمالي",
                     style = MaterialTheme.typography.labelMedium,
@@ -1540,37 +1694,48 @@ private fun CartSummaryBar(
                 )
                 Spacer(Modifier.size(10.dp))
             }
-            PrimaryButton(
-                text = "الدفع الآن",
-                onClick = onCheckout,
-                enabled = enabled
-            )
+            // 1.5 Stage C: the dominant action is the guarded DIRECT
+            // cash completion («نقدي • [total]» — the 2-tap cash sale);
+            // the payment sheet stays as the smaller secondary entry
+            // («خيارات دفع») for debt / partial / other methods.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PrimaryButton(
+                    text = "نقدي • ${Currency.displayMoney(total, displayUnit)}",
+                    onClick = onDirectCash,
+                    enabled = enabled && !busy
+                )
+                Box(
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clickable(enabled = enabled && !busy) { onCheckout() }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "خيارات دفع",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
 
-/** The cart total, rolling to its new figure on every change (v3 motion).
- * Wave C task 4: the figure is [MoneyCardStyle] — the old
- * headlineMedium-copied-to-28sp improvisation, now named. */
+/** The cart total figure. Wave C task 4: the figure is [MoneyCardStyle]
+ * — the old headlineMedium-copied-to-28sp improvisation, now named.
+ * 1.5 Stage C: the NUMBER itself never animates (no count/roll/slide —
+ * the v3 AnimatedContent roll is retired); the change feedback lives
+ * on the CONTAINER's pulse in [CartSummaryBar]. The name is kept for
+ * call-site stability. */
 @Composable
 private fun AnimatedCartTotal(total: Double, displayUnit: DisplayUnit = DisplayUnit.NEW) {
     val style = MoneyCardStyle.copy(
         color = MaterialTheme.colorScheme.inverseOnSurface
     )
-    if (!LocalAnimationsEnabled.current) {
-        Text(Currency.displayMoney(total, displayUnit), style = style, maxLines = 1)
-        return
-    }
-    AnimatedContent(
-        targetState = total,
-        transitionSpec = {
-            (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
-                (fadeOut(tween(120)) + slideOutVertically(tween(160)) { -it / 3 })
-        },
-        label = "cartTotal"
-    ) { animatedTotal ->
-        Text(Currency.displayMoney(animatedTotal, displayUnit), style = style, maxLines = 1)
-    }
+    Text(Currency.displayMoney(total, displayUnit), style = style, maxLines = 1)
 }
 
 /** Mini currency toggle living inside the dark bar (display-unit word / $). */
@@ -1601,8 +1766,8 @@ private fun PosCurrencyChip(
             ) {
                 Box(
                     modifier = Modifier
-                        .height(com.louay.storepos.ui.components.ChipTokens.HeightCompact)
-                        .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                        .height(com.louay.storepos.ui.designsystem.ChipTokens.HeightCompact)
+                        .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
                         .background(
                             if (selected) MaterialTheme.colorScheme.inverseOnSurface
                             else Color.Transparent
@@ -1612,7 +1777,7 @@ private fun PosCurrencyChip(
                 ) {
                     Text(
                         label,
-                        style = com.louay.storepos.ui.components.ChipTextStyle,
+                        style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                         fontWeight = FontWeight.Bold,
                         color = if (selected) MaterialTheme.colorScheme.inverseSurface
                         else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f),
@@ -1654,11 +1819,11 @@ private fun CheckoutSheetContent(
 ) {
     var customerQuery by remember { mutableStateOf("") }
     var showQuickAdd by remember { mutableStateOf(false) }
-    // Owner's fix round (build 165 verdict): both lists in this sheet are
-    // capped at 3 visible rows; the rest sits behind an «عرض الجميع»
-    // reveal in each list (see the toggles below).
+    // Owner's fix round (build 165 verdict): the CART list is capped at
+    // 3 visible rows behind an «عرض الجميع» reveal. 1.5 Stage C: the
+    // CUSTOMER list is no longer capped — it scrolls inside a
+    // max-height box, with recent-customer chips above it (below).
     var showAllLines by remember { mutableStateOf(false) }
-    var showAllCustomers by remember { mutableStateOf(false) }
 
     val customerResults = remember(customers, customerQuery) {
         if (customerQuery.isBlank()) customers
@@ -1667,8 +1832,15 @@ private fun CheckoutSheetContent(
                 it.phone.contains(customerQuery.trim())
         }
     }
-    val visibleCustomers = if (showAllCustomers) customerResults else customerResults.take(3)
     val visibleLines = if (showAllLines) cart else cart.take(3)
+    // 1.5 Stage C: recent customers for the quick chips — the most
+    // recently ADDED customers (highest ids first) taken from the list
+    // this sheet already receives; no new query is introduced. (The
+    // POS collects no recent-invoice flow into this screen, so
+    // invoice-based recency is unavailable here.)
+    val recentCustomers = remember(customers) {
+        customers.sortedByDescending { it.id }.take(3)
+    }
     // v1.2-dev.3 — display currency: while the cart is on $, every figure
     // in this sheet (total, line prices, paid, remaining) is DERIVED from
     // the canonical SYP values at the saved sell rate; the SYP originals
@@ -1702,7 +1874,7 @@ private fun CheckoutSheetContent(
     // tendered field when one was typed, otherwise from a partial
     // field typed over the total (no longer an error). Display only:
     // the parent's confirm handler recomputes the same figure for the
-    // success step, and the repository records at most the total.
+    // invoice banner, and the repository records at most the total.
     val appliedPaid = minOf(paidAmount, displayTotal)
     val tenderedAmount: Double? = if (tenderedText.isBlank() ||
         paymentMode == PaymentModes.CREDIT
@@ -1906,9 +2078,42 @@ private fun CheckoutSheetContent(
                     placeholder = "ابحث عن زبون…",
                     modifier = Modifier.fillMaxWidth()
                 )
+                // 1.5 Stage C: with no search text entered, up to 3
+                // recent customers ride above the list as quick chips.
+                if (customerQuery.isBlank() && recentCustomers.isNotEmpty()) {
+                    Text(
+                        "الأخيرون",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(
+                            recentCustomers.size,
+                            key = { index -> "recent_${recentCustomers[index].id}" }
+                        ) { index ->
+                            val recent = recentCustomers[index]
+                            PosCategoryPill(
+                                label = recent.name,
+                                selected = false,
+                                onClick = { onSelectCustomer(recent) }
+                            )
+                        }
+                    }
+                }
                 if (customerResults.isNotEmpty()) {
-                    Column {
-                        visibleCustomers.forEach { result ->
+                    // 1.5 Stage C: no 3-row cap — the full result list
+                    // scrolls inside a max-height box instead.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 264.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        customerResults.forEach { result ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1930,28 +2135,6 @@ private fun CheckoutSheetContent(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
-                    }
-                    if (customerResults.size > 3) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clickable { showAllCustomers = !showAllCustomers },
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (showAllCustomers) "عرض أقل" else "عرض الجميع (${customerResults.size})",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(
-                                if (showAllCustomers) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }
@@ -2010,6 +2193,45 @@ private fun CheckoutSheetContent(
                     label = if (inUsd) "المبلغ المستلم (اختياري) ($)" else "المبلغ المستلم (اختياري) (${Currency.displayUnitLabel(displayUnit)})",
                     keyboardType = KeyboardType.Decimal
                 )
+                // 1.5 Stage C: quick tender keys (each ≥56dp tall).
+                // Every key writes the SAME tenderedText state the
+                // field above edits, so the live change-due below (and
+                // the confirm handler's snapshot) derives from it
+                // unchanged; the typed field stays as the fallback.
+                // Fixed keys are canonical OLD lira amounts converted
+                // into the field's entry space (the display unit, or
+                // USD at the captured sell rate); labels are formatted
+                // with the app's money formatter in that same space.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickTenderKey(label = "المبلغ تماماً") {
+                        onTenderedTextChange(
+                            if (inUsd) Numbers.editable(appliedPaid)
+                            else Numbers.editable(Currency.toDisplay(appliedPaid, displayUnit))
+                        )
+                    }
+                    listOf(50_000.0, 100_000.0, 200_000.0).forEach { amountOld ->
+                        val rate = sellRate
+                        val inSpace = if (inUsd && rate != null && rate > 0.0) {
+                            Currency.roundUsd(amountOld / rate)
+                        } else {
+                            null
+                        }
+                        QuickTenderKey(
+                            label = if (inSpace != null) Currency.moneyUsd(inSpace)
+                            else Currency.displayMoney(amountOld, displayUnit)
+                        ) {
+                            onTenderedTextChange(
+                                if (inSpace != null) Numbers.editable(inSpace)
+                                else Numbers.editable(Currency.toDisplay(amountOld, displayUnit))
+                            )
+                        }
+                    }
+                }
             }
             // Slice-01 A (coordinator addition): in FULL mode a tendered
             // amount BELOW the total records nothing different (FULL
@@ -2105,7 +2327,7 @@ private fun PosFormField(
     Column(modifier = modifier) {
         Text(
             label,
-            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BalooFamily),
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -2127,6 +2349,39 @@ private fun PosFormField(
                 errorIndicatorColor = Color.Transparent,
                 errorContainerColor = MaterialTheme.colorScheme.surfaceContainer
             )
+        )
+    }
+}
+
+/**
+ * 1.5 Stage C quick tender key: a ≥56dp sand key in the checkout
+ * sheet's cash path; tapping writes the tendered amount through the
+ * same state the typed field edits.
+ */
+@Composable
+private fun QuickTenderKey(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .height(56.dp)
+            .widthIn(min = 92.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Chip)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -2186,7 +2441,7 @@ private fun PosStepperButton(
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Icon),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Icon),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = description, modifier = Modifier.size(18.dp))
@@ -2206,14 +2461,14 @@ private fun PosCategoryPill(label: String, selected: Boolean, onClick: () -> Uni
                 indication = null,
                 onClick = onClick
             )
-            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Chip),
+            .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Chip),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .height(com.louay.storepos.ui.components.ChipTokens.Height)
+                .height(com.louay.storepos.ui.designsystem.ChipTokens.Height)
                 .widthIn(max = 200.dp)
-                .clip(com.louay.storepos.ui.components.ChipTokens.Shape)
+                .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainer
@@ -2223,7 +2478,7 @@ private fun PosCategoryPill(label: String, selected: Boolean, onClick: () -> Uni
         ) {
             Text(
                 label,
-                style = com.louay.storepos.ui.components.ChipTextStyle,
+                style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2281,12 +2536,12 @@ private fun PosSegmentedPills(
                         enabled = optionEnabled,
                         onClick = { onSelect(index) }
                     )
-                    .animatedPress(interaction, pressedScale = com.louay.storepos.ui.components.PressSpec.Button),
+                    .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Button),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    style = com.louay.storepos.ui.components.ChipTextStyle,
+                    style = com.louay.storepos.ui.designsystem.ChipTextStyle,
                     fontWeight = FontWeight.Bold,
                     color = when {
                         selected -> MaterialTheme.colorScheme.primary
