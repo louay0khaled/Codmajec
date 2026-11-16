@@ -13,6 +13,7 @@ import com.louay.storepos.data.local.AppDatabase
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ProductImporter
 import com.louay.storepos.data.repo.PurchaseRepository
+import com.louay.storepos.data.repo.DemoDataSeeder
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.LicenseManager
@@ -49,6 +50,10 @@ class AppContainer(application: Application) {
 
     /** v1.2 (DB v6): suppliers + purchase invoices — the buying side. */
     val purchaseRepository: PurchaseRepository = PurchaseRepository(database, dataChangeBus)
+
+    /** 1.5 flow sprint: the built-in demo data set (seed once on an empty shop, one-tap delete). */
+    val demoData: DemoDataSeeder =
+        DemoDataSeeder(database, storeRepository, salesRepository, settingsRepository, dataChangeBus)
     val backupRepository: BackupRepository =
         BackupRepository(application, database, sessionRepository, settingsRepository)
     val exportRepository: ExportRepository = ExportRepository(application, database)

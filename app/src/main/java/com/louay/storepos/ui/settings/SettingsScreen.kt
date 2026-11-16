@@ -114,6 +114,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.activation.ActivationSheet
 import com.louay.storepos.ui.activation.licenseStatusLabel
+import com.louay.storepos.ui.auth.IdentityRequiredSheet
+import com.louay.storepos.ui.auth.rememberIdentityGate
 import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.data.session.ThemeMode
@@ -712,6 +714,7 @@ fun SettingsScreen(container: AppContainer) {
     var pinAction by remember { mutableStateOf<PinAction?>(null) }
     // Subscription (activation system): status line + the shared sheet.
     val licenseStatus by container.licenseManager.state.collectAsStateWithLifecycle()
+    val identityGate = rememberIdentityGate()
     var showActivation by remember { mutableStateOf(false) }
     // Set when the security switch was flipped ON with no PIN yet: after the
     // owner completes the create-PIN dialog, the switch turns itself on.
@@ -1088,7 +1091,7 @@ fun SettingsScreen(container: AppContainer) {
                 V3SettingsRow(
                     icon = Icons.Filled.WorkspacePremium,
                     label = "الاشتراك والتفعيل",
-                    modifier = Modifier.clickable { showActivation = true },
+                    modifier = Modifier.clickable { identityGate.run(session?.hasProfile == true) { showActivation = true } },
                     supportingText = licenseStatusLabel(licenseStatus)
                 )
             },
@@ -2610,6 +2613,14 @@ fun SettingsScreen(container: AppContainer) {
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.md))
+    }
+
+    if (identityGate.sheetVisible) {
+        IdentityRequiredSheet(
+            container = container,
+            onCompleted = { identityGate.onSheetCompleted() },
+            onDismissRequest = { identityGate.onSheetDismissed() }
+        )
     }
 
     if (showActivation) {

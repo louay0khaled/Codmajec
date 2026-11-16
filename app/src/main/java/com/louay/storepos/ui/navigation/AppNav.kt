@@ -98,13 +98,11 @@ import com.louay.storepos.ui.product.ProductEditScreen
 import com.louay.storepos.ui.invoices.InvoicesScreen
 import com.louay.storepos.ui.purchases.PurchaseCreateScreen
 import com.louay.storepos.ui.purchases.PurchaseDetailScreen
-import com.louay.storepos.ui.onboarding.BackupFolderIntroScreen
 import com.louay.storepos.ui.settings.SettingsDeepLink
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.settings.SettingsSectionId
 import com.louay.storepos.ui.theme.GlassBackdrop
 import com.louay.storepos.util.CrashTrap
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 object Routes {
@@ -181,16 +179,10 @@ fun AppRoot(container: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = null)
     val onboardingSeen by container.settingsRepository.onboardingSeen
         .collectAsStateWithLifecycle(initialValue = false)
-    // v1.3-dev.4: the first-launch backup-folder gate inputs, collected
-    // as NULLABLES — null until DataStore's first real emission, so an
-    // owner who already picked a folder can never flash the intro (or
-    // the shell) while the stored values are still loading.
-    val autoBackupTreeUri by container.settingsRepository.autoBackupTreeUri
-        .map { uri -> uri as String? }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val backupIntroDone by container.settingsRepository.backupIntroDone
-        .map { done -> done as Boolean? }
-        .collectAsStateWithLifecycle(initialValue = null)
+    // 1.5 flow sprint: «ابدأ فوراً» — setup answered by skipping; the
+    // identity is demanded at the first print/share/activation instead.
+    val setupSkipped by container.settingsRepository.setupSkipped
+        .collectAsStateWithLifecycle(initialValue = false)
     val securityEnabled by container.settingsRepository.securityEnabled
         .collectAsStateWithLifecycle(initialValue = false)
     val animationsEnabled by container.settingsRepository.animationsEnabled
@@ -200,24 +192,10 @@ fun AppRoot(container: AppContainer) {
     val scope = rememberCoroutineScope()
 
     val current = session
-    val needsSetup = current != null && !current.hasProfile
+    val needsSetup = current != null && !current.hasProfile && !setupSkipped
     val lockedByFlag = current != null && current.hasProfile && !current.loggedIn
     val lockedBySecurity = current != null && current.hasProfile &&
         securityEnabled && current.pin.isNotEmpty() && !unlockedInProcess
-    // First-launch backup-folder gate (v1.3-dev.4): an owner whose profile
-    // is in and who is NOT locked — someone about to enter the shell —
-    // but who never chose an auto-backup folder and never answered the
-    // intro step, meets the folder choice FIRST. Owners with a folder
-    // stored never reach it (the URI condition), owners who answered
-    // «لاحقاً» never see it again (the flag), and the setup/lock branches
-    // above keep their exact priority.
-    val backupGatePending = current != null && current.hasProfile &&
-        !lockedByFlag && !lockedBySecurity &&
-        (autoBackupTreeUri == null || backupIntroDone == null)
-    val needsBackupIntro = current != null && current.hasProfile &&
-        !lockedByFlag && !lockedBySecurity &&
-        autoBackupTreeUri?.isBlank() == true && backupIntroDone == false
-
     Box(Modifier.fillMaxSize()) {
         GlassBackdrop(modifier = Modifier.fillMaxSize())
         CompositionLocalProvider(
@@ -245,13 +223,11 @@ fun AppRoot(container: AppContainer) {
                         }
                     )
                 needsSetup || lockedByFlag || lockedBySecurity -> AuthScreen(container)
-                // Backup-gate values still loading: hold on the spinner
-                // rather than flash the shell at an owner who is about
-                // to be asked for a folder (see backupGatePending).
-                backupGatePending -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                needsBackupIntro -> BackupFolderIntroScreen(container)
+                // 1.5 flow sprint: the backup-folder step LEFT session
+                // one (committee) — it now lives as a contextual card on
+                // the Dashboard until answered (BackupFolderIntroScreen
+                // is hosted there), so nothing stands between setup and
+                // the shell anymore.
                 else -> MainShell(container)
             }
         }
@@ -261,6 +237,22 @@ fun AppRoot(container: AppContainer) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainShell(container: AppContainer) {
+    // 1.5 flow sprint: seed the built-in demo set once, the first time
+    // the shell is entered with a genuinely empty shop (the seeder
+    // re-checks the persisted decision itself; this effect only fires
+    // while the decision is untaken and both counts read zero).
+    val demoSeeded by container.settingsRepository.demoSeeded
+        .collectAsStateWithLifecycle(initialValue = false)
+    val productCount by container.storeRepository.observeProductCount()
+        .collectAsStateWithLifecycle(initialValue = -1)
+    val customerCount by container.storeRepository.observeCustomerCount()
+        .collectAsStateWithLifecycle(initialValue = -1)
+    LaunchedEffect(demoSeeded, productCount, customerCount) {
+        if (!demoSeeded && productCount == 0 && customerCount == 0) {
+            runCatching { container.demoData.seedIfNeeded() }
+        }
+    }
+
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route

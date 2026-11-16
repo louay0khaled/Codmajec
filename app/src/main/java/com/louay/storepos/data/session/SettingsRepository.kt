@@ -104,6 +104,19 @@ class SettingsRepository(private val context: Context) {
         val APP_THEME = stringPreferencesKey("app_theme")
         val THEME_CHOSEN = booleanPreferencesKey("theme_chosen")
         val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        // 1.5 flow sprint: the owner may enter with «ابدأ فوراً» and no
+        // typed identity; the flag records that the setup gate was
+        // answered by skipping (identity is then demanded at the first
+        // print/share/activation — see ui.auth.IdentityRequiredSheet).
+        val SETUP_SKIPPED = booleanPreferencesKey("setup_skipped")
+        // 1.5 flow sprint: the built-in demo data set (data.repo
+        // .DemoDataSeeder). SEEDED = the one-shot decision was taken;
+        // ACTIVE = the demo rows are still in the books; RECORD =
+        // "productId,productId,…|customerId|invoiceId" for one-tap
+        // deletion of exactly the seeded rows.
+        val DEMO_SEEDED = booleanPreferencesKey("demo_seeded")
+        val DEMO_ACTIVE = booleanPreferencesKey("demo_active")
+        val DEMO_RECORD = stringPreferencesKey("demo_record")
         val LOW_STOCK_THRESHOLD = doublePreferencesKey("low_stock_threshold")
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
@@ -307,6 +320,57 @@ class SettingsRepository(private val context: Context) {
     /** Marks the onboarding as seen — it never shows again on this install. */
     suspend fun markOnboardingSeen() {
         context.settingsDataStore.edit { prefs -> prefs[Keys.ONBOARDING_SEEN] = true }
+    }
+
+    // ---- 1.5 flow sprint: setup skip + demo data state ----
+
+    /** True once the first-run setup was answered with «ابدأ فوراً» (skip). */
+    val setupSkipped: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.SETUP_SKIPPED] ?: false
+    }
+
+    suspend fun setSetupSkipped() {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.SETUP_SKIPPED] = true }
+    }
+
+    /** True once the demo-data seeding decision was taken (either way). */
+    val demoSeeded: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.DEMO_SEEDED] ?: false
+    }
+
+    /** True while the seeded demo rows are still in the books. */
+    val demoActive: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.DEMO_ACTIVE] ?: false
+    }
+
+    /** The seeded rows' identity record (see Keys.DEMO_RECORD), null once deleted. */
+    val demoRecord: Flow<String?> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.DEMO_RECORD]
+    }
+
+    /** Records a completed seeding: decision taken, rows live, record stored. */
+    suspend fun markDemoSeeded(record: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.DEMO_SEEDED] = true
+            prefs[Keys.DEMO_ACTIVE] = true
+            prefs[Keys.DEMO_RECORD] = record
+        }
+    }
+
+    /** Records the seeding decision WITHOUT seeding (a real catalogue already exists). */
+    suspend fun markDemoSeedSkipped() {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.DEMO_SEEDED] = true
+            prefs[Keys.DEMO_ACTIVE] = false
+        }
+    }
+
+    /** One-tap demo deletion finished: rows gone, record dropped, never re-seeds. */
+    suspend fun markDemoDeleted() {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.DEMO_ACTIVE] = false
+            prefs.remove(Keys.DEMO_RECORD)
+        }
     }
 
     /** Low-stock alert threshold for the dashboard's low-stock section (v1.6; section relocated in v1.7). */

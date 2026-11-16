@@ -57,6 +57,7 @@ import com.louay.storepos.ui.components.GradientButton
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.PremiumCard
 import com.louay.storepos.ui.components.PremiumTextField
+import com.louay.storepos.ui.components.SecondaryButton
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.Spacing
 import com.louay.storepos.util.BiometricAuth
@@ -216,6 +217,17 @@ fun AuthScreen(container: AppContainer) {
                         Text("لحظة…", style = MaterialTheme.typography.titleMedium)
                     } else if (!current.hasProfile) {
                         SectionHeader("إعداد متجرك")
+                        // 1.5 flow sprint: typing is no longer the
+                        // trial's entry toll — the fields stay for owners
+                        // who want them now, and «ابدأ فوراً» below enters
+                        // with none. Identity is demanded later, at the
+                        // first print/share/activation (IdentitySheet).
+                        Text(
+                            "يمكنك البدء فوراً دون إدخال أي بيانات — جرّب البيع بالبيانات التجريبية، " +
+                                "وسيُطلب الاسم والرقم عند أول طباعة أو تفعيل، لأنهما يظهران على فواتيرك ويرتبطان بتفعيلك.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         PremiumTextField(
                             value = storeName,
                             onValueChange = { storeName = it; error = null },
@@ -254,6 +266,19 @@ fun AuthScreen(container: AppContainer) {
                                     else -> scope.launch {
                                         sessionRepository.setupProfile(storeName.trim(), phone, pin)
                                     }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        // 1.5 flow sprint: «ابدأ فوراً» at equal weight —
+                        // records the skip, unlocks the session, and the
+                        // shell (POS-first, demo set seeded) follows.
+                        SecondaryButton(
+                            text = "ابدأ فوراً — دون إعداد",
+                            onClick = {
+                                scope.launch {
+                                    container.settingsRepository.setSetupSkipped()
+                                    sessionRepository.unlock()
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

@@ -244,6 +244,13 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE id = :id")
     suspend fun getById(id: Long): InvoiceEntity?
 
+    /**
+     * Demo-data cleanup ONLY (1.5 flow sprint). Invoices are otherwise
+     * append-only in this app — nothing else may call this.
+     */
+    @Query("DELETE FROM invoices WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("SELECT * FROM invoices ORDER BY id DESC")
     fun observeAll(): Flow<List<InvoiceEntity>>
 
@@ -315,6 +322,10 @@ interface InvoiceItemDao {
 
     @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId ORDER BY id ASC")
     suspend fun getByInvoice(invoiceId: Long): List<InvoiceItemEntity>
+
+    /** Demo-data cleanup ONLY (1.5 flow sprint): removes a seeded demo invoice's lines. */
+    @Query("DELETE FROM invoice_items WHERE invoiceId = :invoiceId")
+    suspend fun deleteByInvoice(invoiceId: Long)
 
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllOnce(): List<InvoiceItemEntity>
@@ -415,6 +426,10 @@ interface PaymentDao {
     @Query("SELECT * FROM payments WHERE customerId = :customerId ORDER BY id DESC")
     fun observeByCustomer(customerId: Long): Flow<List<PaymentEntity>>
 
+    /** Demo-data cleanup ONLY (1.5 flow sprint): removes a seeded demo invoice's payments. */
+    @Query("DELETE FROM payments WHERE invoiceId = :invoiceId")
+    suspend fun deleteByInvoice(invoiceId: Long)
+
     @Query("SELECT * FROM payments WHERE customerId = :customerId ORDER BY id ASC")
     suspend fun getByCustomer(customerId: Long): List<PaymentEntity>
 
@@ -489,6 +504,10 @@ interface DebtDao {
 
     @Query("SELECT * FROM debts ORDER BY id ASC")
     suspend fun getAllOnce(): List<DebtEntity>
+
+    /** Demo-data cleanup ONLY (1.5 flow sprint): removes a seeded demo invoice's debt rows. */
+    @Query("DELETE FROM debts WHERE invoiceId = :invoiceId")
+    suspend fun deleteByInvoice(invoiceId: Long)
 }
 
 @Dao

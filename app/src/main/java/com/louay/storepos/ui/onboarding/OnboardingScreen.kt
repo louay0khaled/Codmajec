@@ -81,37 +81,16 @@ private data class OnboardingSlide(
     val isBrand: Boolean = false
 )
 
+// 1.5 flow sprint (committee): the six sequential feature slides are
+// GONE as gates — features are now proven by doing (the demo set + the
+// guided first sale), not promised by icons. What remains is the one
+// cinematic brand beat; its CTA («لنبدأ الإعداد») is the only step.
 private val SLIDES = listOf(
     OnboardingSlide(
         headline = "متجري POS",
         line = "محلك كله في جيبك",
         icon = null,
         isBrand = true
-    ),
-    OnboardingSlide(
-        headline = "بِع بسرعة البرق",
-        line = "بيع سريع بمسح الباركود",
-        icon = Icons.Filled.QrCodeScanner
-    ),
-    OnboardingSlide(
-        headline = "ديونك محفوظة بالحرف",
-        line = "ديون دقيقة دائمًا",
-        icon = Icons.Filled.AccountBalanceWallet
-    ),
-    OnboardingSlide(
-        headline = "مخزونك يراقب نفسه",
-        line = "مخزون وتنبيهات نفاد",
-        icon = Icons.Filled.Inventory
-    ),
-    OnboardingSlide(
-        headline = "بياناتك تُنسخ وحدها",
-        line = "نسخ احتياطي تلقائي",
-        icon = Icons.Filled.Backup
-    ),
-    OnboardingSlide(
-        headline = "محلك… بهوية محلك",
-        line = "شعارك وثيمات على ذوقك",
-        icon = Icons.Filled.Palette
     )
 )
 

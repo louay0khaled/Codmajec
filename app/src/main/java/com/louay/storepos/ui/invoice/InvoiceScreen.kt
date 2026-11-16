@@ -69,6 +69,8 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.isReturnCredit
 import com.louay.storepos.data.repo.parseReturnItems
 import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.ui.auth.IdentityRequiredSheet
+import com.louay.storepos.ui.auth.rememberIdentityGate
 import com.louay.storepos.ui.components.AppDialog
 import com.louay.storepos.ui.components.EmptyState
 import com.louay.storepos.ui.components.BalanceChip
@@ -298,6 +300,7 @@ fun InvoiceScreen(
     // print, and the thermal receipt. Decoded off-thread; null = no logo.
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
+    val identityGate = rememberIdentityGate()
     val logoBitmap by produceState<android.graphics.Bitmap?>(null, session?.logoPath) {
         val path = session?.logoPath
         value = if (path.isNullOrBlank()) null
@@ -707,6 +710,7 @@ fun InvoiceScreen(
                     label = "طباعة",
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        identityGate.run(session?.hasProfile == true) {
                         // Print renders live at the printer's own paper size (no A4 copy),
                         // with the screen's truthful remaining (v1.8.1 parity).
                         container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
@@ -716,6 +720,7 @@ fun InvoiceScreen(
                             paidOverride = displayPaid, returnsTotal = returnsTotalAll,
                             displayUnit = displayUnit
                         )
+                        }
                     }
                 )
                 V3ActionButton(
@@ -723,6 +728,7 @@ fun InvoiceScreen(
                     label = "حرارية",
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        identityGate.run(session?.hasProfile == true) {
                         container.soundManager.play(com.louay.storepos.util.SoundEvent.PRINT)
                         scope.launch {
                             val settings = container.settingsRepository.thermalPrinter.first()
@@ -737,6 +743,7 @@ fun InvoiceScreen(
                                 Toast.makeText(context, e.message ?: "فشلت الطباعة الحرارية", Toast.LENGTH_LONG).show()
                             }
                         }
+                        }
                     }
                 )
                 V3ActionButton(
@@ -744,6 +751,7 @@ fun InvoiceScreen(
                     label = "PDF",
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        identityGate.run(session?.hasProfile == true) {
                         scope.launch {
                             val file = pdfFile ?: runCatching { viewModel.buildPdf(logoBitmap, displayUnit) }.getOrNull()
                             if (file != null) {
@@ -752,6 +760,7 @@ fun InvoiceScreen(
                             } else {
                                 Toast.makeText(context, "تعذر إنشاء ملف PDF", Toast.LENGTH_SHORT).show()
                             }
+                        }
                         }
                     }
                 )
@@ -765,6 +774,7 @@ fun InvoiceScreen(
                     label = "واتساب",
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        identityGate.run(session?.hasProfile == true) {
                         if (waUri != null) {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, waUri))
@@ -774,10 +784,18 @@ fun InvoiceScreen(
                         } else {
                             Toast.makeText(context, "لا يوجد رقم هاتف صحيح لهذا الزبون", Toast.LENGTH_SHORT).show()
                         }
+                        }
                     }
                 )
             }
             Spacer(Modifier.height(Spacing.md))
+        }
+        if (identityGate.sheetVisible) {
+            IdentityRequiredSheet(
+                container = container,
+                onCompleted = { identityGate.onSheetCompleted() },
+                onDismissRequest = { identityGate.onSheetDismissed() }
+            )
         }
         // Wave C task 2: the pinned-settlement dialog — the scope is stated
         // in the dialog itself («لهذه الفاتورة فقط»), never implied.

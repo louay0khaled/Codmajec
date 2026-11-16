@@ -128,6 +128,8 @@ import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.ProductImage
 import com.louay.storepos.ui.activation.ActivationSheet
 import com.louay.storepos.ui.activation.licenseStatusLabel
+import com.louay.storepos.ui.auth.IdentityRequiredSheet
+import com.louay.storepos.ui.auth.rememberIdentityGate
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.components.SearchPill
 import com.louay.storepos.ui.components.SegmentedGroup
@@ -548,6 +550,7 @@ fun PosScreen(
     // ends without a monthly code. Everything else on this screen — and in
     // the app — stays usable; only the two checkout actions consult this.
     val licenseStatus by container.licenseManager.state.collectAsStateWithLifecycle()
+    val identityGate = rememberIdentityGate()
     var showActivation by remember { mutableStateOf(false) }
     var qtyEditProduct by remember { mutableStateOf<ProductWithStock?>(null) }
     // Entrance animation memory (v1.7): tile keys that already animated once.
@@ -908,7 +911,7 @@ fun PosScreen(
                         else MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.weight(1f)
                     )
-                    SandButton(text = "تفعيل", onClick = { showActivation = true })
+                    SandButton(text = "تفعيل", onClick = { identityGate.run(session?.hasProfile == true) { showActivation = true } })
                 }
             }
 
@@ -934,7 +937,7 @@ fun PosScreen(
                         checkoutError = null
                         sheetOpen = true
                     } else {
-                        showActivation = true
+                        identityGate.run(session?.hasProfile == true) { showActivation = true }
                     }
                 }
             )
@@ -1160,7 +1163,7 @@ fun PosScreen(
                         // over to activation instead.
                         !licenseStatus.canSell -> {
                             sheetOpen = false
-                            showActivation = true
+                            identityGate.run(session?.hasProfile == true) { showActivation = true }
                         }
                         paymentMode != PaymentModes.FULL && selectedCustomer == null ->
                             checkoutError = "اختر زبونًا مسجلًا أولًا — الزبون العابر يدفع كاملًا فقط"
@@ -1246,6 +1249,14 @@ fun PosScreen(
                 }
             )
         }
+    }
+
+    if (identityGate.sheetVisible) {
+        IdentityRequiredSheet(
+            container = container,
+            onCompleted = { identityGate.onSheetCompleted() },
+            onDismissRequest = { identityGate.onSheetDismissed() }
+        )
     }
 
     // ---- Activation sheet (subscription gate for the two checkout actions). ----

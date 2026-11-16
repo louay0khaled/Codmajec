@@ -42,6 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -72,6 +75,7 @@ import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.repo.computeLowStockEntries
 import com.louay.storepos.data.session.SessionRepository
+import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.SettingsRepository
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.People
@@ -85,6 +89,12 @@ import com.louay.storepos.ui.components.LocalAnimationsEnabled
 import com.louay.storepos.ui.components.LogoImage
 import com.louay.storepos.ui.components.MoneyHero
 import com.louay.storepos.ui.components.PrimaryButton
+import com.louay.storepos.ui.components.SecondaryButton
+import com.louay.storepos.ui.activation.ActivationSheet
+import com.louay.storepos.ui.auth.IdentityRequiredSheet
+import com.louay.storepos.ui.auth.rememberIdentityGate
+import com.louay.storepos.ui.onboarding.BackupFolderIntroScreen
+import androidx.compose.ui.window.Dialog
 import com.louay.storepos.ui.components.SectionHeader
 import com.louay.storepos.ui.components.SegmentedGroup
 import com.louay.storepos.ui.components.ShimmerBox
@@ -518,6 +528,15 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+
+        // ---------------- 1.5 flow-sprint strips ----------------
+        // Trial countdown, demo-data banner and the backup reminder
+        // (the step that left session one) — each renders only in its
+        // own state; see DashboardFlowStrips at the end of this file.
+        DashboardFlowStrips(
+            container = container,
+            onOpenPos = onOpenPos
+        )
 
         // ---------------- Money card (v4) ----------------
         // TODAY's sales as THE dominant figure (MoneyHero, Baloo 40) on
@@ -1347,6 +1366,158 @@ private fun DuesCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
+        }
+    }
+}
+
+/**
+ * 1.5 flow-sprint strips, hosted directly under the dashboard's shop
+ * header. Three independent states, three possible strips:
+ *
+ * 1. **Trial countdown** — while the licence is a trial, the days left
+ *    are visible from day 1 with the $3/$30 prices and an activation
+ *    action (the trial previously ambushed the owner at day 3 with no
+ *    warning anywhere). Activation is an identity moment: the shared
+ *    [IdentityGate] demands the shop name + phone first when the setup
+ *    was skipped.
+ * 2. **Demo banner** — while the built-in demo set is live: what it is,
+ *    a jump into the POS to try a sale, and the one-tap deletion.
+ * 3. **Backup reminder** — the backup-folder step LEFT session one in
+ *    this release; until it is answered (folder chosen or «لاحقاً») it
+ *    lives here as a quiet card, and tapping it hosts the very same
+ *    BackupFolderIntroScreen in a full-screen dialog. Once answered it
+ *    never renders again.
+ */
+@Composable
+private fun DashboardFlowStrips(
+    container: AppContainer,
+    onOpenPos: () -> Unit
+) {
+    val licenseStatus by container.licenseManager.state.collectAsStateWithLifecycle()
+    val session by container.sessionRepository.session
+        .collectAsStateWithLifecycle(initialValue = null)
+    val demoActive by container.settingsRepository.demoActive
+        .collectAsStateWithLifecycle(initialValue = false)
+    val autoBackupTreeUri by container.settingsRepository.autoBackupTreeUri
+        .collectAsStateWithLifecycle(initialValue = "")
+    val backupIntroDone by container.settingsRepository.backupIntroDone
+        .collectAsStateWithLifecycle(initialValue = false)
+    val scope = rememberCoroutineScope()
+    val identityGate = rememberIdentityGate()
+    var showActivation by remember { mutableStateOf(false) }
+    var showBackupIntro by remember { mutableStateOf(false) }
+
+    // The backup step answers itself (folder picked, or «لاحقاً») —
+    // when it does, the dialog closes on its own.
+    LaunchedEffect(backupIntroDone) {
+        if (backupIntroDone) showBackupIntro = false
+    }
+
+    if (licenseStatus is LicenseStatus.Trial) {
+        val daysLeft = (licenseStatus as LicenseStatus.Trial).daysLeft
+        WarmCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(20.dp)
+        ) {
+            Text(
+                "تجربة مجانية",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                when {
+                    daysLeft <= 0 -> "اليوم آخر يوم من التجربة"
+                    daysLeft == 1 -> "بقي يوم واحد من التجربة"
+                    daysLeft == 2 -> "بقي يومان من التجربة"
+                    else -> "بقي $daysLeft أيام من التجربة"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "الاشتراك $3 شهرياً أو $30 سنوياً — فعّل قبل انتهائها حتى لا يتوقّف البيع.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(
+                text = "فعّل الآن",
+                onClick = {
+                    identityGate.run(session?.hasProfile == true) { showActivation = true }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (demoActive) {
+        WarmCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(20.dp)
+        ) {
+            SectionHeader("أنت تتصفّح بيانات تجريبية")
+            Text(
+                "6 منتجات وزبون واحد للتعليم — جرّب البيع والدفع والطباعة بها، " +
+                    "ثم احذفها وابدأ ببيانات محلك متى شئت.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            PrimaryButton(
+                text = "افتح نقطة البيع وجرّب بيعة",
+                onClick = onOpenPos,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = "حذف البيانات التجريبية",
+                onClick = {
+                    scope.launch { runCatching { container.demoData.deleteDemoData() } }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (autoBackupTreeUri.isBlank() && !backupIntroDone) {
+        WarmCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(20.dp)
+        ) {
+            SectionHeader("فعّل النسخ الاحتياطي التلقائي")
+            Text(
+                "اختر مجلداً تُحفظ فيه نسخة من بياناتك عند كل عملية — " +
+                    "إن حُذف التطبيق بالخطأ أو تعطّل هاتفك، تسترجع كل شيء.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(
+                text = "اختيار مجلد النسخ الاحتياطي",
+                onClick = { showBackupIntro = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (identityGate.sheetVisible) {
+        IdentityRequiredSheet(
+            container = container,
+            onCompleted = { identityGate.onSheetCompleted() },
+            onDismissRequest = { identityGate.onSheetDismissed() }
+        )
+    }
+    if (showActivation) {
+        ActivationSheet(
+            manager = container.licenseManager,
+            onDismissRequest = { showActivation = false },
+            onActivated = { showActivation = false }
+        )
+    }
+    if (showBackupIntro) {
+        Dialog(onDismissRequest = { showBackupIntro = false }) {
+            BackupFolderIntroScreen(container)
         }
     }
 }
