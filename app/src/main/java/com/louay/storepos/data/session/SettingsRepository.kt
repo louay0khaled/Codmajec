@@ -117,6 +117,11 @@ class SettingsRepository(private val context: Context) {
         val DEMO_SEEDED = booleanPreferencesKey("demo_seeded")
         val DEMO_ACTIVE = booleanPreferencesKey("demo_active")
         val DEMO_RECORD = stringPreferencesKey("demo_record")
+        // 1.5 Stage C2: in-app updater state — the last version-check
+        // attempt (epoch ms; attempts throttle at one per 24h, failures
+        // included) and the versionCode the owner chose to skip.
+        val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        val SKIPPED_UPDATE_VERSION = intPreferencesKey("skipped_update_version")
         val LOW_STOCK_THRESHOLD = doublePreferencesKey("low_stock_threshold")
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
@@ -363,6 +368,26 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.DEMO_SEEDED] = true
             prefs[Keys.DEMO_ACTIVE] = false
         }
+    }
+
+    // ---- 1.5 Stage C2: in-app updater state ----
+
+    /** Epoch ms of the last update-check attempt (0 = never checked). */
+    val lastUpdateCheck: Flow<Long> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.LAST_UPDATE_CHECK] ?: 0L
+    }
+
+    suspend fun setLastUpdateCheck(epochMs: Long) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.LAST_UPDATE_CHECK] = epochMs }
+    }
+
+    /** The update versionCode the owner skipped («تخطَّ هذه النسخة»); 0 = none. */
+    val skippedUpdateVersion: Flow<Int> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.SKIPPED_UPDATE_VERSION] ?: 0
+    }
+
+    suspend fun setSkippedUpdateVersion(versionCode: Int) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.SKIPPED_UPDATE_VERSION] = versionCode }
     }
 
     /** One-tap demo deletion finished: rows gone, record dropped, never re-seeds. */

@@ -8,6 +8,11 @@
          app uses the network; the app was fully offline (no INTERNET
          permission at all) by design up to v1.1.1. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updater (1.5 Stage C2): lets the app hand an update APK
+         it downloaded to the system package installer. The install
+         itself still requires the user's confirming tap in the system
+         dialog — there is no silent install for non-Play apps. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Battery-exemption REQUEST (v1.3-dev.7, owner: «عطي التطبيق اذن
          استخدام البطارية بدون قيود لحل مشكلة تعليق الرفع»): an app
          cannot exempt ITSELF — this permission only lets it ASK through

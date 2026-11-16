@@ -102,6 +102,7 @@ import com.louay.storepos.ui.settings.SettingsDeepLink
 import com.louay.storepos.ui.settings.SettingsScreen
 import com.louay.storepos.ui.settings.SettingsSectionId
 import com.louay.storepos.ui.theme.GlassBackdrop
+import com.louay.storepos.update.UpdatePromptHost
 import com.louay.storepos.util.CrashTrap
 import kotlinx.coroutines.launch
 
@@ -252,6 +253,12 @@ private fun MainShell(container: AppContainer) {
             runCatching { container.demoData.seedIfNeeded() }
         }
     }
+
+    // 1.5 Stage C2: the in-app updater's prompt host (throttled silent
+    // check on shell entry; renders only when an update is offered).
+    // The updater is detachable: this call + the update package are
+    // the whole feature.
+    UpdatePromptHost(container)
 
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
