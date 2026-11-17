@@ -2,9 +2,9 @@
 # path, hand-authored from the app's own class list (no device was
 # available to record one; rules are class-level, the safe subset).
 # Packaged into the release by androidx.profileinstaller.
-HSPLcom/louay/storepos/StorePosApp;
-HSPLcom/louay/storepos/MainActivity;
-HSPLcom/louay/storepos/AppContainer;
+Lcom/louay/storepos/StorePosApp;
+Lcom/louay/storepos/MainActivity;
+Lcom/louay/storepos/AppContainer;
 Lcom/louay/storepos/ui/navigation/AppNavKt;
 Lcom/louay/storepos/ui/navigation/BottomNavBarKt;
 Lcom/louay/storepos/ui/pos/PosScreenKt;
