@@ -688,11 +688,67 @@ fun SettingsScreen(container: AppContainer) {
     var pendingCloudBytes by remember { mutableStateOf<ByteArray?>(null) }
     var cloudFilePassword by remember { mutableStateOf("") }
     var cloudFilePasswordError by remember { mutableStateOf<String?>(null) }
+    // 1.5.1 (C): the auto-backup folder is finally READ — our backups
+    // found inside it (scan in AutoBackupManager), refreshed when the
+    // folder changes and after every auto-backup write (a restore pings
+    // the bus, which rewrites the folder copy and moves
+    // lastAutoBackupAt, so the list follows restores too).
+    val autoBackupTreeUri by container.settingsRepository.autoBackupTreeUri
+        .collectAsStateWithLifecycle(initialValue = "")
+    var folderBackups by remember {
+        mutableStateOf<List<com.louay.storepos.data.backup.FolderBackup>>(emptyList())
+    }
+    // Set right after a folder pick that found existing backups:
+    // the «استعادة الأحدث؟» prompt (null = closed).
+    var folderPickFound by remember {
+        mutableStateOf<List<com.louay.storepos.data.backup.FolderBackup>?>(null)
+    }
+    LaunchedEffect(autoBackupTreeUri, lastAutoBackupAt) {
+        folderBackups = if (autoBackupTreeUri.isBlank()) {
+            emptyList()
+        } else {
+            container.autoBackupManager.listFolderBackups(autoBackupTreeUri)
+        }
+    }
+    // 1.5.1 (A/T4): POS tile density — «مدمجة» default, «مريحة» = the
+    // pre-1.5.1 rich tile, chosen in «المظهر».
+    val posDensity by container.settingsRepository.posTileDensity
+        .collectAsStateWithLifecycle(
+            initialValue = com.louay.storepos.data.session.PosTileDensity.COMPACT
+        )
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
     var exportingAll by remember { mutableStateOf(false) }
+    // 1.5.1 (D): manual update check — the «حول التطبيق» row bumps the
+    // container counter; UpdatePromptHost runs the unthrottled check
+    // and either shows its usual offer or reports the no-offer outcome
+    // back through the container for the confirmation below.
+    var updateCheckBusy by remember { mutableStateOf(false) }
+    val manualUpdateOutcome by container.manualUpdateCheckOutcome
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(manualUpdateOutcome) {
+        when (manualUpdateOutcome) {
+            com.louay.storepos.update.ManualUpdateOutcome.UpToDate -> {
+                updateCheckBusy = false
+                container.manualUpdateCheckOutcome.value = null
+                snackbar.showSnackbar("أنت على أحدث نسخة — الإصدار $appVersion هو الأحدث")
+            }
+            com.louay.storepos.update.ManualUpdateOutcome.Unreachable -> {
+                updateCheckBusy = false
+                container.manualUpdateCheckOutcome.value = null
+                snackbar.showSnackbar("تعذّر التحقق الآن — تحقق من الاتصال وحاول مجددًا")
+            }
+            com.louay.storepos.update.ManualUpdateOutcome.OfferShown -> {
+                // The update prompt itself is the surface — just
+                // re-enable the row.
+                updateCheckBusy = false
+                container.manualUpdateCheckOutcome.value = null
+            }
+            null -> Unit
+        }
+    }
 
     var storeName by remember { mutableStateOf("") }
     var ownerPhone by remember { mutableStateOf("") }
@@ -814,9 +870,20 @@ fun SettingsScreen(container: AppContainer) {
                     val name = androidx.documentfile.provider.DocumentFile
                         .fromTreeUri(context, uri)?.name ?: "مجلد مختار"
                     container.settingsRepository.setAutoBackupFolder(uri.toString(), name)
+                    // 1.5.1: look inside the folder BEFORE the first
+                    // write — if the owner pointed us at a folder that
+                    // already holds our backups (the classic new-phone
+                    // case), offer the newest one for restore instead
+                    // of silently starting the rotation over it.
+                    val found = container.autoBackupManager
+                        .listFolderBackups(uri.toString())
                     // Produce a first auto-backup in the new folder right away.
                     container.dataChangeBus.ping()
-                    snackbar.showSnackbar("تم اختيار المجلد")
+                    if (found.isNotEmpty()) {
+                        folderPickFound = found
+                    } else {
+                        snackbar.showSnackbar("تم اختيار المجلد")
+                    }
                 }.onFailure {
                     snackbar.showSnackbar("تعذّر اعتماد هذا المجلد: ${it.message}")
                 }
@@ -1104,6 +1171,7 @@ fun SettingsScreen(container: AppContainer) {
                     "لون التطبيق", "الثيم", "دافئ حرفي", "أحمر", "برتقالي",
                     "أصفر", "أخضر", "أزرق", "نيلي", "بنفسجي",
                     "حركات الأيقونات والأزرار",
+                    "كثافة شبكة نقطة البيع", "مدمجة", "مريحة", "شبكة المنتجات",
                     "الشريط السفلي", "إظهار الشريط السفلي",
                     "التبديل المباشر أثناء الزحلقة", "مدة الضغطة المطولة",
                     "عدسة التكبير أثناء الزحلقة",
@@ -1201,6 +1269,54 @@ fun SettingsScreen(container: AppContainer) {
                         scope.launch { container.settingsRepository.setAnimationsEnabled(enabled) }
                     }
                 )
+
+                V3SettingsDivider()
+
+                // كثافة شبكة نقطة البيع (1.5.1 — تصميم A، قرار المالك
+                // T4): «مدمجة» هي الافتراضية للجميع (3 أعمدة — أصناف
+                // أكثر بكثير في الشاشة)؛ «مريحة» تُبقي بلاطة ما قبل
+                // 1.5.1 الغنية خيارًا حقيقيًا لمن يفضّل بطاقات أكبر.
+                SettingsSearchBlock(
+                    listOf("كثافة شبكة نقطة البيع", "مدمجة", "مريحة", "شبكة المنتجات")
+                ) {
+                Column(
+                    Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    V3BlockTitle("كثافة شبكة نقطة البيع")
+                    com.louay.storepos.data.session.PosTileDensity.entries.forEach { density ->
+                        val label = when (density) {
+                            com.louay.storepos.data.session.PosTileDensity.COMPACT ->
+                                "مدمجة — منتجات أكثر في الشاشة"
+                            com.louay.storepos.data.session.PosTileDensity.COMFORTABLE ->
+                                "مريحة — بطاقات أكبر"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    scope.launch {
+                                        container.settingsRepository.setPosTileDensity(density)
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = posDensity == density,
+                                onClick = {
+                                    scope.launch {
+                                        container.settingsRepository.setPosTileDensity(density)
+                                    }
+                                }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                }
 
                 V3SettingsDivider()
 
@@ -1620,6 +1736,60 @@ fun SettingsScreen(container: AppContainer) {
                         )
                     }
                 }
+                }
+
+                // ---- نسخ المجلد القابلة للاستعادة (1.5.1) ----
+                // Before 1.5.1 the granted folder was write-only from
+                // the owner's point of view: the app never looked
+                // inside it, so a folder full of backups looked empty
+                // and restore stayed a manual file hunt. Every copy
+                // the scan finds is now one tap from restore — through
+                // the SAME confirm dialog as a hand-picked file, so
+                // encrypted .spcb copies detour to the password prompt
+                // inside that very flow.
+                if (folderBackups.isNotEmpty()) {
+                    SettingsSearchBlock(
+                        listOf("نسخ موجودة في المجلد", "استعادة نسخة", "استعادة الأحدث")
+                    ) {
+                    Column(
+                        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        V3BlockTitle("نسخ موجودة في المجلد")
+                        folderBackups.forEach { backup ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        backup.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        buildString {
+                                            if (backup.modifiedAt > 0L) {
+                                                append(Numbers.formatDateTime(backup.modifiedAt))
+                                            }
+                                            if (backup.sizeBytes > 0L) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append(formatBackupSize(backup.sizeBytes))
+                                            }
+                                            if (backup.encrypted) append(" · مشفرة")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    pendingImportUri = backup.uri
+                                    showImportConfirm = true
+                                }) { Text("استعادة") }
+                            }
+                        }
+                    }
+                    }
                 }
 
                 V3SettingsDivider()
@@ -2350,10 +2520,16 @@ fun SettingsScreen(container: AppContainer) {
             // ================= ٩) حول التطبيق =================
             SettingsSectionDef(
                 SettingsSectionId.ABOUT, "حول التطبيق",
-                listOf("حول التطبيق", "الإصدار", "متجري POS", "لؤي خالد")
+                listOf(
+                    "حول التطبيق", "الإصدار", "متجري POS", "لؤي خالد",
+                    "التحقق من التحديثات", "تحديث"
+                )
             ) {
                 SettingsSearchBlock(
-                    listOf("حول التطبيق", "الإصدار", "متجري POS", "لؤي خالد")
+                    listOf(
+                        "حول التطبيق", "الإصدار", "متجري POS", "لؤي خالد",
+                        "التحقق من التحديثات", "تحديث"
+                    )
                 ) {
                 Row(
                     Modifier
@@ -2386,6 +2562,21 @@ fun SettingsScreen(container: AppContainer) {
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+                // 1.5.1 (D): manual update check — the automatic check
+                // stays throttled at once per 24h; this row forces one
+                // NOW (the updater's prompt appears if a newer build
+                // exists; otherwise a confirmation says so).
+                V3SettingsRow(icon = Icons.Filled.Update, label = "التحقق من التحديثات") {
+                    TextButton(
+                        enabled = !updateCheckBusy,
+                        onClick = {
+                            updateCheckBusy = true
+                            container.manualUpdateCheckRequests.value += 1
+                        }
+                    ) {
+                        Text(if (updateCheckBusy) "جارٍ التحقق…" else "تحقق الآن")
                     }
                 }
                 }
@@ -2857,6 +3048,26 @@ fun SettingsScreen(container: AppContainer) {
         )
     }
 
+    // 1.5.1 (C): a just-picked folder that already holds our backups —
+    // offer the newest instead of making the owner hunt for it. The
+    // restore itself goes through the standard import confirm above.
+    if (folderPickFound != null) {
+        val found = folderPickFound!!
+        AppDialog(
+            onDismissRequest = { folderPickFound = null },
+            title = "نسخ احتياطية موجودة",
+            message = "وجدنا ${found.size} نسخة احتياطية في هذا المجلد. هل تريد استعادة الأحدث منها الآن؟",
+            confirmText = "استعادة الأحدث",
+            dismissText = "ليس الآن",
+            onConfirm = {
+                val latest = found.first()
+                folderPickFound = null
+                pendingImportUri = latest.uri
+                showImportConfirm = true
+            }
+        )
+    }
+
     if (showProfileIdentityConfirm) {
         AppDialog(
             onDismissRequest = { showProfileIdentityConfirm = false },
@@ -2951,6 +3162,15 @@ fun SettingsScreen(container: AppContainer) {
             }
         )
     }
+}
+
+/** Human file size, Western digits only (1.5.1 folder-backup list). */
+private fun formatBackupSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 ->
+        String.format(java.util.Locale.US, "%.1f ميغابايت", bytes / 1048576.0)
+    bytes >= 1024 ->
+        String.format(java.util.Locale.US, "%.0f كيلوبايت", bytes / 1024.0)
+    else -> "$bytes بايت"
 }
 
 /** Change-password dialog for the cloud backup key (v1.3-dev.5). */

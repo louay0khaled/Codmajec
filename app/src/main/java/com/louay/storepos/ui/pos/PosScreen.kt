@@ -1,5 +1,11 @@
 package com.louay.storepos.ui.pos
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,11 +24,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,13 +41,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PointOfSale
@@ -52,10 +60,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -69,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +87,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -102,6 +114,7 @@ import com.louay.storepos.data.repo.InsufficientStockException
 import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.LicenseStatus
+import com.louay.storepos.data.session.PosTileDensity
 import com.louay.storepos.data.session.ThermalPrinterSettings
 import com.louay.storepos.data.session.canSell
 import com.louay.storepos.util.ThermalPrinter
@@ -110,7 +123,6 @@ import com.louay.storepos.ui.designsystem.AnimatedIconButton
 import com.louay.storepos.ui.designsystem.AppDialog
 import com.louay.storepos.ui.designsystem.AppDialogKind
 import com.louay.storepos.ui.designsystem.AppSheet
-import com.louay.storepos.ui.designsystem.ArtisanBottomBar
 import com.louay.storepos.ui.designsystem.ArtisanHeaderBand
 import com.louay.storepos.ui.designsystem.BarcodeScannerDialog
 import com.louay.storepos.ui.designsystem.CustomerFormDialog
@@ -119,6 +131,8 @@ import com.louay.storepos.ui.designsystem.GridSkeleton
 import com.louay.storepos.ui.designsystem.LargeTitle
 import com.louay.storepos.ui.designsystem.MoneyText
 import com.louay.storepos.ui.designsystem.PosProductTile
+import com.louay.storepos.ui.designsystem.PosProductTileCompact
+import com.louay.storepos.ui.designsystem.PosSearchResultRow
 import com.louay.storepos.ui.designsystem.PrimaryButton
 import com.louay.storepos.ui.designsystem.ProductImage
 import com.louay.storepos.ui.activation.ActivationSheet
@@ -128,14 +142,12 @@ import com.louay.storepos.ui.auth.rememberIdentityGate
 import com.louay.storepos.ui.designsystem.SandButton
 import com.louay.storepos.ui.designsystem.SearchPill
 import com.louay.storepos.ui.designsystem.SegmentedGroup
-import com.louay.storepos.ui.designsystem.StatusBadge
 import com.louay.storepos.ui.designsystem.StockChip
 import com.louay.storepos.ui.designsystem.WarmCard
 import com.louay.storepos.ui.designsystem.animatedPress
 import com.louay.storepos.ui.designsystem.entranceRise
 import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.MoneyCardStyle
-import com.louay.storepos.ui.theme.MoneyTileStyle
 import com.louay.storepos.ui.theme.ThmanyahShopNameFamily
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.Currency
@@ -144,6 +156,7 @@ import com.louay.storepos.util.HeldSaleLines
 import com.louay.storepos.util.Numbers
 import com.louay.storepos.util.RateQuote
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -232,9 +245,26 @@ class PosViewModel(
     /** Selected category chip (null = الكل). */
     val categoryFilter = MutableStateFlow<Long?>(null)
 
+    // 1.5.1 (Design A ordering, committee §1.5): units sold per product
+    // over the last 30 days — the grid's default sort key. The window is
+    // captured ONCE at ViewModel creation (a POS session is short-lived;
+    // the +1 day on [soldTo] keeps «today» inside the window all day).
+    // Hardened like every other upstream here: a failure emits the empty
+    // map (ordering degrades to A–Z) and records evidence, never a crash.
+    private val soldFrom = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+    private val soldTo = System.currentTimeMillis() + 24L * 60 * 60 * 1000
+    val soldQty30d: StateFlow<Map<Long, Double>> =
+        salesRepository.observeSoldQtyByProduct(soldFrom, soldTo)
+            .catch { e ->
+                if (e is CancellationException) throw e
+                CrashTrap.recordNonFatal(e, "pos_sold_qty")
+                emit(emptyMap())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** Live-filtered product grid (filtering lives here, not in composition). */
     val visibleProducts: StateFlow<List<ProductWithStock>> =
-        combine(products, query, categoryFilter) { all, q, categoryId ->
+        combine(products, query, categoryFilter, soldQty30d) { all, q, categoryId, sold ->
             var result = all
             if (categoryId != null) result = result.filter { it.categoryId == categoryId }
             if (q.isNotBlank()) {
@@ -243,6 +273,14 @@ class PosViewModel(
                     it.name.contains(needle, ignoreCase = true) ||
                         (it.barcode != null && it.barcode == needle)
                 }
+            } else {
+                // Default order (no search): most-sold (30d) first, then
+                // A–Z — the day's staples sit on the first screen. Search
+                // keeps the DAO order above, unchanged.
+                result = result.sortedWith(
+                    compareByDescending<ProductWithStock> { sold[it.id] ?: 0.0 }
+                        .thenBy { it.name }
+                )
             }
             result
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -531,6 +569,19 @@ fun PosScreen(
     val posSizeClass = com.louay.storepos.ui.theme.rememberSizeClass()
     val posWindowWidth = com.louay.storepos.ui.theme.rememberWindowWidthDp()
     val posColumns = com.louay.storepos.ui.theme.gridColumns(posSizeClass, posWindowWidth)
+    // 1.5.1 (Design A, committee §6 T4): tile density from Settings →
+    // Appearance. COMPACT (the default) uses the POS-only column count
+    // (posGridColumns — the shared gridColumns above stays untouched
+    // for Inventory); COMFORTABLE keeps the rich tile + gridColumns
+    // exactly as shipped in 1.5.
+    val posDensity by container.settingsRepository.posTileDensity
+        .collectAsStateWithLifecycle(initialValue = PosTileDensity.COMPACT)
+    val compactPos = posDensity == PosTileDensity.COMPACT
+    val effectivePosColumns = if (compactPos) {
+        com.louay.storepos.ui.theme.posGridColumns(posSizeClass, posWindowWidth)
+    } else {
+        posColumns
+    }
     val viewModel: PosViewModel = viewModel(factory = viewModelFactory {
         initializer { PosViewModel(container.storeRepository, container.salesRepository) }
     })
@@ -607,6 +658,65 @@ fun PosScreen(
         }
     }
 
+    // 1.5.1 (Design A, committee §1.4 — the owner's collapse law): the
+    // grid carries state so scroll direction can collapse the header
+    // unit (shop card + title + search pill). Direction derives from
+    // snapshotFlow deltas against an anchor that only moves once the
+    // 24dp hysteresis is crossed, so the chrome never flickers at the
+    // threshold; a live search or the very top force it visible.
+    val gridState = rememberLazyGridState()
+    var headerVisible by remember { mutableStateOf(true) }
+    var lastScrollPos by remember { mutableStateOf(0) }
+    LaunchedEffect(gridState, query) {
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                val pos = index * 100_000 + offset
+                when {
+                    query.isNotBlank() || (index == 0 && offset == 0) -> {
+                        headerVisible = true
+                        lastScrollPos = pos
+                    }
+                    pos - lastScrollPos > 24 -> {
+                        headerVisible = false
+                        lastScrollPos = pos
+                    }
+                    lastScrollPos - pos > 24 -> {
+                        headerVisible = true
+                        lastScrollPos = pos
+                    }
+                }
+            }
+    }
+
+    // 1.5.1 (committee §1.2/§1.3): last-added + undo for the peek bar.
+    // [lastAdded] pairs the added line's display name with the cart AS
+    // IT WAS BEFORE the add — undo restores that snapshot wholesale
+    // through the same restoreCart the clear-cart undo uses. The diff
+    // watches for a brand-new line or a quantity increase only, so
+    // steppers-down, clears and checkouts never arm the undo.
+    var lastAdded by remember { mutableStateOf<Pair<String, List<CartLine>>?>(null) }
+    var prevCart by remember { mutableStateOf<List<CartLine>>(emptyList()) }
+    LaunchedEffect(cart) {
+        val addedLine = cart.firstOrNull { n ->
+            prevCart.none { o -> o.productId == n.productId && o.variantId == n.variantId }
+        } ?: cart.firstOrNull { n ->
+            val o = prevCart.firstOrNull {
+                it.productId == n.productId && it.variantId == n.variantId
+            }
+            o != null && n.quantity > o.quantity
+        }
+        if (addedLine != null && prevCart != cart) {
+            lastAdded = addedLine.displayName to prevCart
+        }
+        prevCart = cart
+    }
+    LaunchedEffect(lastAdded) {
+        if (lastAdded != null) {
+            delay(4000)
+            lastAdded = null
+        }
+    }
+
     fun tryAdd(product: ProductWithStock, variant: ProductVariantEntity?) {
         val step = viewModel.stepFor(product.unit)
         val inCart = viewModel.quantityInCart(product.id, variant?.id)
@@ -617,6 +727,28 @@ fun PosScreen(
             scanFeedback = "أُضيف: $label — بالسلة ${Numbers.qty(inCart + step)} ${product.unit}"
         } else {
             scanFeedback = "الكمية المتاحة من «${product.name}» لا تكفي"
+        }
+    }
+
+    /**
+     * The ONE tile/row tap behaviour, shared verbatim by the rich tile,
+     * the compact tile and the search-result row (extracted in 1.5.1
+     * from the grid's inline lambda — behaviour unchanged): variant
+     * products open the picker; anything else adds one step while the
+     * pool's stock allows it, else names the shortage on the snackbar.
+     */
+    fun onProductTap(product: ProductWithStock, inCartQty: Double) {
+        if (product.hasVariants) {
+            pickerProduct = product
+        } else {
+            val step = viewModel.stepFor(product.unit)
+            if (inCartQty + step <= product.quantity + 0.0001) {
+                viewModel.addOne(product)
+            } else {
+                scope.launch {
+                    snackbar.showSnackbar("الكمية المتاحة من «${product.name}» لا تكفي")
+                }
+            }
         }
     }
 
@@ -724,26 +856,10 @@ fun PosScreen(
         }
     }
 
-    /**
-     * 1.5 Stage C: clear-cart with undo. Snapshots the current lines,
-     * clears through the ViewModel, and offers «تراجع» on the screen's
-     * snackbar; the restore replaces the cart wholesale from the
-     * snapshot (in-memory only — no repository call is involved).
-     */
-    fun clearCartWithUndo() {
-        if (cart.isEmpty()) return
-        val snapshot = cart
-        viewModel.clearCart()
-        scope.launch {
-            val result = snackbar.showSnackbar(
-                message = "تم إفراغ السلة",
-                actionLabel = "تراجع"
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                viewModel.restoreCart(snapshot)
-            }
-        }
-    }
+    // 1.5.1 note: the Stage C clear-cart-with-undo helper retired with
+    // the tall cart bar — clearing now lives in the checkout sheet as a
+    // plain viewModel.clearCart() (committee §1.3), and the peek bar's
+    // «تراجع» covers the accidental-add case instead.
 
     /**
      * 1.5 Stage C: the guarded DIRECT cash completion behind the cart
@@ -853,6 +969,15 @@ fun PosScreen(
         )
     }
 
+    // License strip visibility, hoisted in 1.5.1 so the snackbar's
+    // bottom padding mirrors the strip EXACTLY (the strip renders
+    // inside the Column below; the snackbar sits outside it).
+    val showLicenseStrip = when (val s = licenseStatus) {
+        is LicenseStatus.Trial -> s.daysLeft <= 1
+        is LicenseStatus.Expired -> true
+        is LicenseStatus.Active -> false
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // v4 header (the F reference): the caramel band with the
@@ -862,6 +987,18 @@ fun PosScreen(
             // peach chip was retired by owner order). The POS VM exposes
             // no today's-sales figure, so the card carries name + rate
             // instead of inventing data.
+            // 1.5.1: the WHOLE unit (band+card, title, search pill)
+            // collapses on scroll-down and returns on scroll-up (the
+            // owner's law, committee §1.4) — one AnimatedVisibility so
+            // the card's 14dp protrusion + the 20dp spacer collapse
+            // with it; the category chips below stay sticky, always
+            // visible.
+            AnimatedVisibility(
+                visible = headerVisible,
+                enter = expandVertically(tween(220)) + fadeIn(tween(150)),
+                exit = shrinkVertically(tween(220)) + fadeOut(tween(120))
+            ) {
+                Column {
             Box(Modifier.fillMaxWidth()) {
                 ArtisanHeaderBand(Modifier.fillMaxWidth())
                 WarmCard(
@@ -928,6 +1065,8 @@ fun PosScreen(
                 onScan = { scanFeedback = null; showScanner = true }
             )
             Spacer(Modifier.height(6.dp))
+                }
+            }
 
             // Category pills (owner-defined categories; hidden when none exist)
             if (categories.isNotEmpty()) {
@@ -965,7 +1104,7 @@ fun PosScreen(
                     modifier = Modifier.weight(1f)
                 )
                 !productsLoaded -> GridSkeleton(
-                    columns = posColumns,
+                    columns = effectivePosColumns,
                     modifier = Modifier.weight(1f)
                 )
                 allProducts.isEmpty() -> EmptyState(
@@ -985,11 +1124,45 @@ fun PosScreen(
                     title = "لا نتائج مطابقة",
                     modifier = Modifier.weight(1f)
                 )
+                // 1.5.1 (committee §1.5): in COMPACT density a live
+                // search renders full-width rows instead of the grid —
+                // truncation is impossible there. An empty search still
+                // lands on the «لا نتائج مطابقة» state above; COMFORTABLE
+                // density always uses the grid.
+                compactPos && query.isNotBlank() -> LazyColumn(
+                    state = rememberLazyListState(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    itemsIndexed(
+                        products,
+                        key = { _, p -> p.id },
+                        contentType = { _, _ -> "pos_search_row" }
+                    ) { index, product ->
+                        val inCartQty = cartQtyByProduct[product.id] ?: 0.0
+                        PosSearchResultRow(
+                            product = product,
+                            rateQuote = rateQuote,
+                            displayUnit = displayUnit,
+                            inCartQty = inCartQty,
+                            onTap = { onProductTap(product, inCartQty) }
+                        )
+                        if (index < products.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(posColumns),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    state = gridState,
+                    columns = GridCells.Fixed(effectivePosColumns),
+                    contentPadding = if (compactPos) {
+                        PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp)
+                    } else {
+                        PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(if (compactPos) 8.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compactPos) 8.dp else 14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     itemsIndexed(
@@ -998,46 +1171,47 @@ fun PosScreen(
                         contentType = { _, _ -> "pos_tile" }
                     ) { index, product ->
                         val inCartQty = cartQtyByProduct[product.id] ?: 0.0
-                        PosProductTile(
-                            product = product,
-                            rateQuote = rateQuote,
-                            displayUnit = displayUnit,
-                            inCartQty = inCartQty,
-                            modifier = Modifier.entranceRise(product.id, index, seenTileKeys),
-                            onTap = {
-                                if (product.hasVariants) {
-                                    pickerProduct = product
-                                } else {
-                                    val step = viewModel.stepFor(product.unit)
-                                    if (inCartQty + step <= product.quantity + 0.0001) {
-                                        viewModel.addOne(product)
-                                    } else {
-                                        scope.launch {
-                                            snackbar.showSnackbar("الكمية المتاحة من «${product.name}» لا تكفي")
-                                        }
-                                    }
-                                }
-                            },
-                            onPlus = { viewModel.addOne(product) },
-                            onMinus = {
-                                viewModel.setQuantity(
-                                    product, null,
-                                    inCartQty - viewModel.stepFor(product.unit)
-                                )
-                            },
-                            onQtyTap = { qtyEditProduct = product }
-                        )
+                        if (compactPos) {
+                            PosProductTileCompact(
+                                product = product,
+                                rateQuote = rateQuote,
+                                displayUnit = displayUnit,
+                                inCartQty = inCartQty,
+                                modifier = Modifier.entranceRise(product.id, index, seenTileKeys),
+                                onTap = { onProductTap(product, inCartQty) },
+                                onPlus = { viewModel.addOne(product) },
+                                onMinus = {
+                                    viewModel.setQuantity(
+                                        product, null,
+                                        inCartQty - viewModel.stepFor(product.unit)
+                                    )
+                                },
+                                onQtyTap = { qtyEditProduct = product }
+                            )
+                        } else {
+                            PosProductTile(
+                                product = product,
+                                rateQuote = rateQuote,
+                                displayUnit = displayUnit,
+                                inCartQty = inCartQty,
+                                modifier = Modifier.entranceRise(product.id, index, seenTileKeys),
+                                onTap = { onProductTap(product, inCartQty) },
+                                onPlus = { viewModel.addOne(product) },
+                                onMinus = {
+                                    viewModel.setQuantity(
+                                        product, null,
+                                        inCartQty - viewModel.stepFor(product.unit)
+                                    )
+                                },
+                                onQtyTap = { qtyEditProduct = product }
+                            )
+                        }
                     }
                 }
             }
 
             // License strip: last trial day or expired — one slim line above
             // the cart bar with the activation entry point.
-            val showLicenseStrip = when (val s = licenseStatus) {
-                is LicenseStatus.Trial -> s.daysLeft <= 1
-                is LicenseStatus.Expired -> true
-                is LicenseStatus.Active -> false
-            }
             if (showLicenseStrip) {
                 val expiredStrip = licenseStatus is LicenseStatus.Expired
                 Row(
@@ -1062,20 +1236,24 @@ fun PosScreen(
                 }
             }
 
-            // Persistent cart summary bar
+            // Persistent cart peek bar (1.5.1: the 64dp Design A bar —
+            // hold / held-list / clear-cart / currency now live in the
+            // checkout sheet, committee §1.3).
             CartSummaryBar(
                 itemCount = itemCount,
                 total = total,
                 rateQuote = rateQuote,
                 displayUnit = displayUnit,
-                cartCurrency = cartCurrency,
-                onCurrencyChange = { cartCurrency = it },
-                enabled = cart.isNotEmpty(),
-                heldCount = heldSales.size,
-                onHold = {
-                    holdLabel = selectedCustomer?.name ?: ""
-                    showHoldDialog = true
+                lastAddedName = if (cart.isNotEmpty()) lastAdded?.first else null,
+                onUndoAdd = lastAdded?.let { added ->
+                    {
+                        // Clear BEFORE restoring: the restore re-fires
+                        // the cart diff, which must not re-arm the undo.
+                        lastAdded = null
+                        viewModel.restoreCart(added.second)
+                    }
                 },
+                heldCount = heldSales.size,
                 onShowHeld = { showHeldList = true },
                 onCheckout = {
                     // License gate #1: without an active subscription the
@@ -1090,11 +1268,19 @@ fun PosScreen(
                     }
                 },
                 onDirectCash = { directCashCheckout() },
-                onClearCart = { clearCartWithUndo() },
+                enabled = cart.isNotEmpty(),
                 busy = busy
             )
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 164.dp))
+        // 1.5.1: the snackbar rides just above the 64dp peek bar (76dp),
+        // plus the license strip's height while it is visible (112dp) —
+        // the old hard-coded 164dp belonged to the retired tall bar.
+        SnackbarHost(
+            snackbar,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = if (showLicenseStrip) 112.dp else 76.dp)
+        )
     }
 
     // Precise quantity entry (e.g. 2.75 kg) — tap the quantity on a tile
@@ -1251,6 +1437,16 @@ fun PosScreen(
                         scope.launch { snackbar.showSnackbar("تمت إضافة «${created.name}» واختياره") }
                     }
                 },
+                // 1.5.1: hold / held-list / clear-cart, moved from the
+                // retired tall cart bar into this sheet (committee §1.3).
+                onHold = {
+                    sheetOpen = false
+                    holdLabel = selectedCustomer?.name ?: ""
+                    showHoldDialog = true
+                },
+                onShowHeld = { sheetOpen = false; showHeldList = true },
+                heldCount = heldSales.size,
+                onClearCart = { viewModel.clearCart(); sheetOpen = false },
                 onConfirm = {
                     // v1.2-dev.3: validation happens in the cart's ENTRY
                     // currency (USD when the toggle is on $), conversion to
@@ -1586,13 +1782,20 @@ fun PosScreen(
 }
 
 /**
- * Bottom action zone (v4): a sand hold/resume row (1.5 Stage C: plus
- * the clear-cart trash action) over the ATTACHED deep earth
- * [ArtisanBottomBar] — cart icon, «الإجمالي» with the total in cream
- * Baloo (its CONTAINER pulses when the total changes; the figure
- * itself never animates), the currency chip while a quote exists,
- * and — 1.5 Stage C — the dominant «نقدي • [total]» direct-cash pill
- * with the smaller «خيارات دفع» payment-sheet entry under it.
+ * Bottom action zone (1.5.1, Design A — committee §1.3): the 64dp PEEK
+ * bar that replaces the retired always-expanded cart. A cart cluster
+ * (icon in a primaryContainer circle + count badge) whose tap opens
+ * the checkout sheet through the same license gate as before; the
+ * total at 20sp Bold — the largest money text on screen — pulsing on
+ * change; a micro-line under it showing either the last-added line
+ * with a «تراجع» undo (for ~4s after an add) or the secondary-currency
+ * line; and the dominant ≥48dp «نقدي • [total]» direct-cash button —
+ * the 2-tap cash sale is preserved exactly ([directCashCheckout] is
+ * untouched). Hold / held-list / clear-cart / the currency toggle
+ * moved into the checkout sheet.
+ *
+ * While the cart is empty but parked sales exist, the bar instead
+ * carries the held-resume affordance («استئناف»).
  */
 @Composable
 private fun CartSummaryBar(
@@ -1600,191 +1803,182 @@ private fun CartSummaryBar(
     total: Double,
     rateQuote: RateQuote? = null,
     displayUnit: DisplayUnit = DisplayUnit.NEW,
-    cartCurrency: String = Currencies.SYP,
-    onCurrencyChange: (String) -> Unit = {},
-    enabled: Boolean,
-    heldCount: Int,
-    onHold: () -> Unit,
-    onShowHeld: () -> Unit,
+    lastAddedName: String? = null,
+    onUndoAdd: (() -> Unit)? = null,
+    heldCount: Int = 0,
+    onShowHeld: () -> Unit = {},
     onCheckout: () -> Unit,
     onDirectCash: () -> Unit,
-    onClearCart: () -> Unit = {},
+    enabled: Boolean,
     busy: Boolean = false
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Hold / resume row (v1.11): park this cart, or pick a parked one up.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SandButton(
-                text = "تعليق البيعة",
-                onClick = onHold,
-                enabled = enabled,
-                icon = Icons.Filled.PauseCircle,
-                modifier = Modifier.weight(1f)
-            )
-            SandButton(
-                text = "المعلّقة (${Numbers.int(heldCount)})",
-                onClick = onShowHeld,
-                icon = Icons.Filled.History,
-                modifier = Modifier.weight(1f)
-            )
-            // 1.5 Stage C: clear-cart (the snackbar's «تراجع» restores
-            // the snapshot — see PosScreen.clearCartWithUndo).
-            AnimatedIconButton(
-                onClick = onClearCart,
-                enabled = enabled,
-                playClick = false,
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    Icons.Filled.DeleteOutline,
-                    contentDescription = "إفراغ السلة",
-                    tint = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-        // The attached bar itself.
-        ArtisanBottomBar(Modifier.fillMaxWidth()) {
-            // 1.4-dev.7 micro-motion: the cart icon pulses whenever the
-            // item count changes — the add-to-cart confirmation beat
-            // (rememberPulseScale honors the motion master switch).
-            val cartPulse = com.louay.storepos.ui.designsystem.rememberPulseScale(itemCount)
-            // 1.5 Stage C: the total CONTAINER pulses the same way when
-            // the total changes — container scale only; the number
-            // itself never animates (see AnimatedCartTotal).
-            val totalPulse = com.louay.storepos.ui.designsystem.rememberPulseScale(total)
-            Icon(
-                Icons.Filled.ShoppingCart, contentDescription = null,
-                tint = MaterialTheme.colorScheme.inverseOnSurface,
+    // The total pulses when it changes (committee §1.3) — the shared
+    // pulse scale, honoring the motion master switch.
+    val totalPulse = com.louay.storepos.ui.designsystem.rememberPulseScale(total)
+    Surface(
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (!enabled && heldCount > 0) {
+            // Empty cart, parked sales waiting: the whole bar is the
+            // resume affordance.
+            Row(
                 modifier = Modifier
-                    .size(26.dp)
-                    .graphicsLayer { scaleX = cartPulse; scaleY = cartPulse }
-            )
-            Spacer(Modifier.size(12.dp))
-            Column(
-                Modifier
-                    .weight(1f)
-                    .graphicsLayer { scaleX = totalPulse; scaleY = totalPulse }
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "الإجمالي",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f)
-                )
-                AnimatedCartTotal(total = total, displayUnit = displayUnit)
-                // v1.2-dev.3: the cart total on the other two scales.
-                Currency.secondaryLine(total, displayUnit, rateQuote?.sellOld)?.let { secondary ->
-                    Text(
-                        secondary,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.65f),
-                        maxLines = 1
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-            }
-            if (rateQuote != null) {
-                PosCurrencyChip(
-                    cartCurrency = cartCurrency,
-                    displayUnit = displayUnit,
-                    onCurrencyChange = onCurrencyChange
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "لديك بيع معلّق (${Numbers.int(heldCount)})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.size(10.dp))
+                PrimaryButton(
+                    text = "استئناف",
+                    onClick = onShowHeld,
+                    modifier = Modifier.height(48.dp)
+                )
             }
-            // 1.5 Stage C: the dominant action is the guarded DIRECT
-            // cash completion («نقدي • [total]» — the 2-tap cash sale);
-            // the payment sheet stays as the smaller secondary entry
-            // («خيارات دفع») for debt / partial / other methods.
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Cart cluster: tap (with a non-empty cart) opens the
+                // checkout sheet via onCheckout's license gate.
+                Row(
+                    modifier = Modifier
+                        .clickable(enabled = enabled && !busy) { onCheckout() }
+                        .padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.ShoppingCart,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        if (itemCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    Numbers.int(itemCount),
+                                    style = TextStyle(
+                                        fontFamily = ThmanyahFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.size(8.dp))
+                    Column {
+                        Text(
+                            Currency.displayMoney(total, displayUnit),
+                            style = TextStyle(
+                                fontFamily = ThmanyahFamily,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = totalPulse
+                                scaleY = totalPulse
+                            }
+                        )
+                        if (lastAddedName != null && onUndoAdd != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "أُضيف: $lastAddedName",
+                                    style = TextStyle(
+                                        fontFamily = ThmanyahFamily,
+                                        fontSize = 12.sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                TextButton(
+                                    onClick = onUndoAdd,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text(
+                                        "تراجع",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        } else {
+                            Currency.secondaryLine(total, displayUnit, rateQuote?.sellOld)
+                                ?.let { secondary ->
+                                    Text(
+                                        secondary,
+                                        style = TextStyle(
+                                            fontFamily = ThmanyahFamily,
+                                            fontSize = 12.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                // The dominant action: the guarded DIRECT cash
+                // completion — «نقدي • [total]» keeps the total inside
+                // the label (committee §1.3), so the 2-tap cash sale
+                // reads exactly what will be charged.
                 PrimaryButton(
                     text = "نقدي • ${Currency.displayMoney(total, displayUnit)}",
                     onClick = onDirectCash,
-                    enabled = enabled && !busy
+                    enabled = enabled && !busy,
+                    modifier = Modifier.height(48.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .height(40.dp)
-                        .clickable(enabled = enabled && !busy) { onCheckout() }
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "خيارات دفع",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.85f),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The cart total figure. Wave C task 4: the figure is [MoneyCardStyle]
- * — the old headlineMedium-copied-to-28sp improvisation, now named.
- * 1.5 Stage C: the NUMBER itself never animates (no count/roll/slide —
- * the v3 AnimatedContent roll is retired); the change feedback lives
- * on the CONTAINER's pulse in [CartSummaryBar]. The name is kept for
- * call-site stability. */
-@Composable
-private fun AnimatedCartTotal(total: Double, displayUnit: DisplayUnit = DisplayUnit.NEW) {
-    val style = MoneyCardStyle.copy(
-        color = MaterialTheme.colorScheme.inverseOnSurface
-    )
-    Text(Currency.displayMoney(total, displayUnit), style = style, maxLines = 1)
-}
-
-/** Mini currency toggle living inside the dark bar (display-unit word / $). */
-@Composable
-private fun PosCurrencyChip(
-    cartCurrency: String,
-    displayUnit: DisplayUnit = DisplayUnit.NEW,
-    onCurrencyChange: (String) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        listOf(
-            Currencies.SYP to Currency.displayUnitLabel(displayUnit),
-            Currencies.USD to "$"
-        ).forEach { (code, label) ->
-            val selected = cartCurrency == code
-            // 1.5-A1: 48dp HIT box around the unchanged compact pill.
-            Box(
-                modifier = Modifier
-                    .height(48.dp)
-                    .clickable { onCurrencyChange(code) },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(com.louay.storepos.ui.designsystem.ChipTokens.HeightCompact)
-                        .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.inverseOnSurface
-                            else Color.Transparent
-                        )
-                        .padding(horizontal = 11.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label,
-                        style = com.louay.storepos.ui.designsystem.ChipTextStyle,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) MaterialTheme.colorScheme.inverseSurface
-                        else MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.75f),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
             }
         }
     }
@@ -1815,6 +2009,13 @@ private fun CheckoutSheetContent(
     imagePaths: Map<Long, String?> = emptyMap(),
     onSetLineQuantity: (CartLine, Double) -> Unit = { _, _ -> },
     onAddCustomer: (String, String) -> Unit,
+    // 1.5.1 (committee §1.3): the cart actions that left the peek bar —
+    // hold this sale (the screen routes it through its hold dialog),
+    // open the held list, clear the cart.
+    onHold: () -> Unit = {},
+    onShowHeld: () -> Unit = {},
+    heldCount: Int = 0,
+    onClearCart: () -> Unit = {},
     onConfirm: () -> Unit
 ) {
     var customerQuery by remember { mutableStateOf("") }
@@ -1925,6 +2126,38 @@ private fun CheckoutSheetContent(
                     style = MoneyCardStyle,
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+
+            // 1.5.1 (committee §1.3): hold / resume / clear — the cart
+            // actions that used to ride the always-visible bar now live
+            // here, directly under the sheet title.
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onHold,
+                    enabled = cart.isNotEmpty(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("تعليق البيع")
+                }
+                if (heldCount > 0) {
+                    OutlinedButton(
+                        onClick = onShowHeld,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("المعلّقة (${Numbers.int(heldCount)})")
+                    }
+                }
+                IconButton(onClick = onClearCart) {
+                    Icon(
+                        Icons.Filled.DeleteSweep,
+                        contentDescription = "تفريغ السلة",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
 
             // Currency toggle (v1.2-dev.3): exists ONLY with a saved quote

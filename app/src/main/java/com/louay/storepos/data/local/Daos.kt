@@ -351,6 +351,20 @@ interface InvoiceItemDao {
             "ORDER BY soldQty DESC, revenue DESC LIMIT 5"
     )
     fun observeTopProducts(from: Long, to: Long): Flow<List<TopProductRow>>
+
+    /**
+     * Units sold per product in the period [from, to) (1.5.1, Design A
+     * ordering) — the POS grid sorts most-sold-first from this map.
+     * Deliberately NO cancelled-invoice filter: it matches the shipped
+     * [observeTopProducts] semantics exactly.
+     */
+    @Query("""
+        SELECT ii.productId AS productId, COALESCE(SUM(ii.quantity), 0) AS soldQty
+        FROM invoice_items ii JOIN invoices inv ON inv.id = ii.invoiceId
+        WHERE inv.createdAt >= :from AND inv.createdAt < :to
+        GROUP BY ii.productId
+    """)
+    fun observeSoldQtyByProduct(from: Long, to: Long): Flow<List<ProductSoldQtyRow>>
 }
 
 @Dao

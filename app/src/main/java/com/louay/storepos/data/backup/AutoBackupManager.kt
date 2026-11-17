@@ -214,6 +214,60 @@ class AutoBackupManager(
         root.optString("app") == "StorePOS" && root.has("version") && root.has("products")
     }.getOrDefault(false)
 
+    // ------------------------------------------------------------------
+    // Folder scan — the READ side (1.5.1 blindness fix)
+    // ------------------------------------------------------------------
+
+    /**
+     * Lists OUR backup files inside the granted folder, newest first —
+     * the read side this manager never had before 1.5.1 (it only wrote
+     * and rotated, so a folder full of backups looked empty to the
+     * owner and restore stayed a manual file hunt). A file counts as
+     * ours when its name matches one of our three shapes — the
+     * timestamped auto-backups ([NAME_PATTERN]), a manual export
+     * (`backup_yyyyMMdd.json`), or an encrypted cloud copy
+     * (`storepos-backup-….spcb`) the owner saved into the folder — AND,
+     * for the plain-JSON shapes, its content passes the same validity
+     * check the writer uses ([isValidBackupJson]), so a renamed text
+     * file is never offered as a backup. Encrypted copies cannot be
+     * content-checked without the password; they are listed flagged
+     * [FolderBackup.encrypted] and route through the password detour
+     * at restore time. Any failure (folder gone, permission revoked)
+     * reads as an empty list — the UI simply shows no section.
+     */
+    suspend fun listFolderBackups(treeUriString: String): List<FolderBackup> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val tree = DocumentFile.fromTreeUri(appContext, Uri.parse(treeUriString))
+                    ?: return@runCatching emptyList()
+                if (!tree.exists() || !tree.canRead()) return@runCatching emptyList()
+                tree.listFiles().mapNotNull { doc ->
+                    if (!doc.isFile) return@mapNotNull null
+                    val name = doc.name ?: return@mapNotNull null
+                    val encrypted = CLOUD_NAME_PATTERN.matches(name)
+                    val plain = NAME_PATTERN.matches(name) || MANUAL_NAME_PATTERN.matches(name)
+                    if (!encrypted && !plain) return@mapNotNull null
+                    if (plain) {
+                        // Validate content before offering the file:
+                        // read it fully (backups are a few MB at most;
+                        // anything past the sanity cap is not ours).
+                        val size = doc.length()
+                        if (size <= 0L || size > MAX_SCAN_BYTES) return@mapNotNull null
+                        val bytes = appContext.contentResolver.openInputStream(doc.uri)
+                            ?.use { it.readBytes() } ?: return@mapNotNull null
+                        if (!isValidBackupJson(bytes)) return@mapNotNull null
+                    }
+                    FolderBackup(
+                        name = name,
+                        uri = doc.uri,
+                        modifiedAt = doc.lastModified(),
+                        sizeBytes = doc.length(),
+                        encrypted = encrypted
+                    )
+                }.sortedByDescending { it.name }
+            }.getOrDefault(emptyList())
+        }
+
     companion object {
         /** Status: no folder chosen (or feature never wrote) — internal copy only. */
         const val STATUS_INTERNAL_ONLY = 0
@@ -234,5 +288,29 @@ class AutoBackupManager(
 
         /** The ONLY names rotation may delete. */
         val NAME_PATTERN = Regex("""storepos-auto-backup-\d{8}-\d{6}\.json""")
+
+        /** Manual exports ([BackupRepository.exportToDownloads] naming). */
+        val MANUAL_NAME_PATTERN = Regex("""backup_\d{8}\.json""")
+
+        /** Encrypted cloud copies the owner may have saved into the folder. */
+        val CLOUD_NAME_PATTERN = Regex("""storepos-backup-\d{8}-\d{6}\.spcb""")
+
+        /** Sanity cap for content-validating a candidate during a folder scan. */
+        private const val MAX_SCAN_BYTES = 64L * 1024 * 1024
     }
 }
+
+/**
+ * One of OUR backups found inside the owner's SAF folder (1.5.1):
+ * [name] carries the embedded timestamp (names sort chronologically),
+ * [modifiedAt]/[sizeBytes] come from the provider, and [encrypted]
+ * marks `.spcb` cloud copies, which restore through the password
+ * detour instead of the plain import.
+ */
+data class FolderBackup(
+    val name: String,
+    val uri: Uri,
+    val modifiedAt: Long,
+    val sizeBytes: Long,
+    val encrypted: Boolean
+)

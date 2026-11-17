@@ -19,6 +19,7 @@ import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.session.LicenseManager
 import com.louay.storepos.data.session.SessionRepository
 import com.louay.storepos.data.session.SettingsRepository
+import com.louay.storepos.update.ManualUpdateOutcome
 import com.louay.storepos.util.CrashTrap
 import com.louay.storepos.util.DataChangeBus
 import com.louay.storepos.util.ExchangeRateFetcher
@@ -52,6 +53,18 @@ class AppContainer(application: Application) {
      * drops the banner, never any money data.
      */
     val pendingChangeBanner = MutableStateFlow<String?>(null)
+
+    /**
+     * 1.5.1: the manual update-check channel (workstream D). Settings'
+     * «التحقق من التحديثات» row increments [manualUpdateCheckRequests];
+     * [UpdatePromptHost] — the updater's only UI — observes the counter,
+     * runs the unthrottled check, and either shows its usual offer
+     * prompt (writing nothing here) or reports the no-offer outcome
+     * through [manualUpdateCheckOutcome] for Settings to confirm.
+     * Plain in-memory state, exactly like [pendingChangeBanner].
+     */
+    val manualUpdateCheckRequests = MutableStateFlow(0)
+    val manualUpdateCheckOutcome = MutableStateFlow<ManualUpdateOutcome?>(null)
 
     /** Application-lifetime scope for background systems (auto-backup, sound settings). */
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

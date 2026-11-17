@@ -55,6 +55,20 @@ fun gridColumns(sizeClass: SizeClass, windowWidthDp: Int): Int = when (sizeClass
 }
 
 /**
+ * POS-ONLY column count for the COMPACT density (1.5.1, Design A):
+ * 3 columns on phones — the ~106dp medallion tile at the committee's
+ * 360dp reference width — widening by minimum tile width on larger
+ * windows. This entry point exists because [gridColumns] is SHARED
+ * with Inventory, whose geometry must not move; the POS COMFORTABLE
+ * density keeps using [gridColumns] exactly as before.
+ */
+fun posGridColumns(sizeClass: SizeClass, windowWidthDp: Int): Int = when (sizeClass) {
+    SizeClass.Compact -> 3
+    SizeClass.Medium -> 4
+    SizeClass.Expanded -> (windowWidthDp / 150).coerceIn(5, 9)
+}
+
+/**
  * Max width of a readable content column (forms, settings, chat,
  * detail screens): full width on phones, a centered column on larger
  * screens so text lines never stretch across a tablet.

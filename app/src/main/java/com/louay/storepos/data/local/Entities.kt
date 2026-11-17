@@ -510,6 +510,17 @@ data class TopProductRow(
     val revenue: Double
 )
 
+/**
+ * Units sold per product over a period (1.5.1, Design A ordering) — the
+ * POS grid's most-sold-first sort key, aggregated by
+ * [InvoiceItemDao.observeSoldQtyByProduct] with the same semantics as
+ * [TopProductRow] (no cancelled-invoice filtering exists in either).
+ */
+data class ProductSoldQtyRow(
+    val productId: Long,
+    val soldQty: Double
+)
+
 /** One customer who still owes the shop money, biggest debtor first. */
 data class DebtorRow(
     val customerId: Long,

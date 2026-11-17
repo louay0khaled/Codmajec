@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.AppContainer
+import com.louay.storepos.ui.designsystem.AppDialog
 import com.louay.storepos.ui.designsystem.GradientButton
 import com.louay.storepos.ui.designsystem.PremiumCard
 import com.louay.storepos.ui.designsystem.SectionHeader
@@ -60,6 +61,12 @@ fun BackupFolderIntroScreen(container: AppContainer) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
+    // 1.5.1: a just-picked folder that already holds our backups, and
+    // the restore-in-flight flag for the prompt below (null = closed).
+    var foundBackups by remember {
+        mutableStateOf<List<com.louay.storepos.data.backup.FolderBackup>?>(null)
+    }
+    var restoring by remember { mutableStateOf(false) }
 
     // The Settings folder picker, verbatim (SettingsScreen): ONE pick
     // grants a persistable read/write permission on that folder only —
@@ -76,10 +83,28 @@ fun BackupFolderIntroScreen(container: AppContainer) {
                     val name = androidx.documentfile.provider.DocumentFile
                         .fromTreeUri(context, uri)?.name ?: "مجلد مختار"
                     container.settingsRepository.setAutoBackupFolder(uri.toString(), name)
+                    // 1.5.1: look inside BEFORE the first write — a
+                    // folder that already holds our backups (the
+                    // new-phone case) offers its newest restorable
+                    // copy instead of being silently rotated over.
+                    val existing = container.autoBackupManager
+                        .listFolderBackups(uri.toString())
                     // Produce a first auto-backup in the new folder right away.
                     container.dataChangeBus.ping()
-                }.onSuccess {
-                    container.settingsRepository.markBackupIntroDone()
+                    existing
+                }.onSuccess { existing ->
+                    when {
+                        existing.any { !it.encrypted } -> foundBackups = existing
+                        existing.isNotEmpty() -> {
+                            // Only encrypted copies: those need the
+                            // backup password, which lives in Settings —
+                            // say exactly where and stay on this step
+                            // (the owner continues with «لاحقاً»).
+                            error = "وجدنا نسخًا احتياطية مشفرة في المجلد — " +
+                                "يمكنك استعادتها من الإعدادات ← النسخ الاحتياطي"
+                        }
+                        else -> container.settingsRepository.markBackupIntroDone()
+                    }
                 }.onFailure {
                     error = "تعذّر اعتماد هذا المجلد"
                 }
@@ -192,6 +217,50 @@ fun BackupFolderIntroScreen(container: AppContainer) {
                 }
             }
             Spacer(Modifier.height(Spacing.lg))
+        }
+
+        // 1.5.1: the picked folder already holds our backups — offer
+        // the newest restorable one right here, before the app starts
+        // writing its own rotation into the folder. Restoring goes
+        // through BackupRepository.importFrom, the exact Settings
+        // restore path; the step is marked answered only after the
+        // owner decides.
+        if (foundBackups != null) {
+            val found = foundBackups!!
+            val latest = found.firstOrNull { !it.encrypted }
+            if (latest != null) {
+                AppDialog(
+                    onDismissRequest = { /* answered by the two actions below */ },
+                    title = "نسخ احتياطية موجودة",
+                    message = "وجدنا ${found.size} نسخة احتياطية في هذا المجلد. " +
+                        "هل تريد استعادة الأحدث منها الآن؟",
+                    confirmText = if (restoring) "جارٍ الاستعادة…" else "استعادة الأحدث",
+                    confirmEnabled = !restoring,
+                    dismissText = "ابدأ من الصفر",
+                    onDismiss = {
+                        foundBackups = null
+                        scope.launch { container.settingsRepository.markBackupIntroDone() }
+                    },
+                    onConfirm = {
+                        restoring = true
+                        scope.launch {
+                            runCatching { container.backupRepository.importFrom(latest.uri) }
+                                .onSuccess {
+                                    container.dataChangeBus.ping()
+                                    foundBackups = null
+                                    container.settingsRepository.markBackupIntroDone()
+                                }
+                                .onFailure {
+                                    restoring = false
+                                    foundBackups = null
+                                    error = "تعذّرت الاستعادة — يمكنك المحاولة من " +
+                                        "الإعدادات ← النسخ الاحتياطي"
+                                    container.settingsRepository.markBackupIntroDone()
+                                }
+                        }
+                    }
+                )
+            }
         }
     }
 }

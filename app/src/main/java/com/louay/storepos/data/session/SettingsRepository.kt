@@ -46,6 +46,15 @@ enum class AppTheme {
 }
 
 /**
+ * POS product-grid density (1.5.1, owner-approved Design A — committee
+ * tension T4). COMPACT is the default for everyone: the 3-column
+ * medallion tile (132dp) that answers «لا يظهر الا صنفان فقط».
+ * COMFORTABLE («مريحة») keeps the pre-1.5.1 rich 2-column tile as a
+ * genuine accessibility option for weak eyes. Persisted on-device only.
+ */
+enum class PosTileDensity { COMPACT, COMFORTABLE }
+
+/**
  * Thermal (ESC/POS) printer configuration (v1.6): the bonded Bluetooth device
  * chosen by the owner, the roll width in dots, and the two behavior toggles.
  * [mac] null = no printer configured — thermal printing stays unavailable.
@@ -122,6 +131,9 @@ class SettingsRepository(private val context: Context) {
         // included) and the versionCode the owner chose to skip.
         val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
         val SKIPPED_UPDATE_VERSION = intPreferencesKey("skipped_update_version")
+        // 1.5.1: POS tile density (Design A / tension T4) — the enum
+        // name is stored; anything unknown reads back as COMPACT.
+        val POS_TILE_DENSITY = stringPreferencesKey("pos_tile_density")
         val LOW_STOCK_THRESHOLD = doublePreferencesKey("low_stock_threshold")
         val PRINTER_MAC = stringPreferencesKey("printer_mac")
         val PRINTER_NAME = stringPreferencesKey("printer_name")
@@ -353,6 +365,18 @@ class SettingsRepository(private val context: Context) {
         prefs[Keys.DEMO_RECORD]
     }
 
+    /**
+     * 1.5.1 resurrection fix: persists the seeding DECISION alone,
+     * BEFORE any demo row is inserted. The seeder writes this first and
+     * only then seeds inside one Room transaction — so a mid-seed
+     * failure can never leave live demo rows behind an untaken
+     * decision (the state that used to resurrect the set every time
+     * the owner emptied the shop by hand).
+     */
+    suspend fun markDemoSeedStarted() {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.DEMO_SEEDED] = true }
+    }
+
     /** Records a completed seeding: decision taken, rows live, record stored. */
     suspend fun markDemoSeeded(record: String) {
         context.settingsDataStore.edit { prefs ->
@@ -388,6 +412,20 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSkippedUpdateVersion(versionCode: Int) {
         context.settingsDataStore.edit { prefs -> prefs[Keys.SKIPPED_UPDATE_VERSION] = versionCode }
+    }
+
+    // ---- 1.5.1: POS tile density (Design A, tension T4) ----
+
+    /** The POS grid density; COMPACT (Design A) unless the owner chose «مريحة». */
+    val posTileDensity: Flow<PosTileDensity> = context.settingsDataStore.data.map { prefs ->
+        when (prefs[Keys.POS_TILE_DENSITY]) {
+            PosTileDensity.COMFORTABLE.name -> PosTileDensity.COMFORTABLE
+            else -> PosTileDensity.COMPACT
+        }
+    }
+
+    suspend fun setPosTileDensity(density: PosTileDensity) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.POS_TILE_DENSITY] = density.name }
     }
 
     /** One-tap demo deletion finished: rows gone, record dropped, never re-seeds. */

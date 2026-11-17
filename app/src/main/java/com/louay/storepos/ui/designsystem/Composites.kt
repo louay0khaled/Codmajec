@@ -40,6 +40,8 @@ import com.louay.storepos.ui.components.FloatingBar as ComponentsFloatingBar
 import com.louay.storepos.ui.components.UnifiedPriceField as ComponentsUnifiedPriceField
 import com.louay.storepos.ui.components.CustomerFormDialog as ComponentsCustomerFormDialog
 import com.louay.storepos.ui.components.PosProductTile as ComponentsPosProductTile
+import com.louay.storepos.ui.components.PosProductTileCompact as ComponentsPosProductTileCompact
+import com.louay.storepos.ui.components.PosSearchResultRow as ComponentsPosSearchResultRow
 import com.louay.storepos.ui.components.PosTileStepper as ComponentsPosTileStepper
 import com.louay.storepos.ui.components.QuantityEditorDialog as ComponentsQuantityEditorDialog
 import com.louay.storepos.ui.components.TappableQuantityText as ComponentsTappableQuantityText
@@ -181,6 +183,29 @@ fun PosProductTile(
     onQtyTap: () -> Unit,
     modifier: Modifier = Modifier
 ) = ComponentsPosProductTile(product = product, rateQuote = rateQuote, displayUnit = displayUnit, inCartQty = inCartQty, onTap = onTap, onPlus = onPlus, onMinus = onMinus, onQtyTap = onQtyTap, modifier = modifier)
+
+@Composable
+fun PosProductTileCompact(
+    product: ProductWithStock,
+    rateQuote: RateQuote? = null,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
+    inCartQty: Double,
+    onTap: () -> Unit,
+    onPlus: () -> Unit,
+    onMinus: () -> Unit,
+    onQtyTap: () -> Unit,
+    modifier: Modifier = Modifier
+) = ComponentsPosProductTileCompact(product = product, rateQuote = rateQuote, displayUnit = displayUnit, inCartQty = inCartQty, onTap = onTap, onPlus = onPlus, onMinus = onMinus, onQtyTap = onQtyTap, modifier = modifier)
+
+@Composable
+fun PosSearchResultRow(
+    product: ProductWithStock,
+    rateQuote: RateQuote? = null,
+    displayUnit: DisplayUnit = DisplayUnit.NEW,
+    inCartQty: Double,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier
+) = ComponentsPosSearchResultRow(product = product, rateQuote = rateQuote, displayUnit = displayUnit, inCartQty = inCartQty, onTap = onTap, modifier = modifier)
 
 @Composable
 fun PosTileStepper(

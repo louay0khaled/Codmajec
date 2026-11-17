@@ -228,6 +228,11 @@ class SalesRepository(
     fun observeTopProducts(from: Long, to: Long): Flow<List<TopProductRow>> =
         itemDao.observeTopProducts(from, to)
 
+    /** Units sold per product id in [from, to) — the POS most-sold ordering (1.5.1). */
+    fun observeSoldQtyByProduct(from: Long, to: Long): Flow<Map<Long, Double>> =
+        db.invoiceItemDao().observeSoldQtyByProduct(from, to)
+            .map { rows -> rows.associate { it.productId to it.soldQty } }
+
     /**
      * Biggest debtors (v1.8.1): the positive side of the shared balances —
      * a customer in credit (negative balance) can never appear here, and the

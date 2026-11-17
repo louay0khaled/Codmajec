@@ -71,7 +71,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 47
+        versionCode = 48
         // Commercial release "1.4.1" (owner-ordered 2026-11-02): the whole
         // 1.4 round from "1.4.0" — Gemini AI assistant (BYOK), per-invoice
         // pinned payments («كل شي لحال»), seven full tonal rainbow themes
@@ -109,7 +109,14 @@ android {
         // AI assistant's ai_actions audit log got its Wave-4 screen
         // (read-only — undo stays deferred: reversibleJson is bespoke
         // per tool and the DAO is append-only by design).
-        versionName = "1.5.0"
+        // 1.5.1 (2026-11-17): POS density — Design A «Compact Medallion
+        // Grid» (3 columns, fixed 132dp tiles, collapsing chrome per the
+        // owner's scroll law, 64dp cart peek bar; «مريحة» density kept),
+        // demo-set resurrection fix (decision persisted before seeding +
+        // atomic seed transaction), backup-folder restore blindness fix
+        // (folder scan + one-tap restore + pick-time prompt), and a
+        // manual «التحقق من التحديثات» in Settings.
+        versionName = "1.5.1"
         vectorDrawables {
             useSupportLibrary = true
         }

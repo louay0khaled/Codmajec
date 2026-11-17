@@ -75,6 +75,28 @@ fun UpdatePromptHost(container: AppContainer) {
         offer = runCatching { checker.checkIfDue() }.getOrNull()
     }
 
+    // 1.5.1 (workstream D): MANUAL checks — Settings' «التحقق من
+    // التحديثات» row bumps the container counter. The check ignores
+    // the 24h throttle ([UpdateChecker.checkNow]); an offer renders
+    // through the same prompt state as an automatic one, and a
+    // no-offer result is reported back through the container so
+    // Settings can confirm it. The automatic behavior above is
+    // untouched.
+    val manualRequests by container.manualUpdateCheckRequests.collectAsState()
+    LaunchedEffect(manualRequests) {
+        if (manualRequests <= 0) return@LaunchedEffect
+        when (val result = runCatching { checker.checkNow() }.getOrNull()) {
+            is ManualCheckResult.OfferFound -> {
+                offer = result.offer
+                container.manualUpdateCheckOutcome.value = ManualUpdateOutcome.OfferShown
+            }
+            ManualCheckResult.UpToDate ->
+                container.manualUpdateCheckOutcome.value = ManualUpdateOutcome.UpToDate
+            ManualCheckResult.Unreachable, null ->
+                container.manualUpdateCheckOutcome.value = ManualUpdateOutcome.Unreachable
+        }
+    }
+
     val current = offer ?: return
     val manifest = current.manifest
 

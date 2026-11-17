@@ -28,6 +28,15 @@ import kotlinx.coroutines.flow.first
  * touched. The dashboard badges the state («بيانات تجريبية») and the
  * deletion is one tap. The set never re-seeds after the decision was
  * taken (seeded, skipped because a real catalogue exists, or deleted).
+ *
+ * 1.5.1 resurrection fix: the decision is persisted BEFORE any row is
+ * inserted ([SettingsRepository.markDemoSeedStarted]) and the whole
+ * seed (products + customer + demo sale) runs inside ONE Room
+ * transaction — it lands complete or not at all. The pre-1.5.1 order
+ * (record written last, no transaction) could die mid-seed — e.g. at
+ * the demo checkout — leaving live demo rows behind an untaken
+ * decision; emptying the shop by hand then re-triggered seeding and
+ * the deleted set «came back».
  */
 class DemoDataSeeder(
     private val db: AppDatabase,
@@ -73,46 +82,56 @@ class DemoDataSeeder(
             settingsRepository.markDemoSeedSkipped()
             return
         }
-        val productIds = PRODUCTS.map { demo ->
-            storeRepository.addProduct(
-                ProductEntity(
-                    name = demo.name,
-                    unit = demo.unit,
-                    purchasePrice = demo.purchasePrice,
-                    sellPrice = demo.sellPrice
-                ),
-                initialQuantity = demo.stock
-            )
-        }
-        val customerId = storeRepository.addCustomer(
-            CustomerEntity(name = CUSTOMER_NAME, phone = "")
-        )
-        val customer = storeRepository.getCustomer(customerId) ?: return
-        // The debtor: one partly-paid credit sale (milk ×1 + soap ×1).
-        val byName = PRODUCTS.zip(productIds).toMap()
-        val milk = PRODUCTS.first { it.name == "حليب مجفف" }
-        val soap = PRODUCTS.first { it.name == "صابون غار حلبي" }
-        val invoiceId = salesRepository.checkout(
-            lines = listOf(
-                CartLine(
-                    productId = byName.getValue(milk),
-                    productName = milk.name,
-                    unit = milk.unit,
-                    unitPrice = milk.sellPrice,
-                    quantity = 1.0
-                ),
-                CartLine(
-                    productId = byName.getValue(soap),
-                    productName = soap.name,
-                    unit = soap.unit,
-                    unitPrice = soap.sellPrice,
-                    quantity = 1.0
+        // 1.5.1: the DECISION lands first, before a single row exists —
+        // from here on the set can never resurrect, whatever happens.
+        settingsRepository.markDemoSeedStarted()
+        // …and the seed itself is atomic: products + customer + the
+        // demo sale commit together or roll back together, so the
+        // books never hold a half-seeded set.
+        val (productIds, customerId, invoiceId) = db.withTransaction {
+            val ids = PRODUCTS.map { demo ->
+                storeRepository.addProduct(
+                    ProductEntity(
+                        name = demo.name,
+                        unit = demo.unit,
+                        purchasePrice = demo.purchasePrice,
+                        sellPrice = demo.sellPrice
+                    ),
+                    initialQuantity = demo.stock
                 )
-            ),
-            customer = customer,
-            paymentMode = PaymentModes.PARTIAL,
-            paidInput = DEMO_PAID
-        )
+            }
+            val custId = storeRepository.addCustomer(
+                CustomerEntity(name = CUSTOMER_NAME, phone = "")
+            )
+            val customer = storeRepository.getCustomer(custId)
+                ?: throw IllegalStateException("demo customer missing mid-seed")
+            // The debtor: one partly-paid credit sale (milk ×1 + soap ×1).
+            val byName = PRODUCTS.zip(ids).toMap()
+            val milk = PRODUCTS.first { it.name == "حليب مجفف" }
+            val soap = PRODUCTS.first { it.name == "صابون غار حلبي" }
+            val invId = salesRepository.checkout(
+                lines = listOf(
+                    CartLine(
+                        productId = byName.getValue(milk),
+                        productName = milk.name,
+                        unit = milk.unit,
+                        unitPrice = milk.sellPrice,
+                        quantity = 1.0
+                    ),
+                    CartLine(
+                        productId = byName.getValue(soap),
+                        productName = soap.name,
+                        unit = soap.unit,
+                        unitPrice = soap.sellPrice,
+                        quantity = 1.0
+                    )
+                ),
+                customer = customer,
+                paymentMode = PaymentModes.PARTIAL,
+                paidInput = DEMO_PAID
+            )
+            Triple(ids, custId, invId)
+        }
         settingsRepository.markDemoSeeded(
             record = productIds.joinToString(",") + "|" + customerId + "|" + invoiceId
         )

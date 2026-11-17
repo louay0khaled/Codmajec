@@ -51,6 +51,26 @@ data class UpdateManifest(
 /** A pending update: [forced] when the installed build is below the manifest's floor. */
 data class UpdateOffer(val manifest: UpdateManifest, val forced: Boolean)
 
+/** The three ways a MANUAL update check (1.5.1, workstream D) can end. */
+sealed interface ManualCheckResult {
+    data class OfferFound(val offer: UpdateOffer) : ManualCheckResult
+    data object UpToDate : ManualCheckResult
+    data object Unreachable : ManualCheckResult
+}
+
+/**
+ * The no-offer half of a manual check, reported from [UpdatePromptHost]
+ * back to the Settings row that asked (an offer needs no outcome — the
+ * prompt itself is the surface). Carried by AppContainer.
+ */
+sealed interface ManualUpdateOutcome {
+    data object UpToDate : ManualUpdateOutcome
+    data object Unreachable : ManualUpdateOutcome
+
+    /** An offer was found and the prompt itself is now the surface. */
+    data object OfferShown : ManualUpdateOutcome
+}
+
 class UpdateChecker(
     private val context: Context,
     private val settings: SettingsRepository
@@ -97,6 +117,32 @@ class UpdateChecker(
         return UpdateOffer(
             manifest = manifest,
             forced = installed < manifest.minVersionCode
+        )
+    }
+
+    /**
+     * The MANUAL check (1.5.1, workstream D — Settings' «التحقق من
+     * التحديثات»). Unlike [checkIfDue] it ignores the 24h throttle:
+     * the owner explicitly asked, so the manifest is fetched NOW. It
+     * also ignores the skipped-version preference — a version the
+     * owner waved away from the automatic prompt is still reported
+     * when he comes and asks in person. The attempt IS recorded
+     * ([SettingsRepository.setLastUpdateCheck]) so the automatic
+     * check does not immediately re-run on the next shell entry; the
+     * automatic path's behavior is otherwise untouched. Unlike the
+     * silent automatic check, failures are REPORTED ([Unreachable])
+     * — a manual ask deserves an answer.
+     */
+    suspend fun checkNow(now: Long = System.currentTimeMillis()): ManualCheckResult {
+        settings.setLastUpdateCheck(now)
+        val manifest = fetchManifest() ?: return ManualCheckResult.Unreachable
+        val installed = installedVersionCode()
+        if (manifest.versionCode <= installed) return ManualCheckResult.UpToDate
+        return ManualCheckResult.OfferFound(
+            UpdateOffer(
+                manifest = manifest,
+                forced = installed < manifest.minVersionCode
+            )
         )
     }
 
