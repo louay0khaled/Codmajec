@@ -25,6 +25,7 @@ import com.louay.storepos.ui.designsystem.PrimaryButton
 import com.louay.storepos.ui.designsystem.SecondaryButton
 import com.louay.storepos.ui.designsystem.SectionHeader
 import com.louay.storepos.ui.designsystem.TertiaryTextButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,7 @@ import kotlinx.coroutines.launch
  * the final install confirmation in the user's hands — the flow's job
  * is to make that one tap obvious.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatePromptHost(container: AppContainer) {
     val context = LocalContext.current

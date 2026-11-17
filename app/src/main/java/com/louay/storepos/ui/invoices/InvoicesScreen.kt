@@ -471,8 +471,8 @@ fun InvoicesScreen(
                             displayUnit = displayUnit,
                             onOpenInvoice = onOpenInvoice,
                             onOpenPurchase = onOpenPurchase,
-                            modifier = Modifier.animateItemPlacement(
-                                spring(dampingRatio = 0.82f, stiffness = 420f)
+                            modifier = Modifier.animateItem(
+                                placementSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
                             )
                         )
                     }
@@ -494,8 +494,8 @@ fun InvoicesScreen(
                                 displayUnit = displayUnit,
                                 onOpenInvoice = onOpenInvoice,
                                 onOpenPurchase = onOpenPurchase,
-                                modifier = Modifier.animateItemPlacement(
-                                    spring(dampingRatio = 0.82f, stiffness = 420f)
+                                modifier = Modifier.animateItem(
+                                    placementSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
                                 )
                             )
                         }
@@ -517,7 +517,7 @@ private fun InvoiceEntryItem(
     modifier: Modifier = Modifier
 ) {
     // The placement animation is applied by the CALLER via [modifier]:
-    // animateItemPlacement is a LazyItemScope member, so it only resolves
+    // animateItem is a LazyItemScope member, so it only resolves
     // inside the LazyColumn items block (the CustomersScreen pattern) —
     // not inside this extracted row composable.
     Box(modifier) {

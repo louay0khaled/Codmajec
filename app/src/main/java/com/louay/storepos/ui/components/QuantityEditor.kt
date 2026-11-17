@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.unit.dp
 import com.louay.storepos.util.Numbers
 
@@ -40,6 +41,7 @@ import com.louay.storepos.util.Numbers
  * true for kilo (fractional quantities), false for piece/box (whole numbers).
  * Digits are English only, like every number in the app.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuantityEditorDialog(
     initial: Double,

@@ -527,8 +527,8 @@ fun CustomersScreen(
                         ) {
                             items(filtered, key = { "customer_${it.id}" }, contentType = { "customer_row" }) { customer ->
                                 Box(
-                                    Modifier.animateItemPlacement(
-                                        spring(dampingRatio = 0.82f, stiffness = 420f)
+                                    Modifier.animateItem(
+                                        placementSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
                                     )
                                 ) {
                                     WarmCard(onClick = { onOpenCustomer(customer.id) }) {
@@ -649,8 +649,8 @@ fun CustomersScreen(
                                 contentType = { "supplier_row" }
                             ) { supplier ->
                                 Box(
-                                    Modifier.animateItemPlacement(
-                                        spring(dampingRatio = 0.82f, stiffness = 420f)
+                                    Modifier.animateItem(
+                                        placementSpec = spring(dampingRatio = 0.82f, stiffness = 420f)
                                     )
                                 ) {
                                     SupplierRow(

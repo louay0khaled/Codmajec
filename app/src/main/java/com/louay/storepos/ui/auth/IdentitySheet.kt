@@ -26,6 +26,7 @@ import com.louay.storepos.AppContainer
 import com.louay.storepos.ui.designsystem.AppSheet
 import com.louay.storepos.ui.designsystem.GradientButton
 import com.louay.storepos.ui.designsystem.PremiumTextField
+import androidx.compose.material3.ExperimentalMaterial3Api
 import com.louay.storepos.ui.designsystem.SectionHeader
 import com.louay.storepos.ui.designsystem.Spacing
 import com.louay.storepos.util.Numbers
@@ -84,6 +85,7 @@ class IdentityGate {
 @Composable
 fun rememberIdentityGate(): IdentityGate = remember { IdentityGate() }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IdentityRequiredSheet(
     container: AppContainer,
