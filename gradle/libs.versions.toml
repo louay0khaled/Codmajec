@@ -3,7 +3,7 @@
 # move to a catalog changes no resolved version. The single deliberate
 # change of Stage A2 (material3 1.4.0) lands as its own commit.
 [versions]
-agp = "8.5.2"
+agp = "8.6.0"
 kotlin = "2.0.20"
 ksp = "2.0.20-1.0.25"
 coreKtx = "1.13.1"

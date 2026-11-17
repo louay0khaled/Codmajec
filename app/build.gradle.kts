@@ -65,7 +65,7 @@ listOf(
 
 android {
     namespace = "com.louay.storepos"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.louay.storepos"
