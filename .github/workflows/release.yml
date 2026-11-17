@@ -3,6 +3,9 @@ name: Build Release APK (unsigned)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,9 +31,8 @@ jobs:
         run: |
           set -o pipefail
           gradle :app:assembleRelease --stacktrace --console=plain 2>&1 | tee build-full.log
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: storepos-release-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          retention-days: 14
+      - name: Deliver APK as release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create delivery-latest app/build/outputs/apk/release/app-release-unsigned.apk --title "StorePOS unsigned build (delivery)" --notes "Unsigned release APK for local commercial signing. Internal delivery only." || gh release upload delivery-latest app/build/outputs/apk/release/app-release-unsigned.apk --clobber
