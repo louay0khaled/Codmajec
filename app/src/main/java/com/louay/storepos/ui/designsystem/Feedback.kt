@@ -20,6 +20,9 @@ import com.louay.storepos.ui.components.ListSkeleton as ComponentsListSkeleton
 import com.louay.storepos.ui.components.GridSkeleton as ComponentsGridSkeleton
 import com.louay.storepos.ui.components.AnimatedIconButton as ComponentsAnimatedIconButton
 import com.louay.storepos.ui.components.rememberPulseScale as ComponentsrememberPulseScale
+import com.louay.storepos.ui.components.warmShadow as ComponentsWarmShadow
+import com.louay.storepos.ui.components.entranceRise as ComponentsEntranceRise
+import com.louay.storepos.ui.components.animatedPress as ComponentsAnimatedPress
 
 @Composable
 fun EmptyState(
@@ -59,10 +62,6 @@ fun AnimatedIconButton(
 
 @Composable
 fun rememberPulseScale(trigger: Any?): Float = ComponentsrememberPulseScale(trigger = trigger)
-
-import com.louay.storepos.ui.components.warmShadow as ComponentsWarmShadow
-import com.louay.storepos.ui.components.entranceRise as ComponentsEntranceRise
-import com.louay.storepos.ui.components.animatedPress as ComponentsAnimatedPress
 
 fun Modifier.warmShadow(
     elevation: Dp,
