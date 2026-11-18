@@ -185,7 +185,7 @@ private sealed interface AiTestUiState {
 
 /** The nine Settings sections, in the screen's own order. */
 enum class SettingsSectionId {
-    SHOP, APPEARANCE, SECURITY, SOUNDS, BACKUP, PRINTER, EXCHANGE, ASSISTANT, ABOUT
+    SHOP, APPEARANCE, SECURITY, SOUNDS, BACKUP, PRINTER, EXCHANGE, ASSISTANT, KIOSK, ABOUT
 }
 
 /**
@@ -2519,6 +2519,26 @@ fun SettingsScreen(container: AppContainer) {
             },
 
             // ================= ٩) حول التطبيق =================
+            SettingsSectionDef(
+                SettingsSectionId.KIOSK, "وضع التابلت",
+                listOf(
+                    "وضع التابلت", "كيوسك", "جهاز مخصص", "قفل التابلت",
+                    "مالك الجهاز", "تابلت"
+                )
+            ) {
+                SettingsSearchBlock(
+                    listOf(
+                        "وضع التابلت", "كيوسك", "جهاز مخصص", "قفل التابلت",
+                        "مالك الجهاز", "تابلت"
+                    )
+                ) {
+                    // Tablet 1.0 (experimental): the dedicated-device
+                    // surface — provisioning guide, arm/lock, PIN-gated
+                    // maintenance exit and full removal. Self-contained
+                    // in KioskSettingsBlock (it reads DPM state live).
+                    KioskSettingsBlock(container)
+                }
+            },
             SettingsSectionDef(
                 SettingsSectionId.ABOUT, "حول التطبيق",
                 listOf(

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -582,6 +583,13 @@ fun PosScreen(
     } else {
         posColumns
     }
+    // Tablet 1.0 (experimental, 2026-11-18 committee): on Expanded
+    // windows the POS goes two-pane — the product column keeps every
+    // behaviour above, and a permanent cart panel (TabletCartPanel)
+    // replaces the peek bar: cart, total and payment are always
+    // visible, and the two-tap cash sale is preserved verbatim
+    // (tile tap → the panel's «نقدي» runs the same directCashCheckout).
+    val tabletPos = posSizeClass == com.louay.storepos.ui.theme.SizeClass.Expanded
     val viewModel: PosViewModel = viewModel(factory = viewModelFactory {
         initializer { PosViewModel(container.storeRepository, container.salesRepository) }
     })
@@ -979,7 +987,12 @@ fun PosScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
+        // Tablet 1.0: the Row only matters on Expanded (the cart panel
+        // joins as a second child); on phones the weighted Column is
+        // the only child and fills the row exactly as the old
+        // full-size Column did.
+        Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
             // v4 header (the F reference): the caramel band with the
             // floating paper shop card over it — shop name as the title,
             // the date as its caption, and (with a live quote) the rate
@@ -1239,6 +1252,7 @@ fun PosScreen(
             // Persistent cart peek bar (1.5.1: the 64dp Design A bar —
             // hold / held-list / clear-cart / currency now live in the
             // checkout sheet, committee §1.3).
+            if (!tabletPos) {
             CartSummaryBar(
                 itemCount = itemCount,
                 total = total,
@@ -1271,6 +1285,41 @@ fun PosScreen(
                 enabled = cart.isNotEmpty(),
                 busy = busy
             )
+            }
+        }
+        // Tablet 1.0: the permanent cart panel — sibling of the
+        // product column inside the Row (in RTL it lands on the left,
+        // the standard mirror for Arabic POS counters).
+        if (tabletPos) {
+            TabletCartPanel(
+                cart = cart,
+                total = total,
+                itemCount = itemCount,
+                displayUnit = displayUnit,
+                rateQuote = rateQuote,
+                busy = busy,
+                onRemoveLine = { line -> viewModel.removeLine(line.productId, line.variantId) },
+                onSetLineQuantity = { line, qty ->
+                    val product = allProducts.firstOrNull { it.id == line.productId }
+                    val variant = line.variantId?.let { variantId ->
+                        allVariants.firstOrNull { it.id == variantId }
+                    }
+                    if (product != null) viewModel.setQuantity(product, variant, qty)
+                },
+                onClearCart = { viewModel.clearCart() },
+                onDirectCash = { directCashCheckout() },
+                onCheckout = {
+                    // Identical license gate to the peek bar's checkout.
+                    if (licenseStatus.canSell) {
+                        checkoutError = null
+                        sheetOpen = true
+                    } else {
+                        identityGate.run(session?.hasProfile == true) { showActivation = true }
+                    }
+                },
+                modifier = Modifier.width(360.dp)
+            )
+        }
         }
         // 1.5.1: the snackbar rides just above the 64dp peek bar (76dp),
         // plus the license strip's height while it is visible (112dp) —
@@ -1279,7 +1328,7 @@ fun PosScreen(
             snackbar,
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = if (showLicenseStrip) 112.dp else 76.dp)
+                .padding(bottom = if (tabletPos) 16.dp else if (showLicenseStrip) 112.dp else 76.dp)
         )
     }
 
@@ -1985,6 +2034,160 @@ private fun CartSummaryBar(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Tablet 1.0 (experimental): the permanent cart panel shown instead of
+ * the peek bar on Expanded windows. Everything is wired to the exact
+ * same view-model operations and checkout paths as the phone flow:
+ * «نقدي» runs the screen's directCashCheckout (the two-tap cash sale,
+ * unchanged), and «إتمام البيع» opens the existing checkout sheet for
+ * customer / partial / credit sales. The total is the largest figure
+ * on the panel and never scrolls away; the payment buttons are pinned
+ * below it, outside the lines list.
+ */
+@Composable
+private fun TabletCartPanel(
+    cart: List<CartLine>,
+    total: Double,
+    itemCount: Int,
+    displayUnit: DisplayUnit,
+    rateQuote: RateQuote?,
+    busy: Boolean,
+    onRemoveLine: (CartLine) -> Unit,
+    onSetLineQuantity: (CartLine, Double) -> Unit,
+    onClearCart: () -> Unit,
+    onDirectCash: () -> Unit,
+    onCheckout: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        modifier = modifier.fillMaxHeight()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "سلة البيع",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (itemCount > 0) {
+                    Text(
+                        "${Numbers.int(itemCount)} صنف",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onClearCart, enabled = cart.isNotEmpty()) {
+                    Icon(
+                        Icons.Filled.DeleteSweep,
+                        contentDescription = "تفريغ السلة",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            HorizontalDivider()
+            if (cart.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "السلة فارغة — اضغط أي منتج لإضافته",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(cart, key = { line -> "${line.productId}-${line.variantId}" }) { line ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    line.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    "${Currency.displayMoney(line.unitPrice, displayUnit)} × " +
+                                        "${Numbers.qty(line.quantity)} = " +
+                                        Currency.displayMoney(line.lineTotal, displayUnit),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            PosQtyStepper(
+                                quantity = line.quantity,
+                                unit = line.unit,
+                                onQuantityChange = { qty -> onSetLineQuantity(line, qty) }
+                            )
+                            IconButton(onClick = { onRemoveLine(line) }) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "حذف السطر"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "المجموع",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    Currency.displayMoney(total, displayUnit),
+                    style = MoneyCardStyle,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (rateQuote != null) {
+                Currency.moneyUsdFromSyp(total, rateQuote.sellOld)?.let { usdText ->
+                    Text(
+                        "≈ $usdText",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Button(
+                onClick = onDirectCash,
+                enabled = cart.isNotEmpty() && !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+            ) {
+                Text("نقدي — إتمام فوري")
+            }
+            OutlinedButton(
+                onClick = onCheckout,
+                enabled = cart.isNotEmpty() && !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("إتمام البيع — زبون / جزئي / آجل")
+            }
+        }
+    }
+}
+
 @Composable
 private fun CheckoutSheetContent(
     cart: List<CartLine>,

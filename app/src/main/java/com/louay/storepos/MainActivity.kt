@@ -100,6 +100,11 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // Tablet 1.0 (experimental kiosk): on a dedicated tablet whose
+        // owner armed the mode, re-enter Lock Task on every resume —
+        // this is what restores the terminal after reboots, crashes
+        // and maintenance exits. No-op on every ordinary device.
+        com.louay.storepos.kiosk.KioskManager.maybeAutoLock(this)
         refreshRateIfStale()
         // Cloud backup catch-up (v1.3-dev.6): every return to the app
         // re-arms the cloud debounce, so a change whose background

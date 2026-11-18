@@ -71,7 +71,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 48
+        versionCode = 49
         // Commercial release "1.4.1" (owner-ordered 2026-11-02): the whole
         // 1.4 round from "1.4.0" — Gemini AI assistant (BYOK), per-invoice
         // pinned payments («كل شي لحال»), seven full tonal rainbow themes
@@ -116,7 +116,12 @@ android {
         // atomic seed transaction), backup-folder restore blindness fix
         // (folder scan + one-tap restore + pick-time prompt), and a
         // manual «التحقق من التحديثات» in Settings.
-        versionName = "1.5.1"
+        // Tablet 1.0 (experimental, 2026-11-18): the dedicated-tablet
+        // build is the SAME codebase/APK (kiosk is an in-app mode, not
+        // a flavor); its CI workflow passes -PstoreposVersionName=1.0
+        // so the tablet channel carries its own «1.0» name while
+        // versionCode keeps rising monotonically on the main line.
+        versionName = (findProperty("storeposVersionName") as String?) ?: "1.5.1"
         vectorDrawables {
             useSupportLibrary = true
         }
