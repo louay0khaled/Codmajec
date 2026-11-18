@@ -1,0 +1,55 @@
+name: Build Tablet 1.0 (experimental, R8 debug)
+
+# Tablet 1.0 (2026-11-18, owner order): the kiosk + tablet-POS
+# experimental build. Same codebase as the phone product — the
+# workflow only (a) overrides the version name to «1.0» via the
+# storeposVersionName Gradle property, and (b) builds the DEBUG type,
+# which in this project is R8-minified + resource-shrunk and signed
+# with the FIXED debug keystore (owner's standing test-build rules),
+# so it installs over previous test builds. Delivery is a release
+# asset (Actions artifacts are quota-blocked account-wide).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Install SDK packages
+        run: |
+          SDKMANAGER=$(ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+      - name: Build tablet debug APK (R8)
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug -PstoreposVersionName=1.0 --stacktrace --console=plain 2>&1 | tee build-full.log
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          echo "## Build errors" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^e: |FAILED|error:" build-full.log | head -60 >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Deliver APK as release asset
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk StorePOS-Tablet-1.0.apk
+          gh release create tablet-1.0 StorePOS-Tablet-1.0.apk --title "StorePOS Tablet 1.0 (experimental)" --notes "Experimental dedicated-tablet build: kiosk mode (Device Owner + Lock Task, Settings → وضع التابلت) + two-pane tablet POS. R8-minified debug build with the fixed test signature. NOT a commercial release." || gh release upload tablet-1.0 StorePOS-Tablet-1.0.apk --clobber
