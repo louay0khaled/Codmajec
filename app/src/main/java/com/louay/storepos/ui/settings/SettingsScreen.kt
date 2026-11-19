@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,6 +40,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Add
@@ -947,6 +950,10 @@ fun SettingsScreen(container: AppContainer) {
     // below consumes it AFTER this fresh state initializes and expands
     // its target section.
     var searchQuery by remember { mutableStateOf("") }
+    // 1.5.2 (committee item 8 — Android-style settings): null = the index
+    // page (a row per section); a section id = that section's own page.
+    // Search still renders every matching section inline, as before.
+    var openSectionId by remember { mutableStateOf<SettingsSectionId?>(null) }
     val normalizedQuery = remember(searchQuery) { normalizeSettingsSearch(searchQuery) }
     val searching = normalizedQuery.isNotBlank()
     val listState = remember { LazyListState() }
@@ -2648,7 +2655,9 @@ fun SettingsScreen(container: AppContainer) {
 
     fun scrollToSection(id: SettingsSectionId) {
         setSectionExpanded(id, true)
-        val index = sections.indexOfFirst { it.id == id }
+        // 1.5.2: the composed list is the FILTERED one while searching.
+        val index = (if (searching) visibleSections else sections)
+            .indexOfFirst { it.id == id }
         if (index >= 0) {
             scope.launch {
                 // Let a just-cleared search land before measuring, then
@@ -2659,14 +2668,18 @@ fun SettingsScreen(container: AppContainer) {
         }
     }
 
-    // Deep-link arrival: consume a pending target once — expand its
-    // section and bring it to the top. No pending target → nothing.
+    // Deep-link arrival: consume a pending target once — 1.5.2: it opens
+    // the target section's own page directly. No pending target → nothing.
     LaunchedEffect(Unit) {
         SettingsDeepLink.consume()?.let { target ->
-            setSectionExpanded(target, true)
-            val index = sections.indexOfFirst { it.id == target }
-            if (index >= 0) listState.animateScrollToItem(index)
+            openSectionId = target
         }
+    }
+
+    // System back on a section page returns to the index, not out of
+    // Settings (Android settings behavior).
+    BackHandler(enabled = openSectionId != null && !searching) {
+        openSectionId = null
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -2675,18 +2688,35 @@ fun SettingsScreen(container: AppContainer) {
                 .fillMaxSize()
                 .widthIn(max = com.louay.storepos.ui.theme.contentMaxWidth(settingsSizeClass))
         ) {
-            // Header (fixed): the v4 title + the in-screen search field.
+            // Header (fixed). 1.5.2 (committee items 3+8): on the index the
+            // duplicated «الإعدادات» title is gone (the TopAppBar names the
+            // screen) and only the search field remains; on a section page
+            // the header becomes a back row with the section's name.
             Column(
                 modifier = Modifier.padding(
                     start = 20.dp, end = 20.dp, top = Spacing.md, bottom = Spacing.sm
                 )
             ) {
-                Text(
-                    "الإعدادات",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(Spacing.sm))
+                val openDef = if (!searching) sections.firstOrNull { it.id == openSectionId } else null
+                if (openDef != null) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { openSectionId = null }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "رجوع إلى الإعدادات"
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            openDef.caption,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -2708,12 +2738,13 @@ fun SettingsScreen(container: AppContainer) {
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                } // else (index header: search field)
             }
 
-            // Sticky section index (fixed under the header): one chip per
-            // section — the section at the top of the viewport is selected;
-            // tapping a chip expands that section and glides to it (and
-            // exits search first, if a query was active).
+            // Sticky section index — 1.5.2: only while SEARCHING (it jumps
+            // between the inline search results); the idle index page below
+            // replaces it, and a section page needs no chips.
+            if (searching) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2757,9 +2788,76 @@ fun SettingsScreen(container: AppContainer) {
                     )
                 }
             }
+            } // if (searching) — index chips
 
             CompositionLocalProvider(LocalSettingsSearchQuery provides normalizedQuery) {
-                LazyColumn(
+                when {
+                    // 1.5.2: a section's own page — the section body,
+                    // expanded, exactly the accordion's rendering path.
+                    !searching && openSectionId != null -> {
+                        val openDef = sections.first { it.id == openSectionId }
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp, end = 20.dp, top = Spacing.sm, bottom = Spacing.md
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+                        ) {
+                            item(key = "section-page-" + openDef.id.name) {
+                                V3SettingsSection(
+                                    caption = openDef.caption,
+                                    expanded = true,
+                                    onToggle = {},
+                                    showChevron = false
+                                ) {
+                                    openDef.content(this)
+                                }
+                            }
+                        }
+                    }
+                    // 1.5.2: the index page — one row per section, then
+                    // the logout action (it lived at the old list's end).
+                    !searching -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp, end = 20.dp, top = Spacing.sm, bottom = Spacing.md
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                        ) {
+                            sections.forEach { def ->
+                                item(key = "index-" + def.id.name) {
+                                    SettingsIndexRow(
+                                        caption = def.caption,
+                                        summary = settingsSectionSummary(def.id),
+                                        onClick = { openSectionId = def.id }
+                                    )
+                                }
+                            }
+                            item(key = "settings-logout") {
+                                Button(
+                                    onClick = { scope.launch { container.sessionRepository.logout() } },
+                                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                    ),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+                                ) {
+                                    Icon(Icons.Filled.Logout, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("تسجيل الخروج", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    // Searching: the original inline results list, unchanged.
+                    else -> LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .weight(1f)
@@ -2822,6 +2920,7 @@ fun SettingsScreen(container: AppContainer) {
                         }
                     }
                 }
+                } // when (settings shell: section page / index / search)
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.md))
@@ -3186,6 +3285,62 @@ fun SettingsScreen(container: AppContainer) {
 }
 
 /** Human file size, Western digits only (1.5.1 folder-backup list). */
+/** 1.5.2: one-line summary per section for the settings index rows. */
+private fun settingsSectionSummary(id: SettingsSectionId): String = when (id) {
+    SettingsSectionId.SHOP -> "بيانات المتجر والاشتراك والتفعيل"
+    SettingsSectionId.APPEARANCE -> "السمة والمظهر والشريط السفلي"
+    SettingsSectionId.SECURITY -> "رمز PIN والقفل التلقائي"
+    SettingsSectionId.SOUNDS -> "أصوات العمليات والتنبيهات"
+    SettingsSectionId.BACKUP -> "النسخ الاحتياطي والاستعادة والنسخ السحابي"
+    SettingsSectionId.PRINTER -> "الطابعة الحرارية وقوالب الفواتير"
+    SettingsSectionId.EXCHANGE -> "سعر صرف الدولار والعملة"
+    SettingsSectionId.ASSISTANT -> "مفتاح Gemini وأدوات المساعد الذكي"
+    SettingsSectionId.KIOSK -> "وضع التابلت وقفل الكيوسك"
+    SettingsSectionId.ABOUT -> "إصدار التطبيق والتحقق من التحديثات"
+}
+
+/**
+ * 1.5.2 (committee item 8): one settings INDEX row — caption + summary +
+ * a disclosure arrow; tapping opens the section's own page (the Android
+ * settings pattern the owner asked for).
+ */
+@Composable
+private fun SettingsIndexRow(
+    caption: String,
+    summary: String,
+    onClick: () -> Unit
+) {
+    WarmCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    caption,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 private fun formatBackupSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 ->
         String.format(java.util.Locale.US, "%.1f ميغابايت", bytes / 1048576.0)

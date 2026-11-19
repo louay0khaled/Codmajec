@@ -252,32 +252,6 @@ private fun WarmAvatar(name: String, supplier: Boolean = false) {
     }
 }
 
-/** Kind chip on people rows: زبون wears peach, مورّد wears olive. */
-@Composable
-private fun KindChip(supplier: Boolean) {
-    val container = if (supplier) MaterialTheme.colorScheme.tertiaryContainer
-    else MaterialTheme.colorScheme.primaryContainer
-    val content = if (supplier) MaterialTheme.colorScheme.onTertiaryContainer
-    else MaterialTheme.colorScheme.onPrimaryContainer
-    Box(
-        modifier = Modifier
-            .height(com.louay.storepos.ui.designsystem.ChipTokens.HeightCompact)
-            .clip(com.louay.storepos.ui.designsystem.ChipTokens.Shape)
-            .background(container)
-            .padding(horizontal = com.louay.storepos.ui.designsystem.ChipTokens.HorizontalPaddingCompact),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            if (supplier) "مورّد" else "زبون",
-            style = com.louay.storepos.ui.designsystem.ChipTextStyle,
-            fontWeight = FontWeight.Bold,
-            color = content,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
 /** Sand-circle icon action (v4): 44dp sand disc, brown icon. */
 @Composable
 private fun SandIconAction(
@@ -411,16 +385,14 @@ fun CustomersScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            "الزبائن والموردون",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        // 1.5.2 (committee item 3): the big in-content title
+                        // duplicated the TopAppBar — the count line alone
+                        // now heads the screen.
                         Text(
                             if (tab == PeopleTab.CUSTOMERS) "${Numbers.int(customers.size)} زبون"
                             else "${Numbers.int(suppliers.size)} مورّد",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     if (tab == PeopleTab.CUSTOMERS) {
@@ -452,6 +424,16 @@ fun CustomersScreen(
                     }
                 }
                 Spacer(Modifier.height(Spacing.md))
+                // 1.5.2 (committee item 4): the search sits directly under
+                // the header row like every other section screen, and stays
+                // pinned while the block below folds away on scroll.
+                SearchPill(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = if (tab == PeopleTab.CUSTOMERS) "ابحث بالاسم أو الرقم…"
+                    else "ابحث باسم المورّد أو رقمه…"
+                )
+                Spacer(Modifier.height(Spacing.md))
                 // 1.5-B: collapsible block — segmented control + summary card.
                 AnimatedVisibility(
                     visible = !peopleHeaderCollapsed,
@@ -469,29 +451,46 @@ fun CustomersScreen(
                     }
                 )
                 // Segment summary card: the money owed in this segment's direction.
+                // 1.5.2 (committee item 4): the unpaid-accounts count fills
+                // the card's previously empty side — the evening question
+                // «how many still owe me?» next to the total itself.
                 WarmCard(Modifier.fillMaxWidth()) {
-                    Text(
-                        if (tab == PeopleTab.CUSTOMERS) "إجمالي المستحق من الزبائن"
-                        else "إجمالي المستحق للمورّدين",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    MoneyText(
-                        value = if (tab == PeopleTab.CUSTOMERS) customersOutstanding else suppliersOwed,
-                        unit = displayUnit,
-                        style = MaterialTheme.typography.headlineSmall
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (tab == PeopleTab.CUSTOMERS) "إجمالي المستحق من الزبائن"
+                                else "إجمالي المستحق للمورّدين",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            MoneyText(
+                                value = if (tab == PeopleTab.CUSTOMERS) customersOutstanding else suppliersOwed,
+                                unit = displayUnit,
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "حسابات غير مسددة",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                Numbers.int(
+                                    if (tab == PeopleTab.CUSTOMERS)
+                                        customerBalances.values.count { it > 0.0 }
+                                    else supplierBalances.count { it.balance > 0.0 }
+                                ),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                 }
                 } // collapsible Column
                 } // AnimatedVisibility
-                Spacer(Modifier.height(Spacing.md))
-                SearchPill(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = if (tab == PeopleTab.CUSTOMERS) "ابحث بالاسم أو الرقم…"
-                    else "ابحث باسم المورّد أو رقمه…"
-                )
             }
 
             when (tab) {
@@ -539,19 +538,17 @@ fun CustomersScreen(
                                         ) {
                                             WarmAvatar(customer.name)
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    Text(
-                                                        customer.name,
-                                                        style = MaterialTheme.typography.titleMedium.copy(
-                                                            fontFamily = ThmanyahFamily,
-                                                            fontWeight = FontWeight.SemiBold
-                                                        )
+                                                // 1.5.2 (committee item 4): the
+                                                // «زبون» kind chip is gone — inside
+                                                // the customers tab it carried zero
+                                                // information and squeezed long names.
+                                                Text(
+                                                    customer.name,
+                                                    style = MaterialTheme.typography.titleMedium.copy(
+                                                        fontFamily = ThmanyahFamily,
+                                                        fontWeight = FontWeight.SemiBold
                                                     )
-                                                    KindChip(supplier = false)
-                                                }
+                                                )
                                                 if (customer.phone.isNotBlank()) {
                                                     V3PhoneLine(customer.phone)
                                                 }
@@ -757,19 +754,14 @@ private fun SupplierRow(
         ) {
             WarmAvatar(supplier.name, supplier = true)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        supplier.name,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = ThmanyahFamily,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                // 1.5.2: the «مورّد» kind chip removed, same as the customers tab.
+                Text(
+                    supplier.name,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = ThmanyahFamily,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    KindChip(supplier = true)
-                }
+                )
                 if (supplier.phone.isNotBlank()) {
                     V3PhoneLine(supplier.phone)
                 }

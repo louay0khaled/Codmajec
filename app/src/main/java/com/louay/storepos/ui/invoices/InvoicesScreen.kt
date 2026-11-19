@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +68,6 @@ import com.louay.storepos.ui.designsystem.KindBadge
 import com.louay.storepos.ui.designsystem.ListSkeleton
 import com.louay.storepos.ui.designsystem.animatedPress
 import com.louay.storepos.ui.designsystem.MoneyChip
-import com.louay.storepos.ui.designsystem.LargeTitle
 import com.louay.storepos.ui.designsystem.MoneyText
 import com.louay.storepos.ui.designsystem.SearchPill
 import com.louay.storepos.ui.designsystem.SegmentedGroup
@@ -300,16 +301,26 @@ fun InvoicesScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            LargeTitle(
-                title = "الفواتير",
-                subtitle = if (entriesLoaded) "${Numbers.int(entries.size)} فاتورة" else null
+            // 1.5.2 (committee item 3): the in-content LargeTitle duplicated
+            // the TopAppBar — a slim count row keeps the useful counter and
+            // the export-all action.
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    if (entriesLoaded) "${Numbers.int(entries.size)} فاتورة" else "",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
                 if (exporting) {
                     CircularProgressIndicator(Modifier.size(28.dp))
                 } else {
@@ -348,14 +359,28 @@ fun InvoicesScreen(
                 selectedIndex = InvoiceKindFilter.entries.indexOf(filter),
                 onSelect = { viewModel.filter.value = InvoiceKindFilter.entries[it] }
             )
-            // 1.5-B debt-findability controls: sort + unpaid-only filter.
+            // 1.5-B debt-findability controls. 1.5.2 (committee item 6):
+            // the two sort chips collapse into ONE sort button that shows
+            // its current state; «غير مدفوعة فقط» stays a visible one-tap
+            // chip — finding debts is a core job and is never buried.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InvoiceSort.entries.forEach { option ->
+                Box {
                     DebtChip(
-                        label = option.label,
-                        selected = sort == option,
-                        onClick = { viewModel.sort.value = option }
+                        label = "الفرز: ${sort.label} ▾",
+                        selected = false,
+                        onClick = { sortMenuOpen = true }
                     )
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                        InvoiceSort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label + if (option == sort) " ✓" else "") },
+                                onClick = {
+                                    viewModel.sort.value = option
+                                    sortMenuOpen = false
+                                }
+                            )
+                        }
+                    }
                 }
                 DebtChip(
                     label = "غير مدفوعة فقط",

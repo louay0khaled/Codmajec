@@ -132,7 +132,6 @@ import com.louay.storepos.ui.designsystem.BarcodeScannerDialog
 import com.louay.storepos.ui.designsystem.CustomerFormDialog
 import com.louay.storepos.ui.designsystem.EmptyState
 import com.louay.storepos.ui.designsystem.GridSkeleton
-import com.louay.storepos.ui.designsystem.LargeTitle
 import com.louay.storepos.ui.designsystem.MoneyText
 import com.louay.storepos.ui.designsystem.PosProductTile
 import com.louay.storepos.ui.designsystem.PosProductTileCompact
@@ -1064,13 +1063,10 @@ fun PosScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            LargeTitle(
-                title = "نقطة البيع",
-                subtitle = if (itemCount > 0) "${Numbers.int(itemCount)} عناصر في السلة" else null,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(12.dp))
+            // 1.5.2 (committee item 3): the in-content «نقطة البيع» LargeTitle
+            // duplicated the TopAppBar and its cart-count subtitle duplicates
+            // the peek bar — removed; the search follows the header directly.
             // SearchPill + continuous-scan entry point. USB/Bluetooth HID
             // scanners type straight into this field (barcode matches exactly).
             SearchPill(

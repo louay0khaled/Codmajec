@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
@@ -40,11 +42,11 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
@@ -104,14 +106,12 @@ import com.louay.storepos.ui.designsystem.EmptyState
 import com.louay.storepos.ui.designsystem.GridSkeleton
 import com.louay.storepos.ui.designsystem.ListSkeleton
 import com.louay.storepos.ui.designsystem.IconActionButton
-import com.louay.storepos.ui.designsystem.LargeTitle
 import com.louay.storepos.ui.designsystem.MoneyText
 import com.louay.storepos.ui.designsystem.ProductImage
 import com.louay.storepos.ui.designsystem.SandButton
 import com.louay.storepos.ui.designsystem.SearchPill
 import com.louay.storepos.ui.designsystem.SecondaryButton
 import com.louay.storepos.ui.designsystem.StatusBadge
-import com.louay.storepos.ui.designsystem.TertiaryTextButton
 import com.louay.storepos.ui.designsystem.WarmCard
 import com.louay.storepos.ui.designsystem.animatedPress
 import com.louay.storepos.ui.designsystem.entranceRise
@@ -335,6 +335,19 @@ fun InventoryScreen(
     val lowThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
+    // 1.5.2 (committee item 5): the LIST is the default view on compact
+    // phones (4–5 products per screen, prices never squeezed); the grid
+    // stays the default on wider windows. Session-only VM state, so a
+    // one-time initial alignment suffices — the toggle stays free after.
+    var gridDefaultApplied by remember { mutableStateOf(false) }
+    LaunchedEffect(invSizeClass) {
+        if (!gridDefaultApplied) {
+            gridDefaultApplied = true
+            if (invSizeClass == com.louay.storepos.ui.theme.SizeClass.Compact) {
+                viewModel.gridMode.value = false
+            }
+        }
+    }
     // v1.2-dev.3 — dual currency: the effective quote exists ONLY when the
     // master switch is on AND a rate was actually fetched; otherwise the
     // cards below render exactly the pre-dev.3 single-price layout.
@@ -370,6 +383,7 @@ fun InventoryScreen(
         }
     }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     // Entrance animation memory (v1.7): product keys that already animated once.
@@ -381,12 +395,13 @@ fun InventoryScreen(
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
             // v4 — the inventory page IS the purchases home (owner's model):
-            // a LargeTitle, the SearchPill, 4 stat WarmCards, the actions
-            // row, then filter chips; the purchase CTA is the attached
-            // bottom bar below the list. All figures come from the same
-            // ViewModel state as before (shared StockValuation).
-            LargeTitle(title = "المخزون")
-            Spacer(Modifier.height(14.dp))
+            // the SearchPill, 4 stat WarmCards, the actions row, then filter
+            // chips; the purchase CTA is the attached bottom bar below the
+            // list. All figures come from the same ViewModel state as before
+            // (shared StockValuation).
+            // 1.5.2 (committee item 3): the in-content LargeTitle is gone —
+            // the TopAppBar already names the section, so the header starts
+            // with the search directly, like the other section screens.
             SearchPill(
                 query,
                 { viewModel.query.value = it },
@@ -402,39 +417,53 @@ fun InventoryScreen(
                 exit = shrinkVertically() + fadeOut()
             ) {
             Column {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                InvStatTile(
-                    label = "المنتجات",
-                    value = Numbers.int(allProducts.size),
-                    modifier = Modifier.weight(1f)
-                )
-                InvStatTile(
-                    label = "قيمة التكلفة",
-                    value = Currency.displayMoney(invCostValue, displayUnit),
-                    modifier = Modifier.weight(1f)
-                )
-                InvStatTile(
-                    label = "قيمة البيع",
-                    value = Currency.displayMoney(invSaleValue, displayUnit),
-                    valueColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
-                )
-                InvStatTile(
-                    label = "منخفض",
-                    value = Numbers.int(invLowStockEntries.size),
-                    valueColor = if (invLowStockEntries.isNotEmpty()) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
+            // 1.5.2 (committee item 2): the stats are a 2×2 grid with equal
+            // heights per row (IntrinsicSize.Min + fillMaxHeight) and the
+            // unit moved INTO the money labels, so each figure stays pure
+            // on ONE line — the old quarter-row (~72dp tiles) wrapped long
+            // values mid-number («71,386.25» class) and heights diverged.
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                ) {
+                    InvStatTile(
+                        label = "المنتجات",
+                        value = Numbers.int(allProducts.size),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    InvStatTile(
+                        label = "منخفض",
+                        value = Numbers.int(invLowStockEntries.size),
+                        valueColor = if (invLowStockEntries.isNotEmpty()) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+                ) {
+                    InvStatTile(
+                        label = "قيمة التكلفة (${Currency.displayUnitLabel(displayUnit)})",
+                        value = Currency.displayNumber(invCostValue, displayUnit),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    InvStatTile(
+                        label = "قيمة البيع (${Currency.displayUnitLabel(displayUnit)})",
+                        value = Currency.displayNumber(invSaleValue, displayUnit),
+                        valueColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
-            // Actions row (v4): import is a LABELED sand pill — the owner
-            // could not find the old icon-only button. Export keeps its
-            // exact logic (save to Downloads + share chooser); sort and
-            // the view toggle are sand circles.
+            // Actions row: import stays a LABELED sand pill — the owner
+            // could not find the old icon-only button. 1.5.2 (committee
+            // item 5): export and category management move into the ⋮
+            // menu, so the row carries only the daily actions (import,
+            // sort, view toggle). Export keeps its exact logic (save to
+            // Downloads + share chooser).
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -446,30 +475,6 @@ fun InventoryScreen(
                 )
                 if (exporting) {
                     CircularProgressIndicator(Modifier.size(24.dp))
-                } else {
-                    SandButton(
-                        text = "تصدير",
-                        onClick = {
-                            exporting = true
-                            scope.launch {
-                                runCatching { viewModel.exportInventory() }
-                                    .onSuccess { exported ->
-                                        Toast.makeText(
-                                            context,
-                                            "تم حفظ ملف الإكسل في ${exported.downloadsLabel}",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                        val intent = container.exportRepository.shareIntent(exported.file)
-                                        context.startActivity(Intent.createChooser(intent, "مشاركة ملف المخزون"))
-                                    }
-                                    .onFailure {
-                                        Toast.makeText(context, "فشل التصدير: ${it.message}", Toast.LENGTH_LONG).show()
-                                    }
-                                exporting = false
-                            }
-                        },
-                        icon = Icons.Filled.FileDownload
-                    )
                 }
                 Spacer(Modifier.weight(1f))
                 Box {
@@ -496,70 +501,94 @@ fun InventoryScreen(
                     { viewModel.gridMode.value = !gridMode },
                     Modifier, gridMode
                 )
+                Box {
+                    IconActionButton(
+                        Icons.Filled.MoreVert, "المزيد",
+                        { moreMenuOpen = true },
+                        Modifier, false
+                    )
+                    DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("تصدير إلى إكسل") },
+                            onClick = {
+                                moreMenuOpen = false
+                                exporting = true
+                                scope.launch {
+                                    runCatching { viewModel.exportInventory() }
+                                        .onSuccess { exported ->
+                                            Toast.makeText(
+                                                context,
+                                                "تم حفظ ملف الإكسل في ${exported.downloadsLabel}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                            val intent = container.exportRepository.shareIntent(exported.file)
+                                            context.startActivity(Intent.createChooser(intent, "مشاركة ملف المخزون"))
+                                        }
+                                        .onFailure {
+                                            Toast.makeText(context, "فشل التصدير: ${it.message}", Toast.LENGTH_LONG).show()
+                                        }
+                                    exporting = false
+                                }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("إدارة الفئات") },
+                            onClick = {
+                                moreMenuOpen = false
+                                onManageCategories()
+                            }
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // 1.5.2 (committee item 5): ONE merged filter row — units,
+            // categories and the low-stock chip in a single scrollable
+            // LazyRow instead of three stacked rows.
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                InvChip(
-                    label = "كل الوحدات",
-                    selected = unitFilter == null,
-                    onClick = { viewModel.unitFilter.value = null }
-                )
-                Units.ALL.forEach { unit ->
+                item(key = "inv_unit_all") {
+                    InvChip(
+                        label = "كل الوحدات",
+                        selected = unitFilter == null,
+                        onClick = { viewModel.unitFilter.value = null }
+                    )
+                }
+                items(Units.ALL.size, key = { index -> "unit_${Units.ALL[index]}" }) { index ->
+                    val unit = Units.ALL[index]
                     InvChip(
                         label = unit,
                         selected = unitFilter == unit,
                         onClick = { viewModel.unitFilter.value = if (unitFilter == unit) null else unit }
                     )
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            // Category chips + management entry (v1.6) — visible even with no
-            // categories yet, since the entry point is how the owner creates them.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    item(key = "inv_cat_all") {
-                        InvChip(
-                            label = "كل الفئات",
-                            selected = categoryFilter == null,
-                            onClick = { viewModel.categoryFilter.value = null }
-                        )
-                    }
-                    items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
-                        val category = categories[index]
-                        InvChip(
-                            label = category.name,
-                            selected = categoryFilter == category.id,
-                            onClick = {
-                                viewModel.categoryFilter.value =
-                                    if (categoryFilter == category.id) null else category.id
-                            }
-                        )
-                    }
+                item(key = "inv_cat_all") {
+                    InvChip(
+                        label = "كل الفئات",
+                        selected = categoryFilter == null,
+                        onClick = { viewModel.categoryFilter.value = null }
+                    )
                 }
-                TertiaryTextButton(
-                    text = "إدارة الفئات",
-                    onClick = onManageCategories
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                InvChip(
-                    label = "كمية منخفضة (<${Numbers.qty(lowThreshold)})",
-                    selected = lowOnly,
-                    onClick = { viewModel.lowStockOnly.value = !lowOnly }
-                )
+                items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
+                    val category = categories[index]
+                    InvChip(
+                        label = category.name,
+                        selected = categoryFilter == category.id,
+                        onClick = {
+                            viewModel.categoryFilter.value =
+                                if (categoryFilter == category.id) null else category.id
+                        }
+                    )
+                }
+                item(key = "inv_low") {
+                    InvChip(
+                        label = "كمية منخفضة (<${Numbers.qty(lowThreshold)})",
+                        selected = lowOnly,
+                        onClick = { viewModel.lowStockOnly.value = !lowOnly }
+                    )
+                }
             }
             } // collapsible Column
             } // AnimatedVisibility

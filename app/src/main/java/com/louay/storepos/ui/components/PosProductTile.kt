@@ -451,8 +451,24 @@ fun PosProductTileCompact(
                     .alpha(contentAlpha)
             )
             Spacer(Modifier.height(2.dp))
+            // Price (1.5.2, external-notes committee item 1): digits at
+            // FULL size with the unit suffix shrunk to 55% (the MoneyText
+            // pattern) and shortened to «ل.س» on this tile only — the
+            // denomination is an app-wide setting carried by the header
+            // and the cart. The plain displayMoney string ellipsized real
+            // prices («1,500 ل.س جديدة» ≈ 110dp in a ≈90dp text width);
+            // digits are NEVER shrunk (money law, floor 16sp).
             Text(
-                Currency.displayMoney(price, displayUnit),
+                buildAnnotatedString {
+                    append(Numbers.money(Currency.toDisplay(price, displayUnit)))
+                    append(" ")
+                    withStyle(
+                        SpanStyle(
+                            fontSize = 18.sp * 0.55f,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    ) { append("ل.س") }
+                },
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = ThmanyahFamily,
                     fontSize = 18.sp
@@ -461,6 +477,7 @@ fun PosProductTileCompact(
                 color = if (inCart) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .height(24.dp)

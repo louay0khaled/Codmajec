@@ -71,6 +71,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.louay.storepos.AppContainer
+import com.louay.storepos.data.session.LicenseStatus
 import com.louay.storepos.data.session.SettingsRepository
 import com.louay.storepos.ui.auth.AuthScreen
 import com.louay.storepos.ui.calculator.CalculatorScreen
@@ -270,6 +271,10 @@ private fun MainShell(container: AppContainer) {
     val scope = rememberCoroutineScope()
     val session by container.sessionRepository.session
         .collectAsStateWithLifecycle(initialValue = null)
+    // 1.5.2 (committee item 7): the drawer's brand card carries a QUIET
+    // trial line — only while trialing or expired, never for subscribers.
+    val licenseStatus by container.licenseManager.state
+        .collectAsStateWithLifecycle()
     // Bottom-bar customization (Settings → «المظهر», owner orders
     // 2026-11-02), collected live so a Settings change re-shapes the
     // bar / its gesture with no app restart.
@@ -413,6 +418,22 @@ private fun MainShell(container: AppContainer) {
                                     color = MaterialTheme.colorScheme.inversePrimary
                                 )
                             }
+                            // 1.5.2 (committee item 7): a QUIET license line —
+                            // shown only while trialing or after expiry;
+                            // subscribers never see it.
+                            when (val ls = licenseStatus) {
+                                is LicenseStatus.Trial -> Text(
+                                    "الفترة التجريبية — تبقّى ${ls.daysLeft} يوم",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.inversePrimary
+                                )
+                                is LicenseStatus.Expired -> Text(
+                                    "انتهت الفترة التجريبية — التفعيل من الإعدادات",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                else -> Unit
+                            }
                         }
                     }
                 }
@@ -526,6 +547,10 @@ private fun MainShell(container: AppContainer) {
 @Composable
 private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    // 1.5.2 (committee item 7): the AI assistant is a core feature, so its
+    // row stays softly featured (peach wash + terracotta icon) even when
+    // unselected — inside the theme tokens, no off-system colour.
+    val featured = item.route == Routes.ASSISTANT
     Row(
         modifier = Modifier
             .padding(horizontal = 12.dp, vertical = 2.dp)
@@ -533,8 +558,11 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
             .height(52.dp)
             .clip(CircleShape)
             .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer
-                else Color.Transparent
+                when {
+                    selected -> MaterialTheme.colorScheme.primaryContainer
+                    featured -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    else -> Color.Transparent
+                }
             )
             .animatedPress(interaction, pressedScale = com.louay.storepos.ui.designsystem.PressSpec.Card)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -545,7 +573,7 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
             item.icon,
             contentDescription = null,
             modifier = Modifier.size(24.dp),
-            tint = if (selected) MaterialTheme.colorScheme.primary
+            tint = if (selected || featured) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.size(14.dp))

@@ -71,7 +71,7 @@ android {
         applicationId = "com.louay.storepos"
         minSdk = 26
         targetSdk = 34
-        versionCode = 49
+        versionCode = 50
         // Commercial release "1.4.1" (owner-ordered 2026-11-02): the whole
         // 1.4 round from "1.4.0" — Gemini AI assistant (BYOK), per-invoice
         // pinned payments («كل شي لحال»), seven full tonal rainbow themes
@@ -121,7 +121,15 @@ android {
         // a flavor); its CI workflow passes -PstoreposVersionName=1.0
         // so the tablet channel carries its own «1.0» name while
         // versionCode keeps rising monotonically on the main line.
-        versionName = (findProperty("storeposVersionName") as String?) ?: "1.5.1"
+        // 1.5.2 (2026-11-20): the external-notes committee round — POS
+        // compact-tile price never truncates, inventory stats 2×2 with the
+        // unit in the label + one merged filter row + list-by-default on
+        // phones, duplicated in-content titles removed, customers summary
+        // gains the unpaid-accounts count (kind chips removed), invoices
+        // sort collapses to one stateful button, the drawer features the
+        // AI assistant + a quiet trial line, and Settings becomes
+        // Android-style: an index page opening one page per section.
+        versionName = (findProperty("storeposVersionName") as String?) ?: "1.5.2"
         vectorDrawables {
             useSupportLibrary = true
         }
