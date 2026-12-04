@@ -96,6 +96,7 @@ import com.louay.storepos.data.local.Units
 import com.louay.storepos.data.repo.ExportRepository
 import com.louay.storepos.data.repo.ExportedFile
 import com.louay.storepos.data.repo.LowStockEntry
+import com.louay.storepos.data.repo.SalesRepository
 import com.louay.storepos.data.repo.StoreRepository
 import com.louay.storepos.data.repo.computeLowStockEntries
 import com.louay.storepos.data.session.SettingsRepository
@@ -141,6 +142,7 @@ enum class InventorySort(val label: String) {
 
 class InventoryViewModel(
     storeRepository: StoreRepository,
+    salesRepository: SalesRepository,
     private val exportRepository: ExportRepository,
     settingsRepository: SettingsRepository
 ) : ViewModel() {
@@ -167,6 +169,16 @@ class InventoryViewModel(
     val unitFilter = MutableStateFlow<String?>(null)
     val categoryFilter = MutableStateFlow<Long?>(null)
     val lowStockOnly = MutableStateFlow(false)
+    val deadStockOnly = MutableStateFlow(false)
+
+    private val thirtyDaysAgoMs = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+    private val soldQty30d: StateFlow<Map<Long, Double>> =
+        salesRepository.observeSoldQtyByProduct(thirtyDaysAgoMs, System.currentTimeMillis() + 24L * 60 * 60 * 1000)
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(emptyMap())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val sort = MutableStateFlow(InventorySort.LATEST)
     val gridMode = MutableStateFlow(true)
 
@@ -239,6 +251,17 @@ class InventoryViewModel(
             computeLowStockEntries(products, variants, t)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** v2.1 Dead stock: stocked items with zero sales over the last 30 days and older than 30 days. */
+    val deadStockIds: StateFlow<Set<Long>> =
+        combine(allProducts, soldQty30d) { products, sold30 ->
+            products.filter { p ->
+                p.quantity > 0.0 &&
+                    (sold30[p.id] ?: 0.0) <= 0.0 &&
+                    p.createdAt > 0L &&
+                    p.createdAt <= thirtyDaysAgoMs
+            }.map { it.id }.toSet()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
     // dev.5: no lowStockCount() reader — the screen COLLECTS
     // lowStockEntries directly. A plain function reading .value here
     // had the same dead-flow bug as the valuation header (an
@@ -253,16 +276,21 @@ class InventoryViewModel(
         val unit: String?,
         val categoryId: Long?,
         val lowOnly: Boolean,
+        val deadOnly: Boolean,
         val sortBy: InventorySort
     )
 
-    private val filters = combine(query, unitFilter, categoryFilter, lowStockOnly, sort) { q, unit, cat, low, s ->
-        Filters(q, unit, cat, low, s)
+    private val filters = combine(
+        combine(query, unitFilter, categoryFilter) { q, unit, cat -> Triple(q, unit, cat) },
+        combine(lowStockOnly, deadStockOnly, sort) { low, dead, s -> Triple(low, dead, s) }
+    ) { (q, unit, cat), (low, dead, s) ->
+        Filters(q, unit, cat, low, dead, s)
     }
 
     val products: StateFlow<List<ProductWithStock>> = combine(
-        allProducts, filters, sellRate, allVariants, lowStockThreshold
-    ) { all, f, rate, variants, threshold ->
+        combine(allProducts, filters, sellRate) { all, f, rate -> Triple(all, f, rate) },
+        combine(allVariants, lowStockThreshold, deadStockIds) { variants, threshold, deadIds -> Triple(variants, threshold, deadIds) }
+    ) { (all, f, rate), (variants, threshold, deadIds) ->
         var result = all
         if (f.q.isNotBlank()) {
             val qt = f.q.trim()
@@ -279,6 +307,9 @@ class InventoryViewModel(
             val lowIds = computeLowStockEntries(all, variants, threshold)
                 .map { it.productId }.toSet()
             result = result.filter { it.id in lowIds }
+        }
+        if (f.deadOnly) {
+            result = result.filter { it.id in deadIds }
         }
         result = when (f.sortBy) {
             InventorySort.LATEST -> result.sortedByDescending { it.id }
@@ -313,8 +344,8 @@ fun InventoryScreen(
     val viewModel: InventoryViewModel = viewModel(factory = viewModelFactory {
         initializer {
             InventoryViewModel(
-                container.storeRepository, container.exportRepository,
-                container.settingsRepository
+                container.storeRepository, container.salesRepository,
+                container.exportRepository, container.settingsRepository
             )
         }
     })
@@ -332,6 +363,10 @@ fun InventoryScreen(
     val unitFilter by viewModel.unitFilter.collectAsStateWithLifecycle()
     val categoryFilter by viewModel.categoryFilter.collectAsStateWithLifecycle()
     val lowOnly by viewModel.lowStockOnly.collectAsStateWithLifecycle()
+    val deadOnly by viewModel.deadStockOnly.collectAsStateWithLifecycle()
+    val deadStockIds by viewModel.deadStockIds.collectAsStateWithLifecycle()
+    val cashierModeActive by container.settingsRepository.cashierModeActive
+        .collectAsStateWithLifecycle(initialValue = false)
     val lowThreshold by viewModel.lowStockThreshold.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val gridMode by viewModel.gridMode.collectAsStateWithLifecycle()
@@ -444,11 +479,13 @@ fun InventoryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)
                 ) {
-                    InvStatTile(
-                        label = "قيمة التكلفة (${Currency.displayUnitLabel(displayUnit)})",
-                        value = Currency.displayNumber(invCostValue, displayUnit),
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                    )
+                    if (!cashierModeActive) {
+                        InvStatTile(
+                            label = "قيمة التكلفة (${Currency.displayUnitLabel(displayUnit)})",
+                            value = Currency.displayNumber(invCostValue, displayUnit),
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        )
+                    }
                     InvStatTile(
                         label = "قيمة البيع (${Currency.displayUnitLabel(displayUnit)})",
                         value = Currency.displayNumber(invSaleValue, displayUnit),
@@ -589,6 +626,13 @@ fun InventoryScreen(
                         onClick = { viewModel.lowStockOnly.value = !lowOnly }
                     )
                 }
+                item(key = "inv_dead") {
+                    InvChip(
+                        label = if (deadStockIds.isNotEmpty()) "راكد +30 يوم (${deadStockIds.size})" else "راكد +30 يوم",
+                        selected = deadOnly,
+                        onClick = { viewModel.deadStockOnly.value = !deadOnly }
+                    )
+                }
             }
             } // collapsible Column
             } // AnimatedVisibility
@@ -649,6 +693,8 @@ fun InventoryScreen(
                         displayUnit = displayUnit,
                         lowStockThreshold = lowThreshold,
                         categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
+                        isDeadStock = product.id in deadStockIds,
+                        hideCost = cashierModeActive,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
                 }
@@ -670,6 +716,8 @@ fun InventoryScreen(
                         displayUnit = displayUnit,
                         lowStockThreshold = lowThreshold,
                         categoryName = categories.firstOrNull { it.id == product.categoryId }?.name,
+                        isDeadStock = product.id in deadStockIds,
+                        hideCost = cashierModeActive,
                         modifier = Modifier.entranceRise(product.id, index, seenProductKeys)
                     ) { onEditProduct(product.id) }
                 }
@@ -684,16 +732,18 @@ fun InventoryScreen(
         // The purchase CTA (v4): an attached deep-earth bar carrying the
         // terracotta pill — the purchase invoice is created FROM the
         // inventory page; it is how products AND stock enter the shop.
-        ArtisanBottomBar(Modifier.fillMaxWidth()) {
-            SecondaryButton(
-                text = "فاتورة شراء جديدة",
-                onClick = {
-                    container.soundManager.play(SoundEvent.CLICK)
-                    onCreatePurchase()
-                },
-                icon = Icons.Filled.ShoppingBag,
-                modifier = Modifier.fillMaxWidth()
-            )
+        if (!cashierModeActive) {
+            ArtisanBottomBar(Modifier.fillMaxWidth()) {
+                SecondaryButton(
+                    text = "فاتورة شراء جديدة",
+                    onClick = {
+                        container.soundManager.play(SoundEvent.CLICK)
+                        onCreatePurchase()
+                    },
+                    icon = Icons.Filled.ShoppingBag,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 
@@ -736,6 +786,8 @@ private fun ProductGridCard(
     displayUnit: DisplayUnit = DisplayUnit.NEW,
     lowStockThreshold: Double = SettingsRepository.DEFAULT_LOW_STOCK_THRESHOLD,
     categoryName: String? = null,
+    isDeadStock: Boolean = false,
+    hideCost: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -801,11 +853,21 @@ private fun ProductGridCard(
                 "بيع ${Currency.displayMoney(effectiveSell, displayUnit)}",
                 style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp)
             )
-            Text(
-                "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (isDeadStock) {
+                Text(
+                    "راكد (+30 يوم)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (!hideCost) {
+                Text(
+                    "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             val secondary = if (product.usdSellPrice != null && rateQuote != null) {
                 Currency.pegSecondaryLine(
                     effectiveSell, product.usdSellPrice!!, displayUnit
@@ -834,6 +896,8 @@ private fun ProductListRow(
     displayUnit: DisplayUnit = DisplayUnit.NEW,
     lowStockThreshold: Double = SettingsRepository.DEFAULT_LOW_STOCK_THRESHOLD,
     categoryName: String? = null,
+    isDeadStock: Boolean = false,
+    hideCost: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -902,12 +966,23 @@ private fun ProductListRow(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
-                Text(
-                    "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+                if (isDeadStock) {
+                    Text(
+                        "راكد +30 يوم",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1
+                    )
+                }
+                if (!hideCost) {
+                    Text(
+                        "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
                 val secondary = if (product.usdSellPrice != null && rateQuote != null) {
                     Currency.pegSecondaryLine(
                         effectiveSell, product.usdSellPrice!!, displayUnit

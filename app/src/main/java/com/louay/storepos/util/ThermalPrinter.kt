@@ -94,6 +94,32 @@ object ThermalPrinter {
         }
     }
 
+
+    /** Prints a shift Z-Report closeout receipt (v2.1). Never throws. */
+    suspend fun printZReport(
+        context: Context,
+        settings: ThermalPrinterSettings,
+        report: ZReportData,
+        displayUnit: DisplayUnit = DisplayUnit.OLD
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            send(settings) { out ->
+                val bitmap = ThermalZReportRenderer.render(
+                    report = report,
+                    widthDots = settings.widthDots,
+                    displayUnit = displayUnit,
+                    regularTypeface = AppFonts.regular(context),
+                    emphasisTypeface = AppFonts.medium(context),
+                    shopNameTypeface = AppFonts.black(context)
+                )
+                out.write(rasterBytes(bitmap))
+                bitmap.recycle()
+            }
+        }.recoverCatching { e ->
+            throw IllegalStateException(friendlyMessage(e), e)
+        }
+    }
+
     /** Prints the small test page used by the Settings printer card. */
     suspend fun printTest(
         context: Context,

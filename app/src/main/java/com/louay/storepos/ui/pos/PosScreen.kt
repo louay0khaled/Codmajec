@@ -246,7 +246,12 @@ class PosViewModel(
     private fun priceFor(product: ProductWithStock, variant: ProductVariantEntity?): Double =
         Currency.effectiveSellPrice(product, variant, sellRate.value)
 
-    /** Selected category chip (null = الكل). */
+    companion object {
+        /** Sentinel category filter for the «الأكثر مبيعاً» quick tab (v2.1). */
+        const val CATEGORY_BEST_SELLERS = -1L
+    }
+
+    /** Selected category chip (null = الكل, CATEGORY_BEST_SELLERS = الأكثر مبيعاً). */
     val categoryFilter = MutableStateFlow<Long?>(null)
 
     // 1.5.1 (Design A ordering, committee §1.5): units sold per product
@@ -270,7 +275,15 @@ class PosViewModel(
     val visibleProducts: StateFlow<List<ProductWithStock>> =
         combine(products, query, categoryFilter, soldQty30d) { all, q, categoryId, sold ->
             var result = all
-            if (categoryId != null) result = result.filter { it.categoryId == categoryId }
+            when (categoryId) {
+                CATEGORY_BEST_SELLERS -> {
+                    val soldOnes = result.filter { (sold[it.id] ?: it.soldQty) > 0.0 }
+                    result = (if (soldOnes.isNotEmpty()) soldOnes else result)
+                        .sortedByDescending { sold[it.id] ?: it.soldQty }
+                }
+                null -> Unit
+                else -> result = result.filter { it.categoryId == categoryId }
+            }
             if (q.isNotBlank()) {
                 val needle = q.trim()
                 result = result.filter {
@@ -1081,18 +1094,29 @@ fun PosScreen(
                 }
             }
 
-            // Category pills (owner-defined categories; hidden when none exist)
-            if (categories.isNotEmpty()) {
+            // v2.1 Sticky quick-filter bar: «الكل» + «الأكثر مبيعاً» + owner categories
+            if (allProducts.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 2.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 ) {
                     item(key = "cat_all") {
                         PosCategoryPill(
                             label = "الكل",
                             selected = categoryFilter == null,
                             onClick = { viewModel.categoryFilter.value = null }
+                        )
+                    }
+                    item(key = "cat_best_sellers") {
+                        PosCategoryPill(
+                            label = "الأكثر مبيعاً",
+                            selected = categoryFilter == PosViewModel.CATEGORY_BEST_SELLERS,
+                            onClick = {
+                                viewModel.categoryFilter.value =
+                                    if (categoryFilter == PosViewModel.CATEGORY_BEST_SELLERS) null
+                                    else PosViewModel.CATEGORY_BEST_SELLERS
+                            }
                         )
                     }
                     items(categories.size, key = { index -> "cat_${categories[index].id}" }) { index ->
@@ -2709,21 +2733,15 @@ private fun CheckoutSheetContent(
                             else Numbers.editable(Currency.toDisplay(appliedPaid, displayUnit))
                         )
                     }
-                    listOf(50_000.0, 100_000.0, 200_000.0).forEach { amountOld ->
-                        val rate = sellRate
-                        val inSpace = if (inUsd && rate != null && rate > 0.0) {
-                            Currency.roundUsd(amountOld / rate)
+                    val dueInSpace = if (inUsd) appliedPaid else Currency.toDisplay(appliedPaid, displayUnit)
+                    smartCashTenderSuggestions(dueInSpace, inUsd, displayUnit).forEach { suggested ->
+                        val labelText = if (inUsd) {
+                            Currency.moneyUsd(suggested)
                         } else {
-                            null
+                            "${Numbers.money(suggested)} ${Currency.displayUnitLabel(displayUnit)}"
                         }
-                        QuickTenderKey(
-                            label = if (inSpace != null) Currency.moneyUsd(inSpace)
-                            else Currency.displayMoney(amountOld, displayUnit)
-                        ) {
-                            onTenderedTextChange(
-                                if (inSpace != null) Numbers.editable(inSpace)
-                                else Numbers.editable(Currency.toDisplay(amountOld, displayUnit))
-                            )
+                        QuickTenderKey(label = labelText) {
+                            onTenderedTextChange(Numbers.editable(suggested))
                         }
                     }
                 }
@@ -3049,4 +3067,43 @@ private fun PosSegmentedPills(
             }
         }
     }
+}
+
+
+/**
+ * Computes 3 smart rounded cash denominations strictly above [dueInSpace]
+ * tailored to the active currency (USD / New SYP / Old SYP) so cashiers can
+ * tap 1 key to calculate exact change without opening the keyboard (v2.1).
+ */
+private fun smartCashTenderSuggestions(
+    dueInSpace: Double,
+    inUsd: Boolean,
+    displayUnit: DisplayUnit
+): List<Double> {
+    if (dueInSpace <= 0.0) {
+        return when {
+            inUsd -> listOf(5.0, 10.0, 20.0)
+            displayUnit == DisplayUnit.NEW -> listOf(500.0, 1_000.0, 5_000.0)
+            else -> listOf(50_000.0, 100_000.0, 200_000.0)
+        }
+    }
+    val steps: List<Double> = when {
+        inUsd -> listOf(1.0, 5.0, 10.0, 20.0, 50.0, 100.0)
+        displayUnit == DisplayUnit.NEW -> listOf(100.0, 500.0, 1_000.0, 5_000.0, 10_000.0, 50_000.0, 100_000.0)
+        else -> listOf(5_000.0, 10_000.0, 25_000.0, 50_000.0, 100_000.0, 500_000.0, 1_000_000.0, 5_000_000.0)
+    }
+    val out = linkedSetOf<Double>()
+    for (step in steps) {
+        val rounded = kotlin.math.ceil((dueInSpace + 0.001) / step) * step
+        if (rounded > dueInSpace + 0.001) {
+            out.add(rounded)
+            if (out.size >= 3) break
+        }
+    }
+    while (out.size < 3) {
+        val last = out.lastOrNull() ?: dueInSpace
+        val bump = steps.last()
+        out.add(kotlin.math.ceil((last + bump * 0.5) / bump) * bump)
+    }
+    return out.toList().sorted().take(3)
 }

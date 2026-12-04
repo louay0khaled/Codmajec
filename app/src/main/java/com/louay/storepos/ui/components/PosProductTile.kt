@@ -441,17 +441,19 @@ fun PosProductTileCompact(
                     .height(40.dp)
                     .alpha(contentAlpha)
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                posMicroLine(product, threshold),
-                style = TextStyle(fontFamily = ThmanyahFamily, fontSize = 12.sp, lineHeight = 18.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .height(20.dp)
-                    .alpha(contentAlpha)
-            )
+            if (!inCart) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    posMicroLine(product, threshold),
+                    style = TextStyle(fontFamily = ThmanyahFamily, fontSize = 12.sp, lineHeight = 18.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .height(20.dp)
+                        .alpha(contentAlpha)
+                )
+            }
             Spacer(Modifier.height(2.dp))
             // Price (1.5.2, external-notes committee item 1): digits at
             // FULL size with the unit suffix shrunk to 55% (the MoneyText

@@ -5,6 +5,12 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -398,7 +405,8 @@ fun DashboardScreen(
     onCreatePurchase: () -> Unit = {},
     onAddProduct: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
-    onOpenCustomers: () -> Unit = {}
+    onOpenCustomers: () -> Unit = {},
+    onOpenShift: () -> Unit = {}
 ) {
     val viewModel: DashboardViewModel = viewModel(factory = viewModelFactory {
         initializer {
@@ -416,6 +424,8 @@ fun DashboardScreen(
     val dashboardError by viewModel.dashboardError.collectAsStateWithLifecycle()
     val displayUnit by container.settingsRepository.displayUnit
         .collectAsStateWithLifecycle(initialValue = DisplayUnit.NEW)
+    val cashierModeActive by container.settingsRepository.cashierModeActive
+        .collectAsStateWithLifecycle(initialValue = false)
     val session by viewModel.session.collectAsStateWithLifecycle(initialValue = null)
     val figures by viewModel.figures.collectAsStateWithLifecycle()
     val period by viewModel.period.collectAsStateWithLifecycle()
@@ -561,16 +571,18 @@ fun DashboardScreen(
                 Spacer(Modifier.height(12.dp))
                 // Narrow phones: the two no-wrap chips stack vertically
                 // so long money strings can never overflow the card.
-                if (dashWindowWidth < 380) {
+                if (dashWindowWidth < 520) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         DashPeachChip(
                             label = "المقبوضات",
                             value = Currency.displayMoney(todayFigures.paymentsCollected, displayUnit)
                         )
-                        DashPeachChip(
-                            label = "الربح التقديري",
-                            value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
-                        )
+                        if (!cashierModeActive) {
+                            DashPeachChip(
+                                label = "الربح التقديري",
+                                value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
+                            )
+                        }
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -578,10 +590,12 @@ fun DashboardScreen(
                             label = "المقبوضات",
                             value = Currency.displayMoney(todayFigures.paymentsCollected, displayUnit)
                         )
-                        DashPeachChip(
-                            label = "الربح التقديري",
-                            value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
-                        )
+                        if (!cashierModeActive) {
+                            DashPeachChip(
+                                label = "الربح التقديري",
+                                value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -598,17 +612,19 @@ fun DashboardScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "مشتريات اليوم",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            Currency.displayMoney(todayPurchases?.purchasesTotal ?: 0.0, displayUnit),
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (!cashierModeActive) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "مشتريات اليوم",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                Currency.displayMoney(todayPurchases?.purchasesTotal ?: 0.0, displayUnit),
+                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -809,13 +825,14 @@ fun DashboardScreen(
             SectionHeader("إجراءات سريعة")
             // Responsive pass: 3-across on normal widths, 2-across on
             // ~320dp phones so «الزبائن والموردون» never clips its tile.
-            val quickActions = listOf(
-                Triple(Icons.Filled.PointOfSale, "نقطة البيع", onOpenPos),
-                Triple(Icons.Filled.ShoppingBag, "فاتورة شراء", onCreatePurchase),
-                Triple(Icons.Filled.Add, "منتج جديد", onAddProduct),
-                Triple(Icons.Filled.People, "الزبائن والموردون", onOpenCustomers),
-                Triple(Icons.Filled.ReceiptLong, "الفواتير", onOpenInvoices)
-            )
+            val quickActions = buildList {
+                add(Triple(Icons.Filled.PointOfSale, "نقطة البيع", onOpenPos))
+                if (!cashierModeActive) add(Triple(Icons.Filled.ShoppingBag, "فاتورة شراء", onCreatePurchase))
+                add(Triple(Icons.Filled.Add, "منتج جديد", onAddProduct))
+                add(Triple(Icons.Filled.People, "الزبائن والموردون", onOpenCustomers))
+                add(Triple(Icons.Filled.ReceiptLong, "الفواتير", onOpenInvoices))
+                add(Triple(Icons.Filled.Schedule, "الوردية (Z)", onOpenShift))
+            }
             val quickPerRow = if (dashNarrow) 2 else 3
             quickActions.chunked(quickPerRow).forEach { rowItems ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1250,11 +1267,18 @@ private fun WeekBarStrip(bars: List<DayBar>, unit: DisplayUnit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(154.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            .height(158.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         bars.forEachIndexed { index, bar ->
             val isToday = index == bars.lastIndex
+            val dispVal = Currency.toDisplay(bar.revenue, unit)
+            val compactVal = when {
+                dispVal <= 0.0 -> ""
+                dispVal >= 1_000_000.0 -> String.format(java.util.Locale.US, "%.1fM", dispVal / 1_000_000.0)
+                dispVal >= 1_000.0 -> String.format(java.util.Locale.US, "%.0fK", dispVal / 1_000.0)
+                else -> Numbers.qty(dispVal)
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -1262,20 +1286,21 @@ private fun WeekBarStrip(bars: List<DayBar>, unit: DisplayUnit) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    if (bar.revenue > 0.0) Numbers.qty(Currency.toDisplay(bar.revenue, unit)) else "",
-                    style = MaterialTheme.typography.labelMedium,
+                    compactVal,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Spacer(Modifier.weight(1f))
                 Box(
                     modifier = Modifier
-                        .width(30.dp)
+                        .width(26.dp)
                         .height(
-                            (106.0 * (bar.revenue / maxRevenue) * progress.value)
+                            (104.0 * (bar.revenue / maxRevenue) * progress.value)
                                 .dp.coerceAtLeast(4.dp)
                         )
-                        .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                         .background(
                             if (isToday) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
@@ -1284,7 +1309,7 @@ private fun WeekBarStrip(bars: List<DayBar>, unit: DisplayUnit) {
                 Spacer(Modifier.height(7.dp))
                 Text(
                     bar.label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
@@ -1415,39 +1440,74 @@ private fun DashboardFlowStrips(
 
     if (licenseStatus is LicenseStatus.Trial) {
         val daysLeft = (licenseStatus as LicenseStatus.Trial).daysLeft
-        WarmCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(20.dp)
+        var trialExpanded by remember { mutableStateOf(false) }
+        val trialTitle = when {
+            daysLeft <= 0 -> "اليوم آخر يوم من التجربة"
+            daysLeft == 1 -> "بقي يوم واحد من التجربة"
+            daysLeft == 2 -> "بقي يومان من التجربة"
+            else -> "تجربة مجانية • بقي $daysLeft أيام"
+        }
+        val bannerShape = RoundedCornerShape(14.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(bannerShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), bannerShape)
+                .clickable { trialExpanded = !trialExpanded }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                "تجربة مجانية",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                when {
-                    daysLeft <= 0 -> "اليوم آخر يوم من التجربة"
-                    daysLeft == 1 -> "بقي يوم واحد من التجربة"
-                    daysLeft == 2 -> "بقي يومان من التجربة"
-                    else -> "بقي $daysLeft أيام من التجربة"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "الاشتراك $3 شهرياً أو $30 سنوياً — فعّل قبل انتهائها حتى لا يتوقّف البيع.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton(
-                text = "فعّل الآن",
-                onClick = {
-                    identityGate.run(session?.hasProfile == true) { showActivation = true }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Verified,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    trialTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable {
+                            identityGate.run(session?.hasProfile == true) { showActivation = true }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        "فعّل",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+                Icon(
+                    if (trialExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (trialExpanded) {
+                Text(
+                    "الاشتراك $3 شهرياً أو $30 سنوياً — فعّل قبل انتهاء التجربة حتى لا يتوقّف البيع.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 
@@ -1481,23 +1541,67 @@ private fun DashboardFlowStrips(
     }
 
     if (autoBackupTreeUri.isBlank() && !backupIntroDone) {
-        WarmCard(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(20.dp)
+        var backupExpanded by remember { mutableStateOf(false) }
+        val bannerShape = RoundedCornerShape(14.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(bannerShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, bannerShape)
+                .clickable { backupExpanded = !backupExpanded }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            SectionHeader("فعّل النسخ الاحتياطي التلقائي")
-            Text(
-                "اختر مجلداً تُحفظ فيه نسخة من بياناتك عند كل عملية — " +
-                    "إن حُذف التطبيق بالخطأ أو تعطّل هاتفك، تسترجع كل شيء.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            SecondaryButton(
-                text = "اختيار مجلد النسخ الاحتياطي",
-                onClick = { showBackupIntro = true },
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Filled.CloudUpload,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    "النسخ الاحتياطي التلقائي غير مفعّل",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                        .clickable { showBackupIntro = true }
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        "إعداد",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Icon(
+                    if (backupExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (backupExpanded) {
+                Text(
+                    "اختر مجلداً تُحفظ فيه نسخة من بياناتك عند كل عملية — إن حُذف التطبيق أو تعطّل هاتفك تسترجع كل شيء.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 

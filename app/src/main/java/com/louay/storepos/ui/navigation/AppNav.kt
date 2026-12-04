@@ -25,6 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import com.louay.storepos.ui.shift.ShiftCloseoutDialog
+import com.louay.storepos.ui.shift.CashierModePinDialog
+import com.louay.storepos.data.session.ShiftState
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Dashboard
@@ -297,6 +303,22 @@ private fun MainShell(container: AppContainer) {
     // here — the bar itself stays a pure function of the list.
     val bottomBarShortcutsEncoded by container.settingsRepository.bottomBarShortcutsEncoded
         .collectAsStateWithLifecycle(initialValue = "")
+    val shiftState by container.settingsRepository.shiftState
+        .collectAsStateWithLifecycle(initialValue = ShiftState())
+    val cashierModeActive by container.settingsRepository.cashierModeActive
+        .collectAsStateWithLifecycle(initialValue = false)
+    val managerPin by container.settingsRepository.managerPin
+        .collectAsStateWithLifecycle(initialValue = "")
+    var showShiftDialog by remember { mutableStateOf(false) }
+    var showCashierPinDialog by remember { mutableStateOf(false) }
+    var settingUpPin by remember { mutableStateOf(false) }
+
+    // Redirect out of restricted manager screens if Cashier Mode is active
+    LaunchedEffect(cashierModeActive, currentRoute) {
+        if (cashierModeActive && (currentRoute == Routes.SETTINGS || currentRoute == Routes.ASSISTANT)) {
+            navController.navigateToSection(Routes.POS)
+        }
+    }
     val context = LocalContext.current
     val appVersion = rememberAppVersionName()
 
@@ -443,6 +465,14 @@ private fun MainShell(container: AppContainer) {
                                 )
                                 else -> Unit
                             }
+                            if (cashierModeActive) {
+                                Text(
+                                    "وضع الكاشير مفعّل (صلاحيات محدودة)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -459,6 +489,9 @@ private fun MainShell(container: AppContainer) {
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp)
                     )
                     group.routes.forEach { route ->
+                        if (cashierModeActive && (route == Routes.SETTINGS || route == Routes.ASSISTANT)) {
+                            return@forEach
+                        }
                         val item = SECTIONS.first { it.route == route }
                         DrawerRow(
                             item = item,
@@ -472,6 +505,50 @@ private fun MainShell(container: AppContainer) {
                     }
                     Spacer(Modifier.height(10.dp))
                 }
+                // v2.1 Shift / Z-Report & Multi-Staff Cashier Mode actions
+                Text(
+                    "الوردية والصلاحيات",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = ThmanyahFamily,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp)
+                )
+                DrawerRow(
+                    item = Section(
+                        route = "shift_action",
+                        label = if (shiftState.isOpen) "إغلاق الوردية (مفتوحة)" else "فتح وردية (Z-Report)",
+                        icon = Icons.Filled.Schedule
+                    ),
+                    selected = shiftState.isOpen,
+                    onClick = {
+                        sounds(com.louay.storepos.util.SoundEvent.CLICK)
+                        scope.launch { drawerState.close() }
+                        showShiftDialog = true
+                    }
+                )
+                DrawerRow(
+                    item = Section(
+                        route = "cashier_mode_action",
+                        label = if (cashierModeActive) "العودة لوضع المدير" else "تفعيل وضع الكاشير",
+                        icon = if (cashierModeActive) Icons.Filled.LockOpen else Icons.Filled.Lock
+                    ),
+                    selected = cashierModeActive,
+                    onClick = {
+                        sounds(com.louay.storepos.util.SoundEvent.CLICK)
+                        scope.launch { drawerState.close() }
+                        if (cashierModeActive) {
+                            settingUpPin = false
+                            showCashierPinDialog = true
+                        } else if (managerPin.length < 4) {
+                            settingUpPin = true
+                            showCashierPinDialog = true
+                        } else {
+                            scope.launch { container.settingsRepository.setCashierMode(true) }
+                        }
+                    }
+                )
                 Spacer(Modifier.height(8.dp))
                 Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp)) {
                     Text(
@@ -554,8 +631,37 @@ private fun MainShell(container: AppContainer) {
                 }
             }
         ) { padding ->
-            AppNavHost(container, navController, Modifier.padding(padding))
+            AppNavHost(
+                container = container,
+                navController = navController,
+                onOpenShift = { showShiftDialog = true },
+                modifier = Modifier.padding(padding)
+            )
         }
+    }
+    if (showShiftDialog) {
+        ShiftCloseoutDialog(
+            container = container,
+            onDismiss = { showShiftDialog = false }
+        )
+    }
+    if (showCashierPinDialog) {
+        CashierModePinDialog(
+            settingUpPin = settingUpPin,
+            expectedPin = managerPin,
+            onUnlockManager = {
+                scope.launch { container.settingsRepository.setCashierMode(false) }
+                showCashierPinDialog = false
+            },
+            onSetupPinAndEnterCashier = { newPin ->
+                scope.launch {
+                    container.settingsRepository.setManagerPin(newPin)
+                    container.settingsRepository.setCashierMode(true)
+                }
+                showCashierPinDialog = false
+            },
+            onDismiss = { showCashierPinDialog = false }
+        )
     }
 }
 
@@ -622,6 +728,7 @@ private fun NavHostController.navigateToSection(route: String) {
 private fun AppNavHost(
     container: AppContainer,
     navController: NavHostController,
+    onOpenShift: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // v3 transitions (design spec): fade + a subtle ~24dp horizontal
@@ -671,7 +778,8 @@ private fun AppNavHost(
                 onCreatePurchase = { navController.navigate(Routes.PURCHASE_CREATE) },
                 onAddProduct = { navController.navigate(Routes.productEdit()) },
                 onOpenInvoices = { navController.navigateToSection(Routes.INVOICES) },
-                onOpenCustomers = { navController.navigateToSection(Routes.CUSTOMERS) }
+                onOpenCustomers = { navController.navigateToSection(Routes.CUSTOMERS) },
+                onOpenShift = onOpenShift
             )
         }
         composable(Routes.INVENTORY) {

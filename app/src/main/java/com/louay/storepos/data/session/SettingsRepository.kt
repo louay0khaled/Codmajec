@@ -106,6 +106,15 @@ data class LicensePrefs(
     val totalElapsedMs: Long = 0L
 )
 
+
+/** Active cash-drawer shift state (v2.1 Shift / Z-Report). */
+data class ShiftState(
+    val isOpen: Boolean = false,
+    val openedAt: Long = 0L,
+    val openingFloatSyp: Double = 0.0,
+    val cashierName: String = ""
+)
+
 /** Small preferences store for app settings that are not part of the shop session. */
 class SettingsRepository(private val context: Context) {
 
@@ -232,6 +241,15 @@ class SettingsRepository(private val context: Context) {
         val LICENSE_BOOT_COUNT = intPreferencesKey("license_boot_count")
         val LICENSE_LAST_ELAPSED_MS = longPreferencesKey("license_last_elapsed_ms")
         val LICENSE_TOTAL_ELAPSED_MS = longPreferencesKey("license_total_elapsed_ms")
+
+        // v2.1 — Shift / Z-Report cash drawer & Multi-Staff Cashier Mode PIN.
+        val SHIFT_OPEN = booleanPreferencesKey("shift_open")
+        val SHIFT_OPENED_AT = longPreferencesKey("shift_opened_at")
+        val SHIFT_OPENING_FLOAT = doublePreferencesKey("shift_opening_float")
+        val SHIFT_CASHIER_NAME = stringPreferencesKey("shift_cashier_name")
+        val CASHIER_MODE_ACTIVE = booleanPreferencesKey("cashier_mode_active")
+        val MANAGER_PIN = stringPreferencesKey("manager_pin")
+
     }
 
     // NOTE (v1.2): the v1.10 per-event variant keys ("sound_variant_*")
@@ -1059,6 +1077,55 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.PRINTER_WIDTH] = settings.widthDots
             prefs[Keys.PRINTER_AUTO] = settings.autoPrint
             prefs[Keys.PRINTER_DRAWER] = settings.drawerPulse
+        }
+    }
+
+    // ---- v2.1 Shift / Z-Report & Multi-Staff Cashier Mode ----
+
+    val shiftState: Flow<ShiftState> = context.settingsDataStore.data.map { prefs ->
+        ShiftState(
+            isOpen = prefs[Keys.SHIFT_OPEN] ?: false,
+            openedAt = prefs[Keys.SHIFT_OPENED_AT] ?: 0L,
+            openingFloatSyp = prefs[Keys.SHIFT_OPENING_FLOAT] ?: 0.0,
+            cashierName = prefs[Keys.SHIFT_CASHIER_NAME] ?: ""
+        )
+    }
+
+    suspend fun openShift(openingFloatSyp: Double, cashierName: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SHIFT_OPEN] = true
+            prefs[Keys.SHIFT_OPENED_AT] = System.currentTimeMillis()
+            prefs[Keys.SHIFT_OPENING_FLOAT] = openingFloatSyp.coerceAtLeast(0.0)
+            prefs[Keys.SHIFT_CASHIER_NAME] = cashierName.trim()
+        }
+    }
+
+    suspend fun closeShift() {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.SHIFT_OPEN] = false
+            prefs[Keys.SHIFT_OPENED_AT] = 0L
+            prefs[Keys.SHIFT_OPENING_FLOAT] = 0.0
+            prefs[Keys.SHIFT_CASHIER_NAME] = ""
+        }
+    }
+
+    val cashierModeActive: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.CASHIER_MODE_ACTIVE] ?: false
+    }
+
+    val managerPin: Flow<String> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.MANAGER_PIN] ?: ""
+    }
+
+    suspend fun setCashierMode(active: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.CASHIER_MODE_ACTIVE] = active
+        }
+    }
+
+    suspend fun setManagerPin(pin: String) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.MANAGER_PIN] = pin.trim()
         }
     }
 }
