@@ -1,5 +1,10 @@
 package com.louay.storepos.ui.theme
 
+import android.app.Activity
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -303,41 +308,41 @@ val expressiveLightScheme: ColorScheme = lightColorScheme(
 
 /** Expressive, night — deep blue-grey world, bright blue signature. */
 val expressiveDarkScheme: ColorScheme = darkColorScheme(
-    primary = Color(0xFF9CC3EC),
-    onPrimary = Color(0xFF0B2C49),
-    primaryContainer = Color(0xFF144A75),
-    onPrimaryContainer = Color(0xFFD6E6F7),
-    secondary = Color(0xFFB9C8DA),
-    onSecondary = Color(0xFF24313F),
-    secondaryContainer = Color(0xFF3A4A5C),
-    onSecondaryContainer = Color(0xFFD9E2EE),
-    tertiary = Color(0xFF8FD8CC),
-    onTertiary = Color(0xFF06332E),
-    tertiaryContainer = Color(0xFF0F4C44),
-    onTertiaryContainer = Color(0xFFCDEAE4),
-    background = Color(0xFF0E141A),
-    onBackground = Color(0xFFDFE7EF),
-    surface = Color(0xFF0E141A),
-    onSurface = Color(0xFFDFE7EF),
-    surfaceVariant = Color(0xFF3A4754),
-    onSurfaceVariant = Color(0xFFC3CEDA),
-    surfaceDim = Color(0xFF0E141A),
-    surfaceBright = Color(0xFF333E49),
-    surfaceContainerLowest = Color(0xFF090E13),
-    surfaceContainerLow = Color(0xFF151D25),
-    surfaceContainer = Color(0xFF19222B),
-    surfaceContainerHigh = Color(0xFF232E38),
-    surfaceContainerHighest = Color(0xFF2E3A45),
-    inverseSurface = Color(0xFFDFE7EF),
-    inverseOnSurface = Color(0xFF27313B),
+    primary = Color(0xFF2F7CF6),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF163257),
+    onPrimaryContainer = Color(0xFFDCEBFF),
+    secondary = Color(0xFF94B4DB),
+    onSecondary = Color(0xFF0C1E33),
+    secondaryContainer = Color(0xFF1E2D3D),
+    onSecondaryContainer = Color(0xFFD9E6F4),
+    tertiary = Color(0xFF34D399),
+    onTertiary = Color(0xFF042F21),
+    tertiaryContainer = Color(0xFF0E3A2F),
+    onTertiaryContainer = Color(0xFFC6F6E5),
+    background = Color(0xFF090D12),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF131B24),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF1E2936),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceDim = Color(0xFF090D12),
+    surfaceBright = Color(0xFF223040),
+    surfaceContainerLowest = Color(0xFF070A0E),
+    surfaceContainerLow = Color(0xFF101720),
+    surfaceContainer = Color(0xFF18222E),
+    surfaceContainerHigh = Color(0xFF1F2B3A),
+    surfaceContainerHighest = Color(0xFF28374A),
+    inverseSurface = Color(0xFFE2E8F0),
+    inverseOnSurface = Color(0xFF0F172A),
     inversePrimary = Color(0xFF1D6FB8),
-    outline = Color(0xFF8B98A5),
-    outlineVariant = Color(0xFF3A4754),
+    outline = Color(0xFF64748B),
+    outlineVariant = Color(0xFF263445),
     scrim = Color(0xFF000000),
-    error = Color(0xFFE88A73),
-    onError = Color(0xFF3A1408),
-    errorContainer = Color(0xFF5A2418),
-    onErrorContainer = Color(0xFFF5C4B2)
+    error = Color(0xFFF87171),
+    onError = Color(0xFF2B0A0A),
+    errorContainer = Color(0xFF4C1919),
+    onErrorContainer = Color(0xFFFECACA)
 )
 
 // ------------------------------------------- Rainbow themes (1.4-dev.7.1)
@@ -715,12 +720,12 @@ val BrandIdentities: Map<AppTheme, BrandIdentity> = mapOf(
             outline = Color(0xFF75828F)
         ),
         dark = IdentityColors(
-            primary = Color(0xFF9CC3EC), onPrimary = Color(0xFF0B2C49),
-            secondary = Color(0xFFB9C8DA),
-            background = Color(0xFF0E141A), surface = Color(0xFF0E141A),
-            onSurface = Color(0xFFDFE7EF),
-            surfaceVariant = Color(0xFF3A4754), onSurfaceVariant = Color(0xFFC3CEDA),
-            outline = Color(0xFF8B98A5)
+            primary = Color(0xFF2F7CF6), onPrimary = Color(0xFFFFFFFF),
+            secondary = Color(0xFF94B4DB),
+            background = Color(0xFF090D12), surface = Color(0xFF131B24),
+            onSurface = Color(0xFFF1F5F9),
+            surfaceVariant = Color(0xFF1E2936), onSurfaceVariant = Color(0xFF94A3B8),
+            outline = Color(0xFF64748B)
         ),
         exactLight = expressiveLightScheme,
         exactDark = expressiveDarkScheme
@@ -916,6 +921,20 @@ fun StorePosTheme(
     content: @Composable () -> Unit
 ) {
     val target = schemeFor(appTheme, darkTheme)
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val barColor = target.background.toArgb()
+            @Suppress("DEPRECATION")
+            window.statusBarColor = barColor
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = barColor
+            val ctrl = WindowCompat.getInsetsController(window, view)
+            ctrl.isAppearanceLightStatusBars = !darkTheme
+            ctrl.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
     // Theme switching crossfades the structural colors instead of snapping
     // (animateColorAsState on the handful of roles everything else derives from).
     val spec = tween<Color>(450)

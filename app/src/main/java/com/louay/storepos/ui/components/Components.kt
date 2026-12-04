@@ -392,7 +392,11 @@ fun ArtisanHeaderBand(modifier: Modifier = Modifier) {
     val artisan = LocalAppTheme.current == AppTheme.WARM_ARTISAN
     val expressive = LocalAppTheme.current == AppTheme.EXPRESSIVE
     val brush = if (dark) {
-        Brush.verticalGradient(listOf(colors.surfaceContainerHigh, colors.background))
+        if (expressive) {
+            Brush.verticalGradient(listOf(colors.primaryContainer.copy(alpha = 0.55f), colors.background))
+        } else {
+            Brush.verticalGradient(listOf(colors.surfaceContainerHigh, colors.background))
+        }
     } else if (artisan) {
         Brush.verticalGradient(listOf(colors.secondary, Color(0xFFE8B06F)))
     } else if (expressive) {
@@ -422,12 +426,16 @@ fun ArtisanBottomBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
+    val dark = LocalDarkTheme.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val barBg = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.inverseSurface
+    val barBorder = if (dark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f) else Color.Transparent
     Row(
         modifier = modifier
-            .warmShadow(16.dp, shape, MaterialTheme.colorScheme.inverseSurface, spotAlpha = 0.35f)
+            .warmShadow(16.dp, shape, barBg, spotAlpha = 0.35f)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.inverseSurface)
+            .background(barBg)
+            .border(1.dp, barBorder, shape)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

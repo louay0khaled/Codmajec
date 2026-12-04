@@ -443,11 +443,12 @@ fun PosProductTileCompact(
             Spacer(Modifier.height(2.dp))
             Text(
                 posMicroLine(product, threshold),
-                style = TextStyle(fontFamily = ThmanyahFamily, fontSize = 12.sp),
+                style = TextStyle(fontFamily = ThmanyahFamily, fontSize = 12.sp, lineHeight = 18.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .height(16.dp)
+                    .height(20.dp)
                     .alpha(contentAlpha)
             )
             Spacer(Modifier.height(2.dp))
@@ -480,7 +481,7 @@ fun PosProductTileCompact(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .height(24.dp)
+                    .height(28.dp)
                     .alpha(contentAlpha)
             )
             Spacer(Modifier.height(6.dp))

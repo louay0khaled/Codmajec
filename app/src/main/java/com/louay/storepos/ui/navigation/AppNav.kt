@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import com.louay.storepos.ui.theme.LocalDarkTheme
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -366,14 +368,19 @@ private fun MainShell(container: AppContainer) {
                 // drawer; the app brand mark is only the no-logo fallback),
                 // the store name in Baloo (inverseOnSurface), and the phone
                 // in the amber-light inversePrimary.
+                val darkDrawer = LocalDarkTheme.current
+                val drawerCardBg = if (darkDrawer) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.inverseSurface
+                val drawerTitleColor = if (darkDrawer) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.inverseOnSurface
+                val drawerSubColor = if (darkDrawer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.inversePrimary
                 val brandShape = RoundedCornerShape(28.dp)
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 16.dp)
                         .fillMaxWidth()
-                        .warmShadow(10.dp, brandShape, MaterialTheme.colorScheme.inverseSurface)
+                        .warmShadow(12.dp, brandShape, drawerCardBg)
                         .clip(brandShape)
-                        .background(MaterialTheme.colorScheme.inverseSurface)
+                        .background(drawerCardBg)
+                        .border(1.dp, if (darkDrawer) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent, brandShape)
                 ) {
                     Row(
                         Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
@@ -406,7 +413,7 @@ private fun MainShell(container: AppContainer) {
                             Text(
                                 session?.storeName?.ifBlank { "متجري" } ?: "متجري",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                                color = drawerTitleColor,
                                 // dev.6: the shop name is the ONE text
                                 // in the app set in Thmanyah Black.
                                 fontFamily = ThmanyahShopNameFamily,
@@ -417,7 +424,7 @@ private fun MainShell(container: AppContainer) {
                                 Text(
                                     session?.ownerPhone ?: "",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.inversePrimary
+                                    color = drawerSubColor
                                 )
                             }
                             // 1.5.2 (committee item 7): a QUIET license line —
@@ -427,7 +434,7 @@ private fun MainShell(container: AppContainer) {
                                 is LicenseStatus.Trial -> Text(
                                     "الفترة التجريبية — تبقّى ${ls.daysLeft} يوم",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.inversePrimary
+                                    color = drawerSubColor
                                 )
                                 is LicenseStatus.Expired -> Text(
                                     "انتهت الفترة التجريبية — التفعيل من الإعدادات",
