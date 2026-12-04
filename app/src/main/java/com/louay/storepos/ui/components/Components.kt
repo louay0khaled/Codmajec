@@ -6,6 +6,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -152,9 +154,10 @@ fun WarmCard(
         modifier
     }
     val base = pressed
-        .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary)
+        .warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary)
         .clip(shape)
         .background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), shape)
     val clickable = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interaction,
@@ -186,6 +189,7 @@ fun PremiumCard(
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     val shape = RoundedCornerShape(28.dp)
+    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     if (onClick != null) {
         // Clickable cards everywhere get the shared bouncy press scale
         // (Motion.kt) — one adoption point, app-wide coverage.
@@ -193,14 +197,14 @@ fun PremiumCard(
         Card(
             modifier = modifier
                 .animatedPress(interaction, pressedScale = PressSpec.Card)
-                .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary),
-            shape = shape, colors = colors, elevation = elevation,
+                .warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary),
+            shape = shape, colors = colors, elevation = elevation, border = cardBorder,
             onClick = onClick, interactionSource = interaction
         ) { content() }
     } else {
         Card(
-            modifier = modifier.warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary),
-            shape = shape, colors = colors, elevation = elevation
+            modifier = modifier.warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary),
+            shape = shape, colors = colors, elevation = elevation, border = cardBorder
         ) { content() }
     }
 }
@@ -517,10 +521,11 @@ fun PrimaryButton(
         enabled = enabled,
         modifier = modifier
             .animatedPress(interaction, pressedScale = PressSpec.Button)
-            .warmShadow(6.dp, CircleShape, container, spotAlpha = 0.40f)
+            .warmShadow(10.dp, CircleShape, container, spotAlpha = 0.45f)
             .height(56.dp),
         interactionSource = interaction,
         shape = CircleShape,
+        border = BorderStroke(1.dp, content.copy(alpha = 0.22f)),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
             contentColor = content,
@@ -1875,9 +1880,10 @@ fun AppDialog(
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary)
+                .warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), shape)
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
