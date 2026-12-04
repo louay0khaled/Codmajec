@@ -1354,13 +1354,13 @@ fun SegmentedGroup(
                         .then(
                             if (selected) {
                                 Modifier.warmShadow(
-                                    4.dp, CircleShape, MaterialTheme.colorScheme.primary
+                                    3.dp, RoundedCornerShape(10.dp), MaterialTheme.colorScheme.primary, spotAlpha = 0.16f
                                 )
                             } else {
                                 Modifier
                             }
                         )
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(
                             if (selected) MaterialTheme.colorScheme.surface
                             else Color.Transparent

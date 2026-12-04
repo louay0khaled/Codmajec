@@ -898,12 +898,15 @@ private fun ProductListRow(
                 )
                 Text(
                     Currency.displayMoney(effectiveSell, displayUnit),
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp)
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 Text(
                     "شراء ${Currency.displayMoney(effectiveBuy, displayUnit)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
                 val secondary = if (product.usdSellPrice != null && rateQuote != null) {
                     Currency.pegSecondaryLine(

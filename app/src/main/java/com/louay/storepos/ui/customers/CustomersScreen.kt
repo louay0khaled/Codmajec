@@ -673,8 +673,8 @@ fun CustomersScreen(
                 onClick = { editing = null; showDialog = true },
                 icon = { Icon(Icons.Filled.PersonAdd, contentDescription = null) },
                 text = { Text("إضافة زبون") },
-                containerColor = MaterialTheme.colorScheme.secondary,
-                contentColor = MaterialTheme.colorScheme.onSecondary,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -688,9 +688,9 @@ fun CustomersScreen(
                 },
                 icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                 text = { Text("إضافة مورّد") },
-                containerColor = MaterialTheme.colorScheme.secondary,
-                contentColor = MaterialTheme.colorScheme.onSecondary,
-                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(20.dp)
