@@ -1,0 +1,134 @@
+name: Sync from Drive & Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      drive_file_id:
+        description: 'Google Drive File ID or Share URL (ZIP)'
+        required: true
+        type: string
+      commit_message:
+        description: 'Commit message'
+        required: false
+        default: 'Sync update from Drive'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sync-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download & Apply ZIP from Google Drive
+        env:
+          RAW_ID: ${{ github.event.inputs.drive_file_id }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, urllib.request, http.cookiejar, zipfile, shutil
+
+          raw = os.environ["RAW_ID"].strip()
+          m = re.search(r'/d/([A-Za-z0-9_-]{10,})', raw) or re.search(r'[?&]id=([A-Za-z0-9_-]{10,})', raw)
+          fid = m.group(1) if m else raw
+          print("Using Drive File ID:", fid)
+
+          cj = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+          opener.addheaders = [('User-Agent', 'Mozilla/5.0')]
+
+          url = f"https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t"
+          with opener.open(url, timeout=60) as resp:
+              data = resp.read()
+
+          out_zip = "drive_update.zip"
+          with open(out_zip, "wb") as f:
+              f.write(data)
+
+          assert zipfile.is_zipfile(out_zip), "Not a valid ZIP! Check Drive share link."
+
+          extract_dir = "_drive_extract"
+          if os.path.exists(extract_dir):
+              shutil.rmtree(extract_dir)
+          with zipfile.ZipFile(out_zip, "r") as zf:
+              zf.extractall(extract_dir)
+
+          src_root = extract_dir
+          if not os.path.isdir(os.path.join(src_root, "app")):
+              for s in os.listdir(extract_dir):
+                  p = os.path.join(extract_dir, s)
+                  if os.path.isdir(os.path.join(p, "app")):
+                      src_root = p
+                      break
+
+          assert os.path.isdir(os.path.join(src_root, "app")), "ZIP missing app/ folder."
+          shutil.copytree(os.path.join(src_root, "app"), "app", dirs_exist_ok=True)
+          shutil.rmtree(extract_dir)
+          os.remove(out_zip)
+          print("Successfully synced app/ from Drive ZIP!")
+          PYEOF
+
+      - name: Commit & Push to main
+        env:
+          MSG: ${{ github.event.inputs.commit_message }}
+        run: |
+          git config user.name "Matjari POS Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add app/
+          if git diff --cached --quiet; then
+            echo "No code changes detected."
+          else
+            git commit -m "$MSG"
+            git push origin main
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Install SDK packages
+        run: |
+          SDKMANAGER=$(ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace --console=plain 2>&1 | tee build-full.log
+
+      - name: Extract build errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -E '^(e: |FAILURE|> Task .* FAILED|BUILD FAILED|BUILD SUCCESSFUL)' build-full.log > build-errors.txt || true
+          tail -n 300 build-full.log > build-tail.log || true
+
+      - name: Upload build errors
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storepos-build-errors
+          path: |
+            build-errors.txt
+            build-tail.log
+            build-full.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: storepos-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
