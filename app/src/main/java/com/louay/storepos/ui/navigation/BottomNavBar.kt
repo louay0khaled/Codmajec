@@ -286,6 +286,8 @@ fun HotSectionsBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             .onSizeChanged { barWidthPx = it.width }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -436,18 +438,18 @@ fun HotSectionsBottomBar(
                     .offset { IntOffset(pillX.roundToInt(), 0) }
                     .size(
                         width = with(density) { pillWidthPx.toDp() },
-                        height = 56.dp
+                        height = 46.dp
                     )
                     .align(Alignment.CenterStart)
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), RoundedCornerShape(28.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
             )
         }
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(72.dp),
+                .height(64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, item ->

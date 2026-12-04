@@ -361,40 +361,41 @@ fun PosProductTileCompact(
         prevQty = inCartQty
     }
 
+    val tileShape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
-            .height(132.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(148.dp)
+            .clip(tileShape)
             .background(
-                if (inCart) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                if (inCart) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.surface
             )
             .border(
                 if (inCart) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                RoundedCornerShape(14.dp)
+                else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)),
+                tileShape
             )
             .clickable(enabled = !outOfStock) { onTap() }
     ) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 10.dp)
         ) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             // Header row: medallion (+ «×N» pill) … stock WORD chip.
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(32.dp),
+                    .height(38.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
                     PosProductMedallion(
                         product = product,
-                        size = 32.dp,
+                        size = 38.dp,
                         corner = 10.dp,
-                        glyphSize = 16.sp,
+                        glyphSize = 18.sp,
                         modifier = Modifier.alpha(contentAlpha)
                     )
                     if (inCart) {

@@ -359,7 +359,7 @@ private fun MainShell(container: AppContainer) {
                 // v4: a CREAM sheet (the app background) with the v4 card
                 // radius on its free edge.
                 drawerContainerColor = MaterialTheme.colorScheme.background,
-                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+                drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                 // Brand block (v4): a DEEP-EARTH CARD floating on the cream —
@@ -372,7 +372,7 @@ private fun MainShell(container: AppContainer) {
                 val drawerCardBg = if (darkDrawer) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.inverseSurface
                 val drawerTitleColor = if (darkDrawer) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.inverseOnSurface
                 val drawerSubColor = if (darkDrawer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.inversePrimary
-                val brandShape = RoundedCornerShape(28.dp)
+                val brandShape = RoundedCornerShape(18.dp)
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 16.dp)
@@ -577,8 +577,8 @@ private fun DrawerRow(item: Section, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .padding(horizontal = 12.dp, vertical = 2.dp)
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(CircleShape)
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(
                 when {
                     selected -> MaterialTheme.colorScheme.primaryContainer

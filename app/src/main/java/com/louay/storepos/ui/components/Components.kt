@@ -146,7 +146,7 @@ fun WarmCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(16.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed = if (onClick != null) {
         modifier.animatedPress(interaction, pressedScale = PressSpec.Card)
@@ -154,10 +154,10 @@ fun WarmCard(
         modifier
     }
     val base = pressed
-        .warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary)
+        .warmShadow(4.dp, shape, MaterialTheme.colorScheme.primary, spotAlpha = 0.14f)
         .clip(shape)
         .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), shape)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f), shape)
     val clickable = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interaction,
@@ -188,22 +188,20 @@ fun PremiumCard(
 ) {
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    val shape = RoundedCornerShape(28.dp)
-    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+    val shape = RoundedCornerShape(16.dp)
+    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
     if (onClick != null) {
-        // Clickable cards everywhere get the shared bouncy press scale
-        // (Motion.kt) — one adoption point, app-wide coverage.
         val interaction = remember { MutableInteractionSource() }
         Card(
             modifier = modifier
                 .animatedPress(interaction, pressedScale = PressSpec.Card)
-                .warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary),
+                .warmShadow(4.dp, shape, MaterialTheme.colorScheme.primary, spotAlpha = 0.14f),
             shape = shape, colors = colors, elevation = elevation, border = cardBorder,
             onClick = onClick, interactionSource = interaction
         ) { content() }
     } else {
         Card(
-            modifier = modifier.warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary),
+            modifier = modifier.warmShadow(4.dp, shape, MaterialTheme.colorScheme.primary, spotAlpha = 0.14f),
             shape = shape, colors = colors, elevation = elevation, border = cardBorder
         ) { content() }
     }
@@ -409,8 +407,7 @@ fun ArtisanHeaderBand(modifier: Modifier = Modifier) {
     }
     Box(
         modifier = modifier
-            .height(118.dp)
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .height(84.dp)
             .background(brush)
     )
 }
@@ -427,7 +424,7 @@ fun ArtisanBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val dark = LocalDarkTheme.current
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     val barBg = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.inverseSurface
     val barBorder = if (dark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f) else Color.Transparent
     Row(
@@ -529,11 +526,11 @@ fun PrimaryButton(
         enabled = enabled,
         modifier = modifier
             .animatedPress(interaction, pressedScale = PressSpec.Button)
-            .warmShadow(10.dp, CircleShape, container, spotAlpha = 0.45f)
-            .height(56.dp),
+            .warmShadow(6.dp, RoundedCornerShape(14.dp), container, spotAlpha = 0.28f)
+            .height(52.dp),
         interactionSource = interaction,
-        shape = CircleShape,
-        border = BorderStroke(1.dp, content.copy(alpha = 0.22f)),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, content.copy(alpha = 0.18f)),
         colors = ButtonDefaults.buttonColors(
             containerColor = container,
             contentColor = content,
@@ -565,10 +562,10 @@ fun SecondaryButton(
         enabled = enabled,
         modifier = modifier
             .animatedPress(interaction, pressedScale = PressSpec.Button)
-            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.primary)
-            .height(52.dp),
+            .warmShadow(4.dp, RoundedCornerShape(14.dp), MaterialTheme.colorScheme.primary, spotAlpha = 0.22f)
+            .height(50.dp),
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -605,10 +602,10 @@ fun DangerButton(
         enabled = enabled,
         modifier = modifier
             .animatedPress(interaction, pressedScale = PressSpec.Button)
-            .warmShadow(6.dp, CircleShape, MaterialTheme.colorScheme.error)
-            .height(52.dp),
+            .warmShadow(4.dp, RoundedCornerShape(14.dp), MaterialTheme.colorScheme.error, spotAlpha = 0.22f)
+            .height(50.dp),
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.error,
             contentColor = MaterialTheme.colorScheme.onError,
@@ -1325,8 +1322,9 @@ fun SegmentedGroup(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1831,7 +1829,7 @@ fun AppSheet(
         modifier = modifier,
         sheetState = sheetState,
         sheetMaxWidth = 640.dp,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
@@ -1878,7 +1876,7 @@ fun AppDialog(
     kind: AppDialogKind = AppDialogKind.Confirm,
     confirmEnabled: Boolean = true
 ) {
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(20.dp)
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
