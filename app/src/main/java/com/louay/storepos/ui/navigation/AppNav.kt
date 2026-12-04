@@ -2,6 +2,8 @@ package com.louay.storepos.ui.navigation
 
 import android.content.Intent
 import androidx.compose.animation.core.tween
+import com.louay.storepos.ui.theme.conditionalBlur
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -360,8 +362,16 @@ private fun MainShell(container: AppContainer) {
         )
     }
 
+    val animationsOn = LocalAnimationsEnabled.current
+    val drawerBlurRadius by animateDpAsState(
+        targetValue = if (drawerState.targetValue == DrawerValue.Open || drawerState.isOpen) 12.dp else 0.dp,
+        animationSpec = tween(durationMillis = if (animationsOn) 220 else 0),
+        label = "drawerBackdropBlur"
+    )
+    val darkShell = LocalDarkTheme.current
     ModalNavigationDrawer(
         drawerState = drawerState,
+        scrimColor = Color.Black.copy(alpha = if (darkShell) 0.50f else 0.34f),
         // Owner orders (2026-11-02): the drawer NEVER opens by a screen
         // swipe — the edge drag fought the bottom bar's own slide
         // gesture. It opens from its buttons only: the top-bar menu
@@ -380,8 +390,8 @@ private fun MainShell(container: AppContainer) {
                 // resolution for the whole call in v1.7's first CI runs.
                 // v4: a CREAM sheet (the app background) with the v4 card
                 // radius on its free edge.
-                drawerContainerColor = MaterialTheme.colorScheme.background,
-                drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (darkShell) 0.88f else 0.94f),
+                drawerShape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
             ) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                 // Brand block (v4): a DEEP-EARTH CARD floating on the cream —
@@ -567,6 +577,7 @@ private fun MainShell(container: AppContainer) {
         }
     ) {
         Scaffold(
+            modifier = Modifier.conditionalBlur(drawerBlurRadius),
             containerColor = MaterialTheme.colorScheme.background,
             // Wave C task 1: the hot-sections bar rides alongside the
             // drawer (which keeps tools/settings); it shows on section

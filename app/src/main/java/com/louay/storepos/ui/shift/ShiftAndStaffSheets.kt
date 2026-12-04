@@ -58,6 +58,8 @@ import com.louay.storepos.ui.components.DangerButton
 import com.louay.storepos.ui.components.PrimaryButton
 import com.louay.storepos.ui.components.SandButton
 import com.louay.storepos.ui.theme.LocalSemanticColors
+import com.louay.storepos.ui.theme.luxuryGlassSurface
+import com.louay.storepos.ui.theme.ApplyWindowBlurEffect
 import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
@@ -108,14 +110,16 @@ fun ShiftCloseoutDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ApplyWindowBlurEffect(blurRadiusPx = 44)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
-                .widthIn(max = 520.dp),
+                .widthIn(max = 520.dp)
+                .luxuryGlassSurface(RoundedCornerShape(22.dp), elevated = true),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            color = androidx.compose.ui.graphics.Color.Transparent,
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -375,13 +379,15 @@ fun CashierModePinDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
+        ApplyWindowBlurEffect(blurRadiusPx = 44)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 440.dp),
+                .widthIn(max = 440.dp)
+                .luxuryGlassSurface(RoundedCornerShape(22.dp), elevated = true),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            color = androidx.compose.ui.graphics.Color.Transparent,
+            tonalElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),

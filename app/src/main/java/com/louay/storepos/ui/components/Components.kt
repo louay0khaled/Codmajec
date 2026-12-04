@@ -103,6 +103,8 @@ import com.louay.storepos.ui.theme.ThmanyahFamily
 import com.louay.storepos.ui.theme.MoneyHeroStyle
 import com.louay.storepos.ui.theme.LocalAppTheme
 import com.louay.storepos.ui.theme.LocalDarkTheme
+import com.louay.storepos.ui.theme.luxuryGlassSurface
+import com.louay.storepos.ui.theme.ApplyWindowBlurEffect
 import com.louay.storepos.util.Currency
 import com.louay.storepos.util.DisplayUnit
 import com.louay.storepos.util.ImageStore
@@ -155,9 +157,7 @@ fun WarmCard(
     }
     val base = pressed
         .warmShadow(4.dp, shape, MaterialTheme.colorScheme.primary, spotAlpha = 0.14f)
-        .clip(shape)
-        .background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f), shape)
+        .luxuryGlassSurface(shape, elevated = false)
     val clickable = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interaction,
@@ -186,10 +186,21 @@ fun PremiumCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    val dark = LocalDarkTheme.current
+    val colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.90f else 0.95f)
+    )
     val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     val shape = RoundedCornerShape(16.dp)
-    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+    val cardBorder = BorderStroke(
+        1.dp,
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(
+                if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.90f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            )
+        )
+    )
     if (onClick != null) {
         val interaction = remember { MutableInteractionSource() }
         Card(
@@ -606,10 +617,10 @@ fun DangerButton(
         interactionSource = interaction,
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.error,
-            contentColor = MaterialTheme.colorScheme.onError,
-            disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onError
+            containerColor = if (LocalDarkTheme.current) Color(0xFFC62828) else MaterialTheme.colorScheme.error,
+            contentColor = Color.White,
+            disabledContainerColor = (if (LocalDarkTheme.current) Color(0xFFC62828) else MaterialTheme.colorScheme.error).copy(alpha = 0.4f),
+            disabledContentColor = Color.White.copy(alpha = 0.7f)
         ),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
     ) {
@@ -1826,16 +1837,19 @@ fun AppSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val darkSheet = LocalDarkTheme.current
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
         sheetMaxWidth = 640.dp,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (darkSheet) 0.90f else 0.95f),
+        scrimColor = Color.Black.copy(alpha = if (darkSheet) 0.52f else 0.36f),
         dragHandle = {
+            ApplyWindowBlurEffect(blurRadiusPx = 32)
             BottomSheetDefaults.DragHandle(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
             )
         },
         content = content
@@ -1883,15 +1897,14 @@ fun AppDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ApplyWindowBlurEffect(blurRadiusPx = 42)
         Column(
             modifier = modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .warmShadow(12.dp, shape, MaterialTheme.colorScheme.primary)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), shape)
+                .warmShadow(16.dp, shape, MaterialTheme.colorScheme.primary, spotAlpha = 0.24f)
+                .luxuryGlassSurface(shape, elevated = true)
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
