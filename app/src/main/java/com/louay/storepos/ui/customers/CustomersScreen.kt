@@ -674,7 +674,7 @@ fun CustomersScreen(
                 text = { Text("إضافة زبون") },
                 containerColor = MaterialTheme.colorScheme.secondary,
                 contentColor = MaterialTheme.colorScheme.onSecondary,
-                shape = CircleShape,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(20.dp)

@@ -460,20 +460,26 @@ fun PosProductTileCompact(
             // and the cart. The plain displayMoney string ellipsized real
             // prices («1,500 ل.س جديدة» ≈ 110dp in a ≈90dp text width);
             // digits are NEVER shrunk (money law, floor 16sp).
+            val priceStr = Numbers.money(Currency.toDisplay(price, displayUnit))
+            val priceSp = when {
+                priceStr.length >= 9 -> 14.sp
+                priceStr.length >= 7 -> 15.5.sp
+                else -> 18.sp
+            }
             Text(
                 buildAnnotatedString {
-                    append(Numbers.money(Currency.toDisplay(price, displayUnit)))
+                    append(priceStr)
                     append(" ")
                     withStyle(
                         SpanStyle(
-                            fontSize = 18.sp * 0.55f,
+                            fontSize = priceSp * 0.58f,
                             fontWeight = FontWeight.SemiBold
                         )
                     ) { append("ل.س") }
                 },
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = ThmanyahFamily,
-                    fontSize = 18.sp
+                    fontSize = priceSp
                 ),
                 fontWeight = FontWeight.Bold,
                 color = if (inCart) MaterialTheme.colorScheme.primary

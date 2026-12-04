@@ -398,10 +398,9 @@ fun ArtisanHeaderBand(modifier: Modifier = Modifier) {
     } else if (artisan) {
         Brush.verticalGradient(listOf(colors.secondary, Color(0xFFE8B06F)))
     } else if (expressive) {
-        // Round 3 (2026-11-23): the Expressive band is the signature
-        // blue itself melting into its container — the boldest header
-        // treatment in the app (POS + Dashboard).
-        Brush.verticalGradient(listOf(colors.primary, colors.primaryContainer))
+        // v2.0 Flagship: soft, calm ambient fade into the screen background
+        // with zero abrupt horizontal cut behind floating cards.
+        Brush.verticalGradient(listOf(colors.primary.copy(alpha = 0.14f), colors.background))
     } else {
         Brush.verticalGradient(listOf(colors.secondary, colors.primaryContainer))
     }
@@ -1245,15 +1244,17 @@ fun SearchPill(
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.Both
+            trim = LineHeightStyle.Trim.None
         )
     )
+    val searchShape = RoundedCornerShape(14.dp)
     TextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .height(54.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f), searchShape),
         textStyle = searchTextStyle,
         placeholder = {
             Text(
@@ -1275,9 +1276,10 @@ fun SearchPill(
             {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(end = 4.dp)
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
                         .clickable { onScan() },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1291,7 +1293,7 @@ fun SearchPill(
             }
         } else null,
         singleLine = true,
-        shape = CircleShape,
+        shape = searchShape,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
