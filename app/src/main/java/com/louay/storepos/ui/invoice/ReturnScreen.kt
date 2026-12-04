@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.invoice
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -223,7 +224,7 @@ fun ReturnScreen(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = Spacing.sm),
+                .padding(horizontal = rememberContentSidePadding(), vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
@@ -415,7 +416,7 @@ fun ReturnScreen(
         FloatingBar(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = rememberContentSidePadding(), vertical = 12.dp)
         ) {
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(

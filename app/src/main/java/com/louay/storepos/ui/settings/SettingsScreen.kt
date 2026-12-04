@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.settings
 
+import com.louay.storepos.ui.designsystem.DangerButton
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
@@ -2840,20 +2841,12 @@ fun SettingsScreen(container: AppContainer) {
                                 }
                             }
                             item(key = "settings-logout") {
-                                Button(
+                                DangerButton(
+                                    text = "تسجيل الخروج",
+                                    icon = Icons.Filled.Logout,
                                     onClick = { scope.launch { container.sessionRepository.logout() } },
-                                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                                    shape = RoundedCornerShape(50),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                                    ),
-                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-                                ) {
-                                    Icon(Icons.Filled.Logout, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("تسجيل الخروج", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                }
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     }
@@ -2904,20 +2897,12 @@ fun SettingsScreen(container: AppContainer) {
                     }
                     if (!searching) {
                         item(key = "settings-logout") {
-            Button(
-                onClick = { scope.launch { container.sessionRepository.logout() } },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                ),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
-            ) {
-                Icon(Icons.Filled.Logout, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("تسجيل الخروج", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
+                            DangerButton(
+                                text = "تسجيل الخروج",
+                                icon = Icons.Filled.Logout,
+                                onClick = { scope.launch { container.sessionRepository.logout() } },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }

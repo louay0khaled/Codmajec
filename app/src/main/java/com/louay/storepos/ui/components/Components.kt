@@ -1817,6 +1817,7 @@ fun AppSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
+        sheetMaxWidth = 640.dp,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = {
@@ -1871,6 +1872,7 @@ fun AppDialog(
     ) {
         Column(
             modifier = modifier
+                .widthIn(max = 520.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .warmShadow(8.dp, shape, MaterialTheme.colorScheme.primary)
@@ -1902,7 +1904,7 @@ fun AppDialog(
                     SandButton(
                         text = dismissText,
                         onClick = { (onDismiss ?: onDismissRequest)() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(52.dp)
                     )
                 }
                 when (kind) {
@@ -1910,13 +1912,13 @@ fun AppDialog(
                         text = confirmText,
                         onClick = onConfirm,
                         enabled = confirmEnabled,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(52.dp)
                     )
                     AppDialogKind.Danger -> DangerButton(
                         text = confirmText,
                         onClick = onConfirm,
                         enabled = confirmEnabled,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(52.dp)
                     )
                 }
             }

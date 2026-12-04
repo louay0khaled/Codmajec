@@ -1,5 +1,7 @@
 package com.louay.storepos.ui.settings
 
+import com.louay.storepos.ui.designsystem.DangerButton
+import com.louay.storepos.ui.designsystem.PrimaryButton
 import android.app.Activity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -126,50 +128,46 @@ fun KioskSettingsBlock(container: AppContainer) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!armed) {
-                Button(
+                PrimaryButton(
+                    text = "تفعيل قفل الكيوسك",
                     onClick = {
                         KioskManager.setArmed(context, true)
                         activity?.let { KioskManager.enterLockTask(it) }
                         tick++
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("تفعيل قفل الكيوسك")
-                }
+                )
             }
             if (armed && !locked && !inMaintenance) {
-                Button(
+                PrimaryButton(
+                    text = "قفل الآن",
                     onClick = {
                         activity?.let { KioskManager.enterLockTask(it) }
                         tick++
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("قفل الآن")
-                }
+                )
             }
             if (locked) {
-                Button(
+                PrimaryButton(
+                    text = "خروج للصيانة (10 دقائق)",
                     onClick = {
                         pinText = ""
                         pinError = null
                         pinPurpose = KioskPinPurpose.MAINTENANCE_EXIT
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("خروج للصيانة (10 دقائق)")
-                }
+                )
             }
-            OutlinedButton(
+            DangerButton(
+                text = "إيقاف وضع التابلت نهائيًا وإزالة مالك الجهاز",
                 onClick = {
                     pinText = ""
                     pinError = null
                     pinPurpose = KioskPinPurpose.REMOVE_OWNER
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("إيقاف وضع التابلت نهائيًا وإزالة مالك الجهاز")
-            }
+            )
             Text(
                 "الإزالة النهائية تعيد التابلت جهازًا عاديًا ولا تمس بيانات المحل. إن نسيت رمز PIN، استعدْه من شاشة القفل بكود التفعيل كالمعتاد.",
                 style = MaterialTheme.typography.bodySmall,

@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.invoices
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.core.spring
@@ -305,7 +306,7 @@ fun InvoicesScreen(
 
     Column(Modifier.fillMaxSize()) {
         Column(
-            Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm),
+            Modifier.padding(horizontal = rememberContentSidePadding(), vertical = Spacing.sm),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             // 1.5.2 (committee item 3): the in-content LargeTitle duplicated
@@ -484,7 +485,7 @@ fun InvoicesScreen(
                 modifier = Modifier.weight(1f)
             )
             else -> LazyColumn(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
+                contentPadding = PaddingValues(horizontal = rememberContentSidePadding(), vertical = Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {

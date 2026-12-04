@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.cloud
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -175,7 +176,7 @@ private fun CloudRestoreContent(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                .padding(horizontal = rememberContentSidePadding(Spacing.lg), vertical = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             if (botToken.isBlank()) {

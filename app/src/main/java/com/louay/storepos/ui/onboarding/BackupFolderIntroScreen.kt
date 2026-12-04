@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.onboarding
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -130,7 +131,7 @@ fun BackupFolderIntroScreen(container: AppContainer) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg),
+                .padding(horizontal = rememberContentSidePadding(Spacing.lg)),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(56.dp))

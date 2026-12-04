@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.auth
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -165,7 +166,7 @@ fun AuthScreen(container: AppContainer) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg),
+                .padding(horizontal = rememberContentSidePadding(Spacing.lg)),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(56.dp))

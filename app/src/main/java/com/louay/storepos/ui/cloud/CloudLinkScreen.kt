@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.cloud
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -156,7 +157,7 @@ private fun CloudLinkContent(container: AppContainer, onDismiss: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                .padding(horizontal = rememberContentSidePadding(Spacing.lg), vertical = Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             Text(

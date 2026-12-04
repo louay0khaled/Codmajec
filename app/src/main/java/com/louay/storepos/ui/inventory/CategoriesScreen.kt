@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.inventory
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -161,7 +162,8 @@ fun CategoriesScreen(
             }
             Spacer(Modifier.weight(1f))
         }
-        Column(Modifier.padding(horizontal = 20.dp)) {
+        val catSidePad = rememberContentSidePadding()
+        Column(Modifier.padding(horizontal = catSidePad)) {
             Text(
                 "إدارة الفئات",
                 style = MaterialTheme.typography.headlineMedium,
@@ -191,7 +193,7 @@ fun CategoriesScreen(
             )
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(20.dp),
+                contentPadding = PaddingValues(horizontal = catSidePad, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {

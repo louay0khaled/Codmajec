@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.calculator
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -195,7 +196,7 @@ fun CalculatorScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = Spacing.screen, vertical = Spacing.md),
+            .padding(horizontal = rememberContentSidePadding(Spacing.screen), vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         // 1.5-B: AUTO-SHRINK — long figures step down (48 → 36 → 28 →

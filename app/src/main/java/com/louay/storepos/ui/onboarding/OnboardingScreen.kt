@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.onboarding
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -172,7 +173,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.xl, vertical = Spacing.xl),
+                .padding(horizontal = rememberContentSidePadding(Spacing.xl), vertical = Spacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -237,7 +238,7 @@ private fun OnboardingSlideContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = Spacing.xl)
+            .padding(horizontal = rememberContentSidePadding(Spacing.xl))
             .graphicsLayer {
                 alpha = 1f - (kotlin.math.abs(drift) * 0.45f).coerceIn(0f, 0.75f)
             },

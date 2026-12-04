@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.customers
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -378,7 +379,7 @@ fun CustomersScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Column(
-                Modifier.padding(horizontal = 20.dp, vertical = Spacing.sm)
+                Modifier.padding(horizontal = rememberContentSidePadding(), vertical = Spacing.sm)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -520,7 +521,7 @@ fun CustomersScreen(
                         )
                         else -> LazyColumn(
                             state = peopleListState,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
+                            contentPadding = PaddingValues(horizontal = rememberContentSidePadding(), vertical = Spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -636,7 +637,7 @@ fun CustomersScreen(
                         )
                         else -> LazyColumn(
                             state = peopleListState,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = Spacing.sm),
+                            contentPadding = PaddingValues(horizontal = rememberContentSidePadding(), vertical = Spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {

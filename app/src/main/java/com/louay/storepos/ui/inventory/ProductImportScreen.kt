@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.inventory
 
+import com.louay.storepos.ui.theme.rememberContentSidePadding
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -196,14 +197,14 @@ fun ProductImportScreen(
             "استيراد المنتجات من إكسل",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 20.dp)
+            modifier = Modifier.padding(horizontal = rememberContentSidePadding())
         )
         Spacer(Modifier.height(12.dp))
 
         when (val current = phase) {
             ImportPhase.Idle -> {
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                    Modifier.fillMaxSize().padding(horizontal = rememberContentSidePadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     // Drop-zone: sand card with a dashed warm border.
@@ -295,7 +296,7 @@ fun ProductImportScreen(
                 val preview = current.preview
                 Column(Modifier.fillMaxSize()) {
                     Column(
-                        Modifier.padding(horizontal = 20.dp),
+                        Modifier.padding(horizontal = rememberContentSidePadding()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -344,7 +345,7 @@ fun ProductImportScreen(
                         }
                     }
                     LazyColumn(
-                        Modifier.weight(1f).padding(horizontal = 20.dp, vertical = 12.dp),
+                        Modifier.weight(1f).padding(horizontal = rememberContentSidePadding(), vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(preview.rows, key = { it.parsed.rowNumber }) { row ->
@@ -382,7 +383,7 @@ fun ProductImportScreen(
             is ImportPhase.Done -> {
                 val result = current.result
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                    Modifier.fillMaxSize().padding(horizontal = rememberContentSidePadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
@@ -434,7 +435,7 @@ fun ProductImportScreen(
 
             is ImportPhase.Failed -> {
                 Column(
-                    Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                    Modifier.fillMaxSize().padding(horizontal = rememberContentSidePadding()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(

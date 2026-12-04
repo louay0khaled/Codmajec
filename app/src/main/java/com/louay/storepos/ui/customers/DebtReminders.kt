@@ -1,5 +1,6 @@
 package com.louay.storepos.ui.customers
 
+import com.louay.storepos.ui.designsystem.SandButton
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -83,7 +84,9 @@ fun DebtReminderActions(
     if (phone.isBlank()) return
     val context = LocalContext.current
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
+        SandButton(
+            text = "اتصال",
+            icon = Icons.Filled.Phone,
             onClick = {
                 val digits = phone.filter { it in '0'..'9' }
                 runCatching {
@@ -95,12 +98,10 @@ fun DebtReminderActions(
                 }
             },
             modifier = Modifier.weight(1f)
-        ) {
-            Icon(Icons.Filled.Phone, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text("اتصال")
-        }
-        OutlinedButton(
+        )
+        SandButton(
+            text = "واتساب",
+            icon = Icons.Filled.Chat,
             onClick = {
                 val uri = debtReminderWhatsAppUri(phone, message)
                 if (uri != null) {
@@ -114,10 +115,6 @@ fun DebtReminderActions(
                 }
             },
             modifier = Modifier.weight(1f)
-        ) {
-            Icon(Icons.Filled.Chat, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text("واتساب")
-        }
+        )
     }
 }

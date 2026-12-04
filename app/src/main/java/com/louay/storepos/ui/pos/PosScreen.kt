@@ -2233,22 +2233,18 @@ private fun TabletCartPanel(
                     )
                 }
             }
-            Button(
+            PrimaryButton(
+                text = "نقدي — إتمام فوري",
                 onClick = onDirectCash,
                 enabled = cart.isNotEmpty() && !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-            ) {
-                Text("نقدي — إتمام فوري")
-            }
-            OutlinedButton(
+                modifier = Modifier.fillMaxWidth()
+            )
+            SandButton(
+                text = "إتمام البيع — زبون / جزئي / آجل",
                 onClick = onCheckout,
                 enabled = cart.isNotEmpty() && !busy,
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("إتمام البيع — زبون / جزئي / آجل")
-            }
+            )
         }
     }
 }
@@ -2404,20 +2400,18 @@ private fun CheckoutSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                SandButton(
+                    text = "تعليق البيع",
                     onClick = onHold,
                     enabled = cart.isNotEmpty(),
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("تعليق البيع")
-                }
+                )
                 if (heldCount > 0) {
-                    OutlinedButton(
+                    SandButton(
+                        text = "المعلّقة (${Numbers.int(heldCount)})",
                         onClick = onShowHeld,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text("المعلّقة (${Numbers.int(heldCount)})")
-                    }
+                    )
                 }
                 IconButton(onClick = onClearCart) {
                     Icon(
