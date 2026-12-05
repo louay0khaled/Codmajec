@@ -41,6 +41,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.border
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import com.louay.storepos.ui.theme.luxuryGlassSurface
+import com.louay.storepos.ui.theme.LocalSemanticColors
+import com.louay.storepos.ui.theme.ApplyWindowBlurEffect
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -835,6 +846,7 @@ fun PosScreen(
         }
     }
     var checkoutError by remember { mutableStateOf<String?>(null) }
+    var celebrationPayload by remember { mutableStateOf<Triple<Long, String, String?>?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     // Walk-in rule: partial/credit need a registered customer.
@@ -974,7 +986,8 @@ fun PosScreen(
                         if (changeSnapshot != null) {
                             container.pendingChangeBanner.value = changeSnapshot
                         }
-                        onCheckoutDone(invoiceId)
+                        val totalSnap = if (inUsd) Currency.moneyUsd(displayTotal) else Currency.displayMoney(total, displayUnit)
+                        celebrationPayload = Triple(invoiceId, totalSnap, changeSnapshot)
                     }
                     .onFailure { e ->
                         container.soundManager.play(
@@ -1662,7 +1675,8 @@ fun PosScreen(
                                         if (changeSnapshot != null) {
                                             container.pendingChangeBanner.value = changeSnapshot
                                         }
-                                        onCheckoutDone(invoiceId)
+                                        val totalSnap = if (inUsd) Currency.moneyUsd(displayTotal) else Currency.displayMoney(total, displayUnit)
+                                        celebrationPayload = Triple(invoiceId, totalSnap, changeSnapshot)
                                     }
                                     .onFailure { e ->
                                         container.soundManager.play(
@@ -1856,7 +1870,119 @@ fun PosScreen(
             dismissText = null
         )
     }
+
+    celebrationPayload?.let { (invId, totalSnap, changeSnap) ->
+        CheckoutSuccessOverlay(
+            totalText = totalSnap,
+            changeText = changeSnap,
+            onFinish = {
+                celebrationPayload = null
+                onCheckoutDone(invId)
+            }
+        )
+    }
 }
+
+/**
+ * Brief frosted-glass checkout celebration (v2.3): haptic pulse + spring-scale
+ * emerald checkmark + prominent change-due display, auto-advancing after 1.1s
+ * or immediately on tap.
+ */
+@Composable
+private fun CheckoutSuccessOverlay(
+    totalText: String,
+    changeText: String?,
+    onFinish: () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    val semantic = LocalSemanticColors.current
+    val scale = remember { Animatable(0.75f) }
+
+    LaunchedEffect(Unit) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f)
+        )
+        kotlinx.coroutines.delay(950L)
+        onFinish()
+    }
+
+    Dialog(
+        onDismissRequest = onFinish,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ApplyWindowBlurEffect(blurRadiusPx = 46)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onFinish
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 28.dp)
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                    }
+                    .luxuryGlassSurface(RoundedCornerShape(24.dp), elevated = true)
+                    .padding(horizontal = 24.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(semantic.success.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = semantic.success,
+                        modifier = Modifier.size(40.dp)
+                    )
+                }
+                Text(
+                    "تم إتمام البيع بنجاح",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    totalText,
+                    style = MoneyCardStyle,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (!changeText.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(semantic.success.copy(alpha = 0.14f))
+                            .border(1.dp, semantic.success.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            "الباقي للزبون: $changeText",
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = ThmanyahFamily),
+                            fontWeight = FontWeight.Bold,
+                            color = semantic.success
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 /**
  * Design generalization Round 2 (owner-adopted 2026-11-23): the phone

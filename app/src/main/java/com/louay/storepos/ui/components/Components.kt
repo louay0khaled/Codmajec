@@ -434,15 +434,11 @@ fun ArtisanBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val dark = LocalDarkTheme.current
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-    val barBg = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.inverseSurface
-    val barBorder = if (dark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f) else Color.Transparent
+    val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
     Row(
         modifier = modifier
-            .warmShadow(16.dp, shape, barBg, spotAlpha = 0.35f)
-            .clip(shape)
-            .background(barBg)
-            .border(1.dp, barBorder, shape)
+            .warmShadow(14.dp, shape, MaterialTheme.colorScheme.primary, spotAlpha = if (dark) 0.22f else 0.14f)
+            .luxuryGlassSurface(shape, elevated = true)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1335,9 +1331,7 @@ fun SegmentedGroup(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .luxuryGlassSurface(RoundedCornerShape(14.dp), elevated = false)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically

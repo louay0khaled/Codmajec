@@ -5,6 +5,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import com.louay.storepos.ui.theme.luxuryGlassSurface
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ExpandMore
@@ -594,6 +596,53 @@ fun DashboardScreen(
                             DashPeachChip(
                                 label = "الربح التقديري",
                                 value = Currency.displayMoney(todayFigures.estimatedProfit, displayUnit)
+                            )
+                        }
+                    }
+                }
+                if (!cashierModeActive && todayFigures.revenue > 0.0) {
+                    val marginPct = ((todayFigures.estimatedProfit / todayFigures.revenue) * 100.0)
+                        .coerceIn(0.0, 100.0)
+                    val marginFraction = (marginPct / 100.0).toFloat()
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "هامش الربح اليومي",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                String.format(java.util.Locale.US, "%.1f%%", marginPct),
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
+                                fontWeight = FontWeight.Bold,
+                                color = LocalSemanticColors.current.success
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(marginFraction.coerceAtLeast(0.03f))
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primary,
+                                                LocalSemanticColors.current.success
+                                            )
+                                        )
+                                    )
                             )
                         }
                     }
@@ -1264,55 +1313,99 @@ private fun WeekBarStrip(bars: List<DayBar>, unit: DisplayUnit) {
         }
     }
     val maxRevenue = bars.maxOf { it.revenue }.coerceAtLeast(1.0)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(158.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        bars.forEachIndexed { index, bar ->
-            val isToday = index == bars.lastIndex
-            val dispVal = Currency.toDisplay(bar.revenue, unit)
-            val compactVal = when {
-                dispVal <= 0.0 -> ""
-                dispVal >= 1_000_000.0 -> String.format(java.util.Locale.US, "%.1fM", dispVal / 1_000_000.0)
-                dispVal >= 1_000.0 -> String.format(java.util.Locale.US, "%.0fK", dispVal / 1_000.0)
-                else -> Numbers.qty(dispVal)
-            }
-            Column(
+    var selectedIdx by remember(bars) { mutableStateOf(bars.lastIndex.coerceAtLeast(0)) }
+    val selectedBar = bars.getOrNull(selectedIdx)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (selectedBar != null) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxWidth()
+                    .luxuryGlassSurface(RoundedCornerShape(12.dp), elevated = false)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    compactVal,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                    selectedBar.label,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
+                    color = MaterialTheme.colorScheme.primary
                 )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .width(26.dp)
-                        .height(
-                            (104.0 * (bar.revenue / maxRevenue) * progress.value)
-                                .dp.coerceAtLeast(4.dp)
-                        )
-                        .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                        .background(
-                            if (isToday) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                        )
-                )
-                Spacer(Modifier.height(7.dp))
                 Text(
-                    bar.label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    Currency.displayMoney(selectedBar.revenue, unit),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = ThmanyahFamily),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(158.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            bars.forEachIndexed { index, bar ->
+                val isSelected = index == selectedIdx
+                val dispVal = Currency.toDisplay(bar.revenue, unit)
+                val compactVal = when {
+                    dispVal <= 0.0 -> ""
+                    dispVal >= 1_000_000.0 -> String.format(java.util.Locale.US, "%.1fM", dispVal / 1_000_000.0)
+                    dispVal >= 1_000.0 -> String.format(java.util.Locale.US, "%.0fK", dispVal / 1_000.0)
+                    else -> Numbers.qty(dispVal)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { selectedIdx = index },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        compactVal,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .width(26.dp)
+                            .height(
+                                (104.0 * (bar.revenue / maxRevenue) * progress.value)
+                                    .dp.coerceAtLeast(4.dp)
+                            )
+                            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                            .background(
+                                if (isSelected) {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                        )
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                        )
+                                    )
+                                }
+                            )
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        bar.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

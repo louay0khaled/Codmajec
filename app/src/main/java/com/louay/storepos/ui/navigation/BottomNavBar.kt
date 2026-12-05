@@ -283,11 +283,18 @@ fun HotSectionsBottomBar(
         }
     }
 
+    val dockShape = RoundedCornerShape(22.dp)
+    val darkDock = LocalDarkTheme.current
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .warmShadow(12.dp, dockShape, MaterialTheme.colorScheme.primary, spotAlpha = if (darkDock) 0.22f else 0.16f)
+            .luxuryGlassSurface(dockShape, elevated = true)
             .onSizeChanged { barWidthPx = it.width }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -441,9 +448,25 @@ fun HotSectionsBottomBar(
                         height = 46.dp
                     )
                     .align(Alignment.CenterStart)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (darkDock) 0.28f else 0.16f),
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (darkDock) 0.75f else 0.85f)
+                            )
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (darkDock) 0.55f else 0.35f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                            )
+                        ),
+                        RoundedCornerShape(16.dp)
+                    )
             )
         }
         Row(
@@ -536,5 +559,6 @@ fun HotSectionsBottomBar(
                 }
             }
         }
+    }
     }
 }

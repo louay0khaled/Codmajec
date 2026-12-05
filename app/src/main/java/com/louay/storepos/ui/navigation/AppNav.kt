@@ -576,9 +576,10 @@ private fun MainShell(container: AppContainer) {
             }
         }
     ) {
+        Box(Modifier.fillMaxSize().conditionalBlur(drawerBlurRadius)) {
+        GlassBackdrop(Modifier.fillMaxSize())
         Scaffold(
-            modifier = Modifier.conditionalBlur(drawerBlurRadius),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             // Wave C task 1: the hot-sections bar rides alongside the
             // drawer (which keeps tools/settings); it shows on section
             // screens only, so detail screens keep their full height.
@@ -632,7 +633,7 @@ private fun MainShell(container: AppContainer) {
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
+                            containerColor = Color.Transparent,
                             titleContentColor = if (expressiveBar) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurface,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
@@ -648,6 +649,7 @@ private fun MainShell(container: AppContainer) {
                 onOpenShift = { showShiftDialog = true },
                 modifier = Modifier.padding(padding)
             )
+        }
         }
     }
     if (showShiftDialog) {
