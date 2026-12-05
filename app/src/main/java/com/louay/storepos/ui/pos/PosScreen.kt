@@ -48,6 +48,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import com.louay.storepos.ui.theme.luxuryGlassSurface
 import com.louay.storepos.ui.theme.LocalSemanticColors
 import com.louay.storepos.ui.theme.ApplyWindowBlurEffect
@@ -2014,9 +2015,25 @@ private fun CartSummaryBar(
     enabled: Boolean,
     busy: Boolean = false
 ) {
-    // The total pulses when it changes (committee §1.3) — the shared
-    // pulse scale, honoring the motion master switch.
-    val totalPulse = com.louay.storepos.ui.designsystem.rememberPulseScale(total)
+    // v2.3.2: Smooth 500ms rolling numeric counter (count-up / count-down)
+    // replacing the old scale-bounce jump when cart total changes.
+    val animationsOn = com.louay.storepos.ui.designsystem.LocalAnimationsEnabled.current
+    val animatedTotalAnim = remember { Animatable(total.toFloat()) }
+    LaunchedEffect(total, animationsOn) {
+        if (animationsOn) {
+            animatedTotalAnim.animateTo(
+                targetValue = total.toFloat(),
+                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
+            )
+        } else {
+            animatedTotalAnim.snapTo(total.toFloat())
+        }
+    }
+    val displayedTotal = if (kotlin.math.abs(animatedTotalAnim.value - total.toFloat()) < 0.5f) {
+        total
+    } else {
+        kotlin.math.round(animatedTotalAnim.value.toDouble())
+    }
     Surface(
         tonalElevation = 3.dp,
         shadowElevation = 6.dp,
@@ -2175,20 +2192,16 @@ private fun CartSummaryBar(
                                     maxLines = 1
                                 )
                                 Text(
-                                    Currency.displayMoney(total, displayUnit),
+                                    Currency.displayMoney(displayedTotal, displayUnit),
                                     style = TextStyle(
                                         fontFamily = ThmanyahFamily,
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    modifier = Modifier.graphicsLayer {
-                                        scaleX = totalPulse
-                                        scaleY = totalPulse
-                                    }
+                                    maxLines = 1
                                 )
-                                Currency.secondaryLine(total, displayUnit, rateQuote?.sellOld)
+                                Currency.secondaryLine(displayedTotal, displayUnit, rateQuote?.sellOld)
                                     ?.let { secondary ->
                                         Text(
                                             secondary,

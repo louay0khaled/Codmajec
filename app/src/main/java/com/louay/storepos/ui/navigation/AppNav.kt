@@ -580,6 +580,7 @@ private fun MainShell(container: AppContainer) {
         GlassBackdrop(Modifier.fillMaxSize())
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             // Wave C task 1: the hot-sections bar rides alongside the
             // drawer (which keeps tools/settings); it shows on section
             // screens only, so detail screens keep their full height.
